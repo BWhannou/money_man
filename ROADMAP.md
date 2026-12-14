@@ -1,55 +1,77 @@
-# Net Worth Android App - Project Roadmap
+# Net Worth App - Project Roadmap
 
 ## 1. Product Goal
 
-Build an offline-first Android application that recreates the useful net-worth overview in `Personal_Finance.xlsm`, then improves it with:
+Build a personal net-worth application that recreates the useful overview in `Personal_Finance.xlsm`, then improves it with:
 
 - a clear balance sheet;
 - net-worth history and projections;
-- asset-allocation and investment views;
+- asset-allocation, investment, and employee-equity views;
 - monthly income, expense, saving, and investment-rate tracking;
 - snapshot-based estimates for net cash flow when exact transactions are unavailable;
 - scenario modeling for salary, returns, inflation, savings, debt, and major purchases;
-- a private local database with no automatic cloud dependency.
+- progress tracking against financial objectives.
 
-The first release should reproduce the workbook's core accounting behavior. It should not attempt to execute Excel macros or VBA.
+The app does not execute Excel macros or VBA. It reproduces the workbook's accounting behavior with explicit, tested Python calculations.
+
+### Delivery stages
+
+| Stage | Platform | Storage | Outcome |
+|---|---|---|---|
+| **Stage 1 (v1)** | Desktop (Flet, Windows) | SQLite file in the local PC folder | Workbook replaced for day-to-day use |
+| **Stage 2** | Desktop + Android (Flet) | PostgreSQL hosted by Supabase | Same data on phone and PC |
+
+v1 is complete at the end of Phase 5. Stage 2 starts only after v1 is in regular use.
+
+### Simplifying assumptions
+
+- **Single currency: CHF.** All accounts, balances, transactions, and prices are stored and displayed in CHF. Foreign-currency holdings are entered at their CHF value. The `currency` column is kept in the schema (fixed to `CHF`) so that multi-currency support can be added later without a migration of existing rows.
+- **Single user.** No sharing, roles, or household accounts.
+
+### Non-goals
+
+- automatic bank or broker synchronization;
+- automatic quote retrieval (prices are entered manually);
+- tax filing or tax optimization advice;
+- executing workbook formulas or macros;
+- multi-currency and FX handling (see above).
 
 ## 2. Workbook Baseline
 
-The workbook currently contains eight sheets:
+| Sheet | Current role | Destination |
+|---|---|---|
+| `Balance sheet` | Assets, liabilities, net worth, salary assumptions, selected portfolio values | Accounts, snapshots, scenario assumptions |
+| `Budget` | Revenue, budget categories, card imports, actual spending | Categories, budgets, transactions |
+| `Graphs` | Pivoted net-worth and category history | Derived; recalculated, not imported |
+| `Amortization` | Loan assumptions and monthly debt schedule | Loan valuation assumptions |
+| `Investments` | Asset allocation, target weights, positions, market values | Positions, prices, target allocation |
+| `PortfolioDetails` | Equity compensation and UBS share participation/performance | Equity plan purchases and matching awards (§5) |
+| `snapshots` | Historical balance-sheet lines and transaction records | Snapshots, transactions |
+| `2026 Objectives` | Financial targets and planning notes | Goals |
 
-| Sheet | Current role |
-|---|---|
-| `Balance sheet` | Assets, liabilities, net worth, salary assumptions, salary data, and selected portfolio values |
-| `Budget` | Revenue, budget categories, card imports, and actual spending |
-| `Graphs` | Pivoted net-worth and category history used for charts |
-| `Amortization` | Loan assumptions and the monthly debt schedule |
-| `Investments` | Asset allocation, target weights, positions, and market values |
-| `PortfolioDetails` | Equity compensation and UBS share participation/performance |
-| `snapshots` | Historical balance-sheet lines and budget/transaction records |
-| `2026 Objectives` | Financial targets and planning notes |
+Before implementation, create a small, anonymized workbook fixture containing representative assets, liabilities, transactions, equity-plan cycles, and snapshots. Use it for regression tests; workbook acceptance values live with the fixture, not in the UI.
 
-Before implementation, create a small, anonymized workbook fixture containing representative assets, liabilities, transactions, and snapshots. Use it for regression tests because formula cells in the workbook do not provide a portable Excel engine.
+## 3. Architecture
 
-## 3. Recommended Architecture
+### Stack
 
-### Android framework
+- **Python 3.12** (or the newest version supported by the pinned Flet release).
+- **Flet** for the UI. Stage 1 runs it as a desktop app; Stage 2 packages the same UI for Android.
+- **SQLite** (Stage 1) and **PostgreSQL on Supabase** (Stage 2), behind one repository interface.
+- **Standard-library `dataclasses` and `decimal`** for domain models. Avoid compiled dependencies in the domain and engine packages so they stay portable to Android.
+- **openpyxl** for XLSX/XLSM import of stored values; **pandas** optional, import-side only.
+- **pytest**, **pytest-cov**, **Ruff**, and **Pyright**.
 
-Use Flet for the Python UI and package it as an Android application. It provides cross-platform Python controls and a Flutter-based runtime suitable for cards, tables, charts, forms, and responsive layouts.
+Keep the domain, engine, and persistence packages independent of Flet so they can be tested headless.
 
-Keep the domain and persistence packages independent of Flet so the forecasting engine can be tested on the desktop and reused by future web or desktop clients.
+### Storage location (Stage 1)
 
-### Core stack
+The database is a single SQLite file in the local PC folder (for example `money_management/Net Worth Data/money_man.sqlite3`), outside the git repository. Because that folder is synchronized by Dropbox:
 
-- **Python 3.12** for application and modeling code.
-- **Flet** for the Android interface.
-- **SQLite** for local snapshots, transactions, accounts, and scenarios.
-- **Pydantic** for typed configuration and validated import records.
-- **Pandas** for optional CSV/XLSX transformation and historical analysis.
-- **openpyxl** for explicit XLSX/XLSM import of stored values.
-- **pytest** and **pytest-cov** for unit and data-validation tests.
-- **Ruff** for linting and formatting.
-- **Pyright** or a comparable typed-analysis tool for domain models.
+- use the default rollback journal, **not WAL mode** (Dropbox can sync `-wal`/`-shm` files out of step with the main file);
+- open the database from one machine at a time and close the connection when the app exits;
+- write a timestamped backup copy before every migration and every import commit;
+- make the database path configurable (environment variable or settings file).
 
 ### Package layout
 
@@ -57,446 +79,378 @@ Keep the domain and persistence packages independent of Flet so the forecasting 
 money_man/
   pyproject.toml
   README.md
+  ROADMAP.md
   src/money_man/
     app.py
-    models/
-      account.py
-      snapshot.py
-      transaction.py
-      investment.py
-      scenario.py
-      valuation.py
+    models/          account, balance, transaction, transfer, investment,
+                     equity_plan, goal, scenario
     data/
-      database.py
-      migrations/
+      database.py    connection, migrations
+      repository.py  storage-neutral interface (SQLite now, Supabase later)
       workbook_import.py
       csv_import.py
-    engine/
-      balance_sheet.py
-      cash_flow.py
-      forecast.py
-      allocation.py
-    valuation/
-      base.py
-      deterministic.py
-      stochastic.py
-    ui/
-      pages/
-      components/
-      theme.py
+    engine/          balance_sheet, cash_flow, forecast, allocation, equity_plan
+    valuation/       base, deterministic, (stochastic in Stage 2)
+    ui/              pages/, components/, theme.py
   tests/
     fixtures/
-    unit/
-    integration/
   docs/
     data_dictionary.md
     import_workflows.md
-  ROADMAP.md
+    privacy.md
 ```
+
+The layout is a target; modules are added in the phase that needs them.
 
 ## 4. Domain Model
 
-Represent financial facts instead of spreadsheet cells.
+Represent financial facts, not spreadsheet cells. Money is stored as integer centimes (`amount_minor`) and computed with `Decimal`; never binary floating point.
 
 ### Accounts
 
-- account ID and display name;
-- account side: asset or liability;
-- account type: cash, brokerage, retirement, real estate, credit card, loan, or other;
-- currency and optional country or institution;
-- active and date-created fields.
+ID, display name, side (asset or liability), type (cash, brokerage, retirement, real estate, employee equity, credit card, loan, other), institution, active flag, created date. Currency is always `CHF`.
 
 ### Balance snapshots
 
-Each dated snapshot contains account balances, not a single opaque net-worth number:
-
 ```text
 Snapshot(date, entries[])
-Entry(account_id, amount, currency, source)
+Entry(account_id, amount, source)
 Net worth = sum(asset entries) - sum(liability entries)
 ```
 
+A balance update may be a single current-value entry for one account; individual transactions are never mandatory.
+
 ### Transactions
 
-Transactions contain date, amount, direction, category, account, counterparty, description, and import provenance. Repeated imports must be detectable and prevented with import fingerprints.
+Date, amount, direction, category, account, counterparty, description, and import provenance. Repeat imports are prevented with a unique import fingerprint.
 
-Exact transaction entry is not required for every account. Each balance update may be a single current-value record for an account. When a later snapshot is entered, the app should estimate the net flow for that account as:
+### Transfers
+
+A transfer moves money between two of the user's own accounts (cash to brokerage, cash to pillar 3a, salary account to mortgage repayment). It is stored once, with a source account, destination account, date, and amount.
+
+- Transfers are **not** income, spending, or saving. They net to zero in net worth and are excluded from category totals.
+- An imported transaction that matches a transfer leg is linked to the transfer and excluded from income/expense totals.
+- A loan repayment from a cash account is a transfer: cash decreases, the liability decreases, and net worth is unchanged (the interest part is an expense).
+
+### Snapshot-derived flows
+
+When only balances are known, the app estimates each account's flow between two snapshots, separating what is known:
 
 ```text
-Estimated net flow = current account value - previous account value
+Balance change     = closing value - opening value
+External flow      = balance change
+                     - transfers in + transfers out
+                     - estimated valuation change (market return, interest, depreciation)
 ```
 
-This value is initially an unexplained balance change, not a transaction amount. When known price or valuation changes are available, a better estimate can separate market effects:
+The external flow is what entered or left the user's own perimeter (salary saved, spending). Summed over all accounts it gives the estimated saving for the period; transfers cancel out.
 
-```text
-Estimated contribution or withdrawal =
-  closing value
-  - opening value
-  - estimated investment return
-  - realized or unrealized valuation adjustment
-```
+Every flow carries a type, and the UI always shows it:
 
-Likewise, a liability balance change is not a spending or borrowing transaction until debt interest and repayments are considered. The app should therefore retain an estimate subtype:
+| Flow type | Meaning |
+|---|---|
+| exact | imported or entered transaction |
+| transfer | movement between own accounts |
+| estimated | derived from snapshots; not confirmed |
+| reconciled | exact transactions plus a residual adjustment |
 
-- net balance change;
-- estimated cash contribution or withdrawal;
-- estimated borrowing or principal repayment;
-- exact transaction;
-- reconciled transaction plus adjustment.
-
-The UI must explain whether a flow is directly observed or estimated. For high-volatility investments and real estate, estimated transactions should carry a lower confidence and should not be presented as exact savings.
-
-For positive asset accounts and non-debt liabilities, define the sign consistently and clearly label whether the calculated flow is an increase or decrease. Do not present an inferred flow as an imported or confirmed transaction. Store both the observed balances and the inferred flow so that users can later replace estimates with exact transactions.
-
-At the account level, snapshot-only updates should support:
-
-- entering the current value without entering individual transactions;
-- showing the value change since the previous snapshot;
-- estimating monthly or yearly net contributions to savings and investments;
-- estimating net debt repayment or borrowing from liability value changes;
-- attaching a note, source, or currency to the snapshot;
-- reviewing inferred flows before including them in cash-flow totals.
-
-The MVP may use snapshot-derived estimates as its primary cash-flow method. Exact imports should refine estimates; they should not be mandatory.
+Estimates for volatile assets (equities, real estate) are flagged as low confidence and are never presented as confirmed savings. Observed balances and inferred flows are both stored, so estimates can later be replaced with exact transactions.
 
 ### Investments
 
-Positions contain ticker or instrument ID, quantity, cost, market value, asset class, expected return, expense ratio, and optional target allocation. Market prices may be entered manually in the MVP; automatic quote retrieval can be added later.
+Positions: instrument ID, quantity, cost basis, asset class, expected return, expense ratio, optional target weight. Prices are entered manually with a date.
+
+### Goals
+
+Objectives from the `2026 Objectives` sheet: name, metric (net worth, saving rate, debt balance, account balance), target value, deadline, and computed progress.
 
 ### Scenarios
 
-A forecast scenario contains assumptions for:
+Horizon, salary growth, bonus, inflation, saving and investment rates, return by asset class, debt interest and extra repayments, one-off income or spending, tax assumptions, and equity-plan participation.
 
-- horizon;
-- salary growth;
-- bonus or irregular income;
-- inflation;
-- saving and investment rates;
-- portfolio return by asset class;
-- debt interest and extra repayments;
-- one-off income or spending;
-- tax and currency assumptions.
+## 5. Employee Equity Plan Analysis
 
-## 5. Excel and CSV Import
+### Plan mechanics (as currently understood; confirm against the plan rules)
 
-Create a reviewed import pipeline:
+- The employee buys shares from salary at market price.
+- For every **3 shares purchased**, the employer grants **1 matching share**.
+- The matching share **vests after 3 years** and can then be sold. It is forfeited if the vesting conditions are not met (typically: still employed and purchased shares still held).
+- Purchased shares are owned immediately at market value.
 
-1. Import the workbook only into an isolated staging structure.
-2. Read stored values and named ranges through `openpyxl`.
-3. Map each supported sheet to domain records.
-4. Recalculate workbook-derived totals in Python with explicit, tested formulas.
-5. Show import validation and the number of created/updated records.
-6. Commit atomically only after the user approves the preview.
-7. Preserve the original workbook as an external reference; do not modify it.
+### Economics of one cycle
 
-Initial import scope:
-
-- balance-sheet account names and snapshots;
-- investment position information;
-- loan assumptions and amortization schedule;
-- CSV transaction imports;
-- budget categories and planned amounts.
-
-Excel formula names, macros, array formulas, and pivot tables are not source data. Unsupported formulas must be reported rather than guessed.
-
-## 6. Forecasting Engine
-
-Implement a monthly projection as a deterministic, auditable calculation:
+For a purchase of 3 shares at price `P`, with the share price changed by `r` after 3 years:
 
 ```text
-Opening balance
-+ cash contribution
-+ investment return
-+ debt repayment
-- withdrawal or spending
-= closing balance
+Cost                          = 3P
+Value at vesting (stay)       = 4P(1 + r)
+Value without the plan        = 3P(1 + r)
+Gain from the match           = P(1 + r)
 ```
 
-Separate assets, liabilities, and cash flow:
+| Price change after 3 years (`r`) | Value of 3 bought + 1 matched | Return on cost | Annualized |
+|---|---|---|---|
+| -25% | 3.00P | 0.0% | 0.0% |
+| 0% | 4.00P | +33.3% | +10.1% |
+| +10% | 4.40P | +46.7% | +13.6% |
+| +25% | 5.00P | +66.7% | +18.6% |
+
+- With a flat share price, the match alone adds about **10.1% a year** (`(4/3)^(1/3) - 1`) on the purchased amount.
+- The cycle breaks even (0% total return) if the share price falls **25%** over the vesting period.
+- If the matching share is forfeited (leaving before vesting), the return is the plain share return on 3P.
+
+### Risks to show in the app
+
+- **Concentration:** salary, bonus, purchased shares, and unvested matches all depend on one employer. Show employer stock as a percentage of net worth and of liquid assets.
+- **Forfeiture:** unvested matches are contingent on employment. Show the amount at risk by vesting date.
+- **Liquidity:** purchased shares may need to be held for the match to vest; treat them as restricted until then.
+- **Tax (to confirm):** the matching share is likely taxed as employment income at vesting; private capital gains are generally tax-free in Switzerland, dividends are taxable. Keep tax as an explicit, editable assumption, not hard-coded.
+
+### Net-worth treatment
+
+- Purchased shares: asset at current market value, included in net worth.
+- Unvested matching shares: shown on a separate "unvested" line at current market value, **excluded from headline net worth by default**, with a setting to include them.
+- On the vesting date the matching share becomes an ordinary owned position (income event, not a transfer).
+
+### Data and views
+
+- `equity_plan_purchases`: cycle, purchase date, quantity, price, total cost.
+- `equity_plan_awards`: linked purchase, matched quantity (= purchased ÷ 3, rounded per plan rules), grant date, vest date, status (unvested, vested, forfeited, sold).
+- Views: vesting calendar, value per cycle at the current price, realized and projected return per cycle versus a no-plan baseline, concentration percentage, and amount at risk if employment ends today.
+- Forecast: future plan purchases as a contribution, matches as conditional inflows on vest dates (scenario toggle: stay / leave on a given date).
+
+## 6. Database Definition
+
+The schema is designed for SQLite now and PostgreSQL (Supabase) in Stage 2. Portability rules:
+
+- primary keys are UUID strings generated by the app (`TEXT` in SQLite, `uuid` in PostgreSQL);
+- money is integer centimes (`INTEGER` → `bigint`);
+- dates are ISO-8601 strings (`TEXT` → `date`/`timestamptz`);
+- booleans are `0/1` (`INTEGER` → `boolean`);
+- structured assumptions are JSON text (`TEXT` → `jsonb`);
+- every table has `created_at` and `updated_at` to support later synchronization;
+- use only SQL that both engines accept, or keep one migration file per dialect with the same version number;
+- no SQLite-only features (no `WITHOUT ROWID`, no reliance on dynamic typing).
+
+### Tables
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `schema_migrations` | version, applied_at | exists |
+| `accounts` | id, name, side, account_type, currency (`CHF`), institution, active | exists |
+| `balance_snapshots` | id, snapshot_date (unique), source, note | exists |
+| `balance_entries` | snapshot_id, account_id, amount_minor, source | exists |
+| `transactions` | id, account_id, date, amount_minor, direction, category_id, counterparty, description, fingerprint (unique), import_batch_id, transfer_id | extend existing table |
+| `transfers` | id, date, from_account_id, to_account_id, amount_minor, note, source | new |
+| `estimated_flows` | id, account_id, from_snapshot_id, to_snapshot_id, balance_change_minor, transfer_net_minor, valuation_change_minor, external_flow_minor, flow_type, confidence | new; derived but stored for review |
+| `categories` | id, name, kind (income, expense), parent_id | new |
+| `budgets` | id, category_id, month, amount_minor | new |
+| `positions` | id, account_id, instrument_id, quantity, cost_basis_minor, asset_class, target_weight | new |
+| `prices` | instrument_id, price_date, price_minor, source | new |
+| `equity_plan_purchases` | id, account_id, cycle, purchase_date, quantity, price_minor | new |
+| `equity_plan_awards` | id, purchase_id, quantity, grant_date, vest_date, status | new |
+| `goals` | id, name, metric, target_minor, deadline | new |
+| `scenarios` | id, name, assumptions (JSON), seed | exists |
+| `import_batches` | id, source_file, imported_at, row_count, status | new; provenance for every imported row |
+
+`docs/data_dictionary.md` holds column-level definitions and must be updated with each migration.
+
+### Stage 2: Supabase migration
+
+- the same tables in PostgreSQL, with a `user_id uuid` column and Row Level Security policies restricting every row to its owner;
+- a one-off migration tool that copies the SQLite file to Supabase and verifies row counts and net-worth totals per snapshot;
+- the repository interface gets a Supabase implementation; domain and engine code do not change;
+- Supabase credentials are never committed; the anon key is used only together with RLS.
+
+## 7. Workbook and CSV Import
+
+1. Import into an isolated staging structure.
+2. Read stored cell values (not formulas) through `openpyxl`.
+3. Map each supported sheet to domain records with explicit mappings.
+4. Recalculate derived totals in Python.
+5. Show validation results and created/updated record counts.
+6. Back up the database, then commit atomically after the user approves the preview.
+7. Never modify the original workbook.
+
+Formulas, macros, array formulas, and pivot tables are not source data. A cell whose stored value is missing or unsupported is reported, not guessed.
+
+## 8. Forecasting Engine
+
+A monthly, deterministic, auditable projection per account:
 
 ```text
-Net worth(t) = assets(t) - liabilities(t)
-
-Asset value(t) =
-  opening asset value
-  + contributions
-  + realized or accrued return
-  - withdrawals
-
-Liability balance(t) =
-  opening liability balance
-  + interest accrued
-  - principal paid
+Asset value(t)     = opening value + contributions - withdrawals + valuation change - fees/taxes
+Liability(t)       = opening balance + interest accrued - principal repaid
+Net worth(t)       = sum(asset values) - sum(liabilities)
 ```
 
-Use a valuation engine to model every asset and liability rather than applying a single return to net worth. Each account or position selects a valuation method:
+Contributions and withdrawals are cash flows; valuation change is return. They are always kept separate.
 
-```text
-Valuation result =
-  opening value
-  + contributions or withdrawals
-  + valuation change
-  - deductions, fees, or taxes
-  + any explicit model adjustment
-```
+Each account or position selects its valuation method; account type is never used as a proxy.
 
-### Deterministic valuation
+### Deterministic valuation (v1)
 
-Use deterministic valuation for accounts whose future value follows an explicit formula or contractual assumptions:
+- cash and savings: fixed or scheduled interest;
+- term deposits and fixed income: maturity value, coupon, reinvestment;
+- loans and mortgages: rate schedules, amortization, extra and one-off repayments, interest-only periods; payments split into interest, principal, and fees;
+- property and private assets: explicit growth or depreciation;
+- pension (pillar 2/3a) and insurance: scheduled contributions and stated return;
+- equities: a single expected annual return per asset class;
+- employee equity plan: purchases and conditional vesting (§5).
 
-- cash and savings: fixed or variable annual interest accrual;
-- term deposits: maturity value and reinvestment assumptions;
-- fixed-income investments: coupon or yield assumptions;
-- loans and mortgages: fixed or scheduled interest rates, deferral periods, insurance, and principal payments;
-- property or private assets: explicit annual growth or depreciation assumptions;
-- pension or insurance products: scheduled contributions and disclosed return assumptions.
+Supports monthly and annual compounding, changing rates, fees and taxes, maturity dates, and nominal versus inflation-adjusted values.
 
-The deterministic engine must support:
+v1 forecasting delivers monthly and annual periods, salary and expense growth, saving-rate effects, loan amortization, pessimistic/baseline/optimistic scenarios, and the projected date at which a goal is reached.
 
-- annual, monthly, and daily compounding modes;
-- fixed and changing interest-rate schedules;
-- delayed principal or interest;
-- capitalized unpaid interest;
-- extra repayments and one-off repayments;
-- fees, insurance, taxes, and fixed deductions;
-- amortization and maturity dates;
-- nominal and inflation-adjusted values.
-
-Loan calculations must distinguish interest, principal, insurance, and total payment. Savings and investment contributions must remain cash flows separate from the valuation change.
-
-### Stochastic valuation
-
-Use stochastic valuation for market-dependent assets, especially stocks and funds:
-
-- geometric Brownian motion or log-normal return assumptions;
-- configurable arithmetic or geometric annual return;
-- annualized volatility;
-- correlation between asset classes or positions;
-- monthly or annual rebalance to a target allocation;
-- optional dividend yield and distributions;
-- known contribution and withdrawal timing;
-- reproducible random seeds.
-
-The first stochastic implementation should model asset-class aggregates rather than thousands of individual securities. Each aggregate can have expected nominal return, volatility, and correlation inputs. Portfolio positions remain linked to an asset-class aggregate for the simulation.
-
-The stochastic engine should produce not only one simulated path but:
-
-- a median path;
-- percentile bands such as 10th, 25th, 75th, and 90th;
-- probability of reaching a target net worth;
-- probability of ending below a floor;
-- loss and maximum-drawdown summaries;
-- a deterministic baseline path using the same cash flows.
-
-Monte Carlo simulations must be seeded and stored with the scenario definition so results can be repeated. Results must include the number of simulations, horizon, return model, assumptions, and generated-at date.
-
-### Engine contract
-
-All valuation implementations should expose the same interface:
+### Common engine interface
 
 ```text
 initialize(opening value)
 validate assumptions
-project monthly period
+project one month
 apply contribution or withdrawal
 apply valuation change
 apply fees or taxes
 return closing value and audit breakdown
 ```
 
-The forecast engine must combine each valuation result with exact or snapshot-estimated cash flows, then calculate:
+### Stochastic valuation (Stage 2)
 
-```text
-Net worth(t) = deterministic asset values
-             + stochastic asset values
-             - deterministic liability balances
-```
+After deterministic forecasting is stable: Monte Carlo on asset-class aggregates with log-normal returns, volatility, correlation, rebalancing, and seeded reproducible runs. Output: median path, percentile bands, probability of reaching a goal or ending below a floor, and drawdown summaries, alongside the deterministic baseline.
 
-The engine should never use a balance-sheet account type as a proxy for its valuation method. Valuation methods are account or position properties and may differ within the same account type.
+## 9. Screens
 
-Use nominal and real-value projections. Preserve cash flows and transfer timing rather than distributing one annual change to a month with no explanation.
+1. **Overview:** current net worth, month and year changes, asset/liability totals, net-worth history chart, saving rate, as-of date, goal progress.
+2. **Balance Sheet:** grouped assets and liabilities, snapshot changes, quick single-account update, record transfers, inferred flows for review, account management.
+3. **Cash Flow:** monthly income and expenses, exact versus estimated versus transfer flows, budget versus actual, saving and investment rate, transaction list, import status.
+4. **Investments:** positions, cost basis, allocation versus target, unrealized gain/loss, manual prices.
+5. **Equity Plan:** cycles, vesting calendar, unvested value, return per cycle versus no-plan baseline, concentration, amount at risk.
+6. **Forecast:** horizon, assumption controls, deterministic chart with three scenarios, goal dates, save and compare scenarios.
 
-The MVP must include:
+## 10. Delivery Phases
 
-- monthly and annual forecast periods;
-- salary and expense growth;
-- saving-rate effects;
-- deterministic interest and loan amortization;
-- stochastic market-return assumptions;
-- pessimistic, baseline, and optimistic scenarios;
-- Monte Carlo portfolio simulations after deterministic modeling is stable.
+### Stage 1 - Desktop with local SQLite
 
-## 7. Android MVP
+#### Phase 0 - Project setup (in progress)
 
-### Screen 1: Overview
+- Python package, Ruff, pytest, Pyright; *done:* package skeleton, initial schema, fixtures;
+- configurable database path outside the repository; no WAL mode;
+- backup-before-migration;
+- anonymized workbook fixture including equity-plan cycles;
+- privacy and backup documentation.
 
-- current net worth;
-- month-over-month and year-over-year changes;
-- asset and liability totals;
-- net-worth history chart;
-- saving rate and investment contribution summary;
-- as-of date.
+**Exit criteria:** `pytest` and `ruff check` pass; the app opens a desktop window connected to a database file in the PC folder.
 
-### Screen 2: Balance Sheet
+#### Phase 1 - Read-only workbook overview
 
-- assets grouped by account type;
-- liabilities grouped by account type;
-- current amounts and snapshot changes;
-- quick-update a single account with no transaction detail;
-- show inferred net flow between snapshots;
-- add, edit, and archive accounts;
-- add or update dated balances.
-
-### Screen 3: Cash Flow
-
-- monthly income and expenses;
-- observed account-value changes and their estimated net flows;
-- a clear distinction between confirmed transactions and estimates;
-- actual versus budgeted category totals;
-- saving and investment rate;
-- transaction list and category filter;
-- CSV/import status.
-
-### Screen 4: Investments
-
-- position values and cost basis;
-- allocation by asset class;
-- target-versus-current allocation;
-- return and unrealized gain/loss;
-- manual position and price entry.
-
-### Screen 5: Forecast
-
-- horizon selector;
-- salary, savings, inflation, fees, and debt controls;
-- deterministic valuation assumptions per account;
-- stochastic return, volatility, correlation, and seed controls;
-- percentile and confidence interval selection;
-- baseline chart;
-- pessimistic/baseline/optimistic bands;
-- projected date or age for a target value;
-- save and compare scenarios.
-
-## 8. Delivery Phases
-
-### Phase 0 - Project setup
-
-- replace the R project with a Python package;
-- define tooling and quality gates;
-- add schema migration support;
-- create the anonymized workbook fixture;
-- document privacy and backup behavior.
-
-### Phase 1 - Read-only workbook overview
-
-- import balance-sheet snapshots and account names;
+- import accounts and balance-sheet snapshots;
 - calculate net worth independently of Excel;
-- implement overview cards and net-worth history;
-- verify calculations against workbook values.
+- Overview screen with net-worth history.
 
-**Exit criteria:** the app renders a 2026 balance-sheet summary and at least one historical net-worth chart from imported data.
+**Exit criteria:** net worth per imported snapshot matches the workbook to the centime; at least one historical chart renders.
 
-### Phase 2 - Editable balance sheet
+#### Phase 2 - Editable balance sheet and transfers
 
-- add SQLite persistence;
-- add account management;
-- add dated balance snapshots;
-- calculate and expose inferred flows from consecutive snapshots;
-- allow an account snapshot to be entered in a few taps;
-- implement backups and data export;
-- protect against accidental deletion.
+- account management and dated snapshots;
+- transfers between own accounts;
+- estimated flows from consecutive snapshots, net of transfers;
+- quick update of a single account;
+- backup, restore, and export; protection against accidental deletion.
 
-**Exit criteria:** a user can update the full balance sheet offline, derive estimated flows from account-value changes, and restore it from a backup.
+**Exit criteria:** a transfer between two accounts leaves estimated saving unchanged; the full balance sheet can be updated and restored from a backup.
 
-### Phase 3 - Budget and transactions
+#### Phase 3 - Budget and transactions
 
-- import supported CSV formats;
-- categorize transactions;
-- calculate monthly actuals and saving/investment rate;
-- combine exact imported data with snapshot estimates without double counting;
-- show category budgets and variance.
+- CSV import with deduplication and import batches;
+- categories, budgets, monthly actuals, saving/investment rate;
+- link transaction legs to transfers; combine exact and estimated flows without double counting.
 
-**Exit criteria:** repeat imports are deduplicated, monthly totals reconcile to the imported transactions, and unexplained account-value changes remain visibly identified as estimates.
+**Exit criteria:** repeat imports create no duplicates; monthly totals reconcile to imported transactions; transfers do not appear in income or expense totals.
 
-### Phase 4 - Investments
+#### Phase 4 - Investments and equity plan
 
-- implement positions and asset classes;
-- calculate target-versus-current allocation;
-- support manual prices and cost basis;
-- add investment history snapshots.
+- positions, asset classes, prices, target allocation;
+- equity-plan purchases and matching awards imported from `PortfolioDetails`;
+- Equity Plan screen (§5).
 
-**Exit criteria:** the portfolio total reconciles to the investment asset in the balance sheet.
+**Exit criteria:** portfolio total reconciles to the investment accounts on the balance sheet; equity-plan returns per cycle match a hand-calculated fixture.
 
-### Phase 5 - Forecasting
+#### Phase 5 - Deterministic forecasting and goals (completes v1)
 
-- implement the valuation-engine interface;
-- implement deterministic cash, real-estate, pension, and amortization valuation;
-- implement stochastic asset-class and portfolio valuation;
-- implement monthly valuation and cash-flow sequencing;
-- implement scenario percentiles and target probabilities;
-- add saved scenarios;
-- compare scenarios;
-- add Monte Carlo mode.
+- valuation interface and deterministic implementations;
+- monthly cash-flow sequencing, including equity-plan purchases and vesting;
+- three scenarios, saved scenarios, comparison;
+- goals imported from `2026 Objectives` with progress and projected date.
 
-**Exit criteria:** deterministic forecasts have formula-level tests, stochastic forecasts are seeded and reproducible, and scenario changes produce auditable account-level results.
+**Exit criteria:** formula-level tests for each valuation method; scenario changes produce auditable account-level results.
 
-### Phase 6 - Android packaging
+### Stage 2 - Cloud and Android
 
-- adapt layouts for narrow screens;
-- package and sign the Android build;
-- test on API levels supported by the selected Flet runtime;
-- test cold start, large history, rotation, and low-memory behavior;
-- document installation and update procedures.
+#### Phase 6 - Supabase backend
 
-**Exit criteria:** a signed debug APK or release can be installed, start offline, and complete a backup/import cycle.
+- PostgreSQL schema with `user_id` and RLS;
+- Supabase repository implementation and authentication;
+- SQLite → Supabase migration tool with verification;
+- revised privacy section (data leaves the PC).
 
-## 9. Verification and Acceptance
+**Exit criteria:** the desktop app runs against Supabase with identical totals to the SQLite version for every snapshot.
 
-At minimum, automated tests must cover:
+#### Phase 7 - Android client
 
-- net worth and account-group totals;
-- balance-sheet snapshot aggregation;
-- transaction deduplication;
+- start with a packaging spike: a signed APK that authenticates, reads from Supabase, and draws one chart;
+- adapt layouts for narrow screens; offline read cache if needed;
+- test cold start, rotation, large history, and low memory.
+
+**Exit criteria:** a signed APK installs, signs in, and shows the same Overview as the desktop app.
+
+#### Phase 8 - Stochastic forecasting
+
+- Monte Carlo engine (§8) with percentile bands and goal probabilities.
+
+**Exit criteria:** seeded runs are reproducible; percentile and drawdown calculations are tested.
+
+## 11. Verification
+
+Automated tests cover at minimum:
+
+- net worth, group totals, and snapshot aggregation;
+- transfers netting to zero and exclusion from category totals;
+- snapshot-derived flows net of transfers and valuation change;
+- transaction deduplication and import partial failures;
 - budget category sums;
-- debt interest and principal schedules;
-- snapshot-derived account flow calculations;
-- exact-versus-estimated flow handling;
-- deterministic cash, deposit, pension, and amortization accrual;
-- changing rates and extra loan repayments;
-- stochastic seeded return sequences;
-- asset-class correlation and rebalancing behavior;
-- percentile, target-probability, and maximum-drawdown calculations;
-- monthly forecast compounding;
-- contribution timing;
-- currency conversion behavior;
-- import validation and partial failures;
-- pessimistic/baseline/optimistic deterministic differences.
+- loan interest/principal schedules, changing rates, extra repayments;
+- deterministic accrual for cash, deposits, pension, and property;
+- equity-plan cycle returns, vesting, forfeiture, and concentration;
+- contribution timing and monthly compounding;
+- scenario differences;
+- SQLite/Supabase parity (Stage 2).
 
-Workbook acceptance values must be stored with the test fixture rather than embedded as assumptions in the UI.
+Reconciliation against the workbook is exact to the centime unless a test documents a specific tolerance.
 
-## 10. Security and Privacy
+## 12. Security and Privacy
 
-- keep all financial data on the device by default;
-- use Android scoped storage and app-private database storage;
-- encrypt exports only with a documented, user-selected mechanism;
-- never commit personal data or export files;
-- use no analytics or network dependencies in the MVP;
-- add a clear reset and backup workflow;
-- retain import provenance for every transformed value.
+- Stage 1: all data stays in the local PC folder (synchronized only by the user's own Dropbox); no network calls or analytics.
+- the database file, exports, and backups are never committed (`.gitignore` already excludes `*.sqlite3`, `exports/`, `backups/`);
+- development fixtures are synthetic;
+- every imported value keeps its import batch for provenance;
+- Stage 2 moves data to Supabase: RLS on every table, credentials outside the repository, and the privacy document updated before any real data is uploaded.
 
-## 11. Risks and Mitigations
+## 13. Risks and Mitigations
 
 | Risk | Mitigation |
 |---|---|
-| Excel formula differences | Reimplement domain calculations and test both with fixtures |
-| Workbook layout changes | Use explicit mappings and fail validation with actionable diagnostics |
-| Mobile chart complexity | Start with two chart types and add advanced interactions later |
-| Floating-point currency errors | Store money in integer minor units or Decimal values |
-| Forecast false precision | Show assumptions and ranges; label projections clearly |
-| Large spreadsheet history | Use SQLite aggregation and paginate transaction views |
-| Android packaging instability | Pin Flet and Android build tool versions in the project |
-| Personal data leakage | Keep development fixtures synthetic and add secret scanning |
+| Dropbox corrupts or conflicts the SQLite file | No WAL, single machine at a time, backup before writes, integrity check on open |
+| Excel formula differences | Reimplement calculations; test against fixtures |
+| Workbook layout changes | Explicit mappings; fail validation with actionable diagnostics |
+| Floating-point money errors | Integer centimes and `Decimal` |
+| Transfers counted as saving or spending | Explicit transfer records; tests for zero net effect |
+| Equity plan rules misunderstood | Confirm ratio, vesting, and tax treatment against plan documents; keep them configurable |
+| Employer-stock concentration underestimated | Concentration metric on Overview and Equity Plan screens |
+| SQLite → PostgreSQL drift | Portability rules (§6); parity tests in Stage 2 |
+| Forecast false precision | Show assumptions and ranges; label projections |
+| Android packaging instability | Packaging spike at the start of Phase 7; pinned Flet version |
+| Personal data leakage | Synthetic fixtures; secret scanning; RLS in Stage 2 |
 
-## 12. Recommended First Implementation
+## 14. Next Step
 
-Create the Python package, SQLite schema, import fixture, and read-only Overview screen first. Do not begin advanced simulation until balance-sheet totals are deterministic and reconcile to the workbook fixture.
+Finish Phase 0: configurable database path in the PC folder, backup-before-migration, and the anonymized fixture with equity-plan cycles. Then start Phase 1. Do not start forecasting until imported balance-sheet totals reconcile exactly to the workbook fixture.

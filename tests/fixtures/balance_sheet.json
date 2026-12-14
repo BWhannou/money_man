@@ -1,0 +1,46 @@
+{
+  "as_of": "2026-12-14",
+  "accounts": [
+    {
+      "id": "cash-checking",
+      "name": "Synthetic checking",
+      "side": "asset",
+      "account_type": "cash",
+      "currency": "CHF"
+    },
+    {
+      "id": "brokerage",
+      "name": "Synthetic brokerage",
+      "side": "asset",
+      "account_type": "brokerage",
+      "currency": "CHF"
+    },
+    {
+      "id": "mortgage",
+      "name": "Synthetic mortgage",
+      "side": "liability",
+      "account_type": "mortgage",
+      "currency": "CHF"
+    }
+  ],
+  "snapshots": [
+    {
+      "id": "2026-11-14",
+      "snapshot_date": "2026-11-14",
+      "entries": [
+        {"account_id": "cash-checking", "amount": "8000.00"},
+        {"account_id": "brokerage", "amount": "42000.00"},
+        {"account_id": "mortgage", "amount": "250000.00"}
+      ]
+    },
+    {
+      "id": "2026-12-14",
+      "snapshot_date": "2026-12-14",
+      "entries": [
+        {"account_id": "cash-checking", "amount": "10500.00"},
+        {"account_id": "brokerage", "amount": "45500.00"},
+        {"account_id": "mortgage", "amount": "249500.00"}
+      ]
+    }
+  ]
+}
