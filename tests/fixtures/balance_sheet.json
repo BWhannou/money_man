@@ -221,6 +221,34 @@
       "mortgage": "500.00"
     },
     "unvested_notional_shares": "6.847",
-    "withholding_rate_2023": "0.3840"
+    "withholding_rate_2023": "0.3840",
+    "equity_cycles_at_30": {
+      "_how": "Hand-calculated at CHF 30.00 on 2026-12-14. 2023: cost 30x20.000 + 27x24.125 = 1251.375 -> 1251.38; notional 10 + 9 + 0.48 = 19.48; delivered 12; withheld 1 - 12/19.48 = 0.3840; value (57 + 12) x 30 = 2070.00; without plan 57 x 30 = 1710.00; return 2070/1251.38 - 1 = 0.6542; cost-weighted mean purchase date 2023-07-07, 3.44 years, per year 1.6542^(1/3.44) - 1 = 0.1576. 2025: cost 20 x 26.5 = 530.00; notional 6.667 + 0.180 = 6.847 unvested, withholding assumed at the measured 0.3840; value (20 + 6.847 x 0.616) x 30 = 726.53; without plan 600.00; return 726.53/530 - 1 = 0.3708; unvested 6.847 x 30 = 205.41 gross, 126.53 after withholding.",
+      "2023": {
+        "cost": "1251.38",
+        "withholding": "0.3840",
+        "value": "2070.00",
+        "gross_value": "2294.40",
+        "baseline": "1710.00",
+        "plan_extra": "360.00",
+        "total_return": "0.6542",
+        "years": "3.44",
+        "annual_return": "0.1576",
+        "vested": true
+      },
+      "2025": {
+        "cost": "530.00",
+        "withholding": "0.3840",
+        "value": "726.53",
+        "gross_value": "805.41",
+        "baseline": "600.00",
+        "plan_extra": "126.53",
+        "total_return": "0.3708",
+        "vested": false,
+        "vest_date": "2028-03-01"
+      },
+      "unvested_gross": "205.41",
+      "unvested_net": "126.53"
+    }
   }
 }

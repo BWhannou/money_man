@@ -1,6 +1,6 @@
 # Data Dictionary
 
-Schema version `005_statement_import_and_budget`. Update this file with every
+Schema version `007_equity_plan_sales`. Update this file with every
 migration.
 
 ## Conventions
@@ -94,9 +94,24 @@ wins. Rules are applied on import and when one is added, to uncategorized rows o
 
 ## Positions and prices
 
-A position is one instrument in one account: `quantity` (decimal string), `cost_basis_minor`,
-`asset_class`, optional `target_weight` (decimal string, 0–1). Prices are manual, one per
-instrument and date, in centimes.
+Schema 006 rebuilt these tables (they were empty).
+
+- `instruments`: `id` is the ticker symbol (`VT`, `UBSG`); `name`, `instrument_type`,
+  `listing_currency` (informative only), `expense_ratio` (decimal string, 0.0006 = 0.06 %).
+- `positions`: one instrument in one account: `quantity` (decimal string),
+  `cost_basis_minor`, `asset_class` (free text, e.g. "Global stocks"), optional
+  `target_weight` (decimal string, 0–1, share of that account's portfolio),
+  `import_batch_id`. Unique per account and instrument.
+- `prices`: one per instrument and date; `price` is a decimal string in **CHF per unit**
+  (a foreign-listed fund is stored at its CHF value); `source` is `manual`, `workbook`, or
+  `portal`. A position is valued at `quantity x` its latest price, rounded once to the
+  centime; the account's positions reconcile with its balance-sheet balance within half a
+  centime per position.
+
+## Settings
+
+`settings`: key/value text, e.g. `equity_plan.withholding_rate` (the user's withholding
+assumption; absent means "use the rate measured on past deliveries").
 
 ## Equity plan (UBS Equity Plus)
 
@@ -111,6 +126,18 @@ Mirrors the portal export `PortfolioDetails.csv`; see ROADMAP.md section 5.
   (yearly award on unvested notional shares), or `delivery` (whole shares delivered at vesting,
   net of withholding). `status` is `unvested`, `vested`, or `forfeited`. Unvested awards are
   excluded from headline net worth by default.
+- Both reference the instrument `UBSG`; the export's market price is stored in `prices` on
+  the export date (`source = 'portal'`). A re-import replaces the whole plan (the export is
+  the full history); ids are derived from plan year, kind, and date, so they are stable.
+- `equity_plan_sales` (schema 007): one Equatex confirmation of sale. `transaction_ref` is the
+  broker's transaction ID (unique: a confirmation cannot be imported twice); `sale_date` is the
+  execution date; `price` is CHF per share (decimal string); `proceeds_minor - fees_minor =
+  net_minor` (fees: commissions, exchange fees, stamp tax).
+- `equity_plan_sale_lots`: the sale's lines, each traced to a `plan_year` and a `source`:
+  `purchase` (released purchased shares, grant date = purchase date) or `delivery` (grant
+  date = the delivery date). `net_minor` is the lot's share of the net proceeds, fees split by
+  quantity; the lots add up to the sale. Sold shares count at these net proceeds in the
+  per-plan-year return; a re-import of the plan export keeps the sales.
 
 ## Goals
 

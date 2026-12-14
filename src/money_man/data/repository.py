@@ -15,6 +15,7 @@ from ..models.account import AccountSide
 from .database import Database
 from .errors import RefusedChangeError
 from .ledger import LedgerMixin
+from .portfolio_store import PortfolioMixin
 from .workbook_import import ImportedAccount, WorkbookImport
 
 # Stable IDs for imported records, so that a re-import updates the same rows.
@@ -110,7 +111,7 @@ CARRIED = "carried"
 MANUAL = "manual"
 
 
-class Repository(LedgerMixin):
+class Repository(LedgerMixin, PortfolioMixin):
     def __init__(self, database: Database) -> None:
         self.database = database
         self.connection = database.connection

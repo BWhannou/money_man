@@ -162,6 +162,7 @@ class LedgerMixin:
         rows = self.connection.execute(
             "SELECT id, account_id, source_file, source_format, period_start, period_end, "
             "row_count, imported_at FROM import_batches WHERE source_kind = 'csv' "
+            "AND source_format IN ('swisscard', 'ubs_card', 'revolut') "
             "ORDER BY imported_at DESC, id"
         ).fetchall()
         return [
@@ -280,7 +281,9 @@ class LedgerMixin:
     def delete_import_batch(self, batch_id: str) -> Path:
         """Undo a statement import: its transactions go; transfers recorded stay."""
         if not self.connection.execute(
-            "SELECT 1 FROM import_batches WHERE id = ? AND source_kind = 'csv'", (batch_id,)
+            "SELECT 1 FROM import_batches WHERE id = ? AND source_kind = 'csv' "
+            "AND source_format IN ('swisscard', 'ubs_card', 'revolut')",
+            (batch_id,),
         ).fetchone():
             raise RefusedChangeError("Unknown statement import.")
         backup = self.database.backup("pre-undo-import")

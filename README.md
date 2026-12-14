@@ -40,14 +40,19 @@ money-man-restore               # list backups; money-man-restore <file> restore
 money-man-export                # CSV of accounts, balances, transfers, transactions to ..\financial_database\exports\
 money-man-import-budget         # preview the categories and budgets of the Budget sheet (--commit)
 money-man-import-statement FILE --account "SC credit card"   # preview, then add --commit
+money-man-import-investments    # preview the Investments sheet's positions (--account House --commit)
+money-man-import-equity         # preview ..\Net Worth Data\PortfolioDetails.csv (--commit)
+money-man-import-equity-sale    # preview the Equatex sale confirmations (PDF) in ..\Net Worth Data (--commit)
 ```
 
-The app has seven screens: **Overview** (net worth and history), **Balance sheet** (update a
+The app has nine screens: **Overview** (net worth and history), **Balance sheet** (update a
 balance with the pencil icon, manage accounts with the settings icon), **Budget** (a month's
 income, spending, saving rate, budget versus actual), **Transactions** (import a Swisscard,
-UBS card, or Revolut statement; categorize; mark transfers), **Transfers** (money moved
-between your own accounts), **Flows** (estimated saving per period, net of transfers), and
-**Data** (backup, restore, export).
+UBS card, or Revolut statement; categorize; mark transfers), **Investments** (positions,
+allocation versus target, prices, reconciliation with the balance sheet), **Equity plan**
+(UBS Equity Plus: return per plan year, vesting calendar, amount at risk, concentration),
+**Transfers** (money moved between your own accounts), **Flows** (estimated saving per
+period, net of transfers), and **Data** (backup, restore, export).
 
 Re-running the import is safe: accounts are matched on their workbook name and workbook
 snapshots are replaced. `--current-as-of YYYY-MM-DD` also imports the Balance sheet's current

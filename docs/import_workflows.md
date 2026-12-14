@@ -60,6 +60,39 @@ several categories is skipped). Budgets apply from `--from-month` (default: this
 Existing categories are matched by name. Not imported: the target saving rate and the
 planned investments. Preview first, `--commit` to write, after a backup.
 
+## Equity plan import (`money-man-import-equity`, Equity plan screen)
+
+Reads the UBS equity portal export `PortfolioDetails.csv`. Everything above the column header
+row (participant name, user ID, disclaimer) is skipped; only a date ("25 Oct 2026") is taken
+from it as the export date. Rows: `shares`/`Purchase` = purchase; an RSU `Award` granted on a
+purchase date of the same plan year for exactly 1/3 of it = its match; other RSU awards =
+dividend equivalents; `shares`/`Award` = delivery at vesting. Nothing outstanding means
+vested if the vesting date has passed, forfeited otherwise. The preview shows, per plan year,
+shares bought and still restricted, matched, dividend equivalents, delivered, and the
+measured withholding. The commit replaces the plan, after a backup.
+
+## Equity sale import (`money-man-import-equity-sale`, Equity plan screen)
+
+Reads Equatex "Confirmation of sale" PDFs (default: every PDF in the workbook folder). Only
+the figures are read: transaction ID, instrument, execution and settlement dates, quantity,
+sale price, proceeds, total debits, net proceeds, and the lot lines (grant date, quantity,
+proceeds). The letter head (name, address, user ID) and the payee bank account are not, and
+the file name, which contains the user ID, is not stored. Checks: the lots add up to the
+quantity, proceeds minus debits equal the net proceeds, quantity x price is the proceeds.
+Each lot is traced by its grant date to a purchase or a delivery of the imported plan;
+a lot that matches neither, or more shares sold than the plan holds, is an error. A
+confirmation already imported is skipped. Each commit makes a backup first.
+
+## Investments import (`money-man-import-investments`, Investments screen)
+
+Reads the workbook's Investments sheet. The instruments are Excel linked "Stocks" values that
+openpyxl reads as `#VALUE!`; their ticker, name, type, and currency come from the workbook's
+rich-data parts. Asset classes come from the `=SUM(Dx:Dy)` formulas in column B. The sheet
+keeps values in USD; they are converted with the Balance sheet's linked USD/CHF rate. The
+employer share (UBSG) is left to the equity plan; rows without units and without target are
+skipped. The preview compares the total with the chosen account's balance; `--account` and
+`--as-of` (price date) apply on `--commit`, which replaces that account's positions.
+
 ## Snapshots
 
 For accounts without transaction detail, users enter the current value. Consecutive

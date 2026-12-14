@@ -260,3 +260,92 @@ def test_statement_import_dialog_then_categorize_and_budget(app, tmp_path: Path)
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert context.read(lambda r: len(r.list_transfers())) == 1
     assert page.open_alerts == []
+
+
+def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> None:
+    from decimal import Decimal
+
+    from test_equity_analysis import export_text, sale_text
+
+    from money_man.data.equity_sale_import import parse_sale_confirmation
+    from money_man.services import account_portfolios, equity_summary
+    from money_man.ui import equity_page
+    from money_man.ui.equity_page import export_dialog, price_dialog, withholding_dialog
+    from money_man.ui.investments_page import position_dialog, prices_dialog
+
+    context, page, ids = app
+    context.show(view("Investments"))
+    context.show(view("Equity plan"))  # empty states render
+
+    accounts = context.read(lambda r: r.list_accounts())
+    position_dialog(context, None, accounts)
+    form = page.open_alert
+    find(form, ft.Dropdown, "Account").value = ids["fund"]
+    find(form, ft.TextField, "Ticker").value = "wrld"
+    find(form, ft.TextField, "Asset class").value = "Stocks"
+    find(form, ft.TextField, "Units").value = "10"
+    find(form, ft.TextField, "Target weight (%)").value = "60"
+    find(form, ft.TextField, "Price today (CHF, optional)").value = "500"
+    press(find(form, ft.FilledButton, "Save"))
+    assert page.last_message == "WRLD saved."
+
+    [portfolio] = context.read(account_portfolios)
+    assert portfolio.reconciled  # 10 x 500 = the fund's balance of 5000
+    prices_dialog(context, portfolio)
+    find(
+        page.open_alert, ft.TextField, "WRLD (last 500.00 on " + str(date.today()) + ")"
+    ).value = "510"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    context.show(view("Investments"))
+    sync = next(
+        c
+        for c in walk(context.body.content)
+        if isinstance(c, ft.TextButton) and str(c.content).startswith("Set the balance")
+    )
+    press(sync)
+    [portfolio] = context.read(account_portfolios)
+    assert portfolio.reconciled and portfolio.balance_minor == 5100_00
+
+    shares = context.read(
+        lambda r: r.create_account("Employer shares", AccountSide.ASSET, "employee_equity", "X")
+    )
+    path = tmp_path / "PortfolioDetails.csv"
+    path.write_text(export_text(), encoding="utf-8")
+    export_dialog(context, path)
+    assert find(page.open_alert, ft.Dropdown, "Purchased shares are in").value == shares
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message.startswith("Plan imported: 3 purchases, 6 awards")
+
+    summary = context.read(lambda r: equity_summary(r, date(2026, 12, 14)))
+    withholding_dialog(context, summary)
+    find(page.open_alert, ft.TextField, "Withholding at vesting (%)").value = "30"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    price_dialog(context, summary)
+    find(page.open_alert, ft.TextField, "UBS share price (CHF)").value = "31.5"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    summary = context.read(lambda r: equity_summary(r))
+    assert summary.withholding == Decimal("0.3") and summary.price == Decimal("31.5")
+    context.show(view("Equity plan"))
+    texts = [c.value for c in walk(context.body.content) if isinstance(c, ft.Text)]
+    assert "2023" in texts and "2025" in texts and page.open_alerts == []
+    assert any("No sale recorded" in str(t) for t in texts)
+
+    def fake_pdf(path: Path):
+        sale = parse_sale_confirmation(sale_text())
+        sale.source_file = "Equatex sale TEST0001"
+        return sale
+
+    monkeypatch.setattr(equity_page, "read_sale_confirmation", fake_pdf)
+    equity_page.sales_dialog(context, [tmp_path / "confirmation.pdf"])
+    preview = [c.value for c in walk(page.open_alert) if isinstance(c, ft.Text)]
+    assert any("2023       delivery" in str(t) for t in preview)
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message == "1 sale(s) imported."
+    equity_page.sales_dialog(context, [tmp_path / "confirmation.pdf"])
+    preview = [c.value for c in walk(page.open_alert) if isinstance(c, ft.Text)]
+    assert any("already imported" in str(t) for t in preview)
+    context.close(page.open_alert)
+    context.show(view("Equity plan"))
+    texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
+    assert "2026-08-10" in texts
+    assert any(t.startswith("Plan year 2023: 27 released shares") for t in texts)

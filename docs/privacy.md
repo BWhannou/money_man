@@ -16,12 +16,18 @@
 - Never commit personal financial data, databases, exports, backups, or credentials.
   `.gitignore` excludes `*.sqlite3`, `*.db`, their journal files, `exports/`, and `backups/`.
 - Synthetic test data stays in `tests/fixtures/` and must never be replaced by real data.
+- Importers keep only financial figures: the equity export's participant header, and the
+  sale confirmations' name, address, user ID, payee bank account, and file name (which holds
+  the user ID), are never stored.
 
 ## Restore
 
 In the app: Data screen, Restore next to a backup. From a terminal: `money-man-restore` lists the
 backups, `money-man-restore <file>` restores one. Either way the backup is integrity-checked
 first and the current database is saved as a `pre-restore` backup, so a restore can be undone.
+
+The equity portal export starts with the participant's name and user ID; the importer skips
+everything above the column header and stores neither.
 
 Statement files hold card and account numbers and the cardholder's name. The importer never
 reads those columns, and only the file name (not its folder) is stored. Keep the statement

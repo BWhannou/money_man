@@ -357,6 +357,98 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         CREATE INDEX idx_import_batches_account ON import_batches(account_id);
         """,
     ),
+    (
+        "006_instruments_positions_prices",
+        """
+        -- Investments (ROADMAP.md Phase 4). positions and prices were still empty; they are
+        -- rebuilt so that a price is a decimal CHF amount per unit (centimes per unit would
+        -- lose up to a few francs on a large position) and both reference an instrument.
+        DROP TABLE positions;
+        DROP TABLE prices;
+
+        -- id: the ticker symbol (VT, UBSG). listing_currency is informative: every price
+        -- stored here is in CHF (ROADMAP.md section 1).
+        CREATE TABLE instruments (
+            id TEXT PRIMARY KEY CHECK (length(id) > 0),
+            name TEXT NOT NULL,
+            instrument_type TEXT,
+            listing_currency TEXT,
+            expense_ratio TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE positions (
+            id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL REFERENCES accounts(id),
+            instrument_id TEXT NOT NULL REFERENCES instruments(id),
+            quantity TEXT NOT NULL,
+            cost_basis_minor INTEGER NOT NULL DEFAULT 0,
+            asset_class TEXT NOT NULL,
+            target_weight TEXT,
+            import_batch_id TEXT REFERENCES import_batches(id),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (account_id, instrument_id)
+        );
+
+        CREATE TABLE prices (
+            instrument_id TEXT NOT NULL REFERENCES instruments(id) ON DELETE CASCADE,
+            price_date TEXT NOT NULL,
+            price TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT 'manual',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (instrument_id, price_date)
+        );
+
+        -- Small user settings and assumptions, e.g. the equity-plan withholding rate.
+        CREATE TABLE settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE INDEX idx_positions_account ON positions(account_id);
+        """,
+    ),
+    (
+        "007_equity_plan_sales",
+        """
+        -- Sales of plan shares (Equatex confirmations of sale). transaction_ref is the broker's
+        -- transaction ID: it identifies the source document, and importing the same
+        -- confirmation twice is refused.
+        CREATE TABLE equity_plan_sales (
+            id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL REFERENCES accounts(id),
+            instrument_id TEXT NOT NULL REFERENCES instruments(id),
+            transaction_ref TEXT NOT NULL UNIQUE,
+            sale_date TEXT NOT NULL,
+            settlement_date TEXT,
+            quantity INTEGER NOT NULL CHECK (quantity > 0),
+            price TEXT NOT NULL,
+            proceeds_minor INTEGER NOT NULL,
+            fees_minor INTEGER NOT NULL,
+            net_minor INTEGER NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (proceeds_minor - fees_minor = net_minor)
+        );
+
+        -- One line per lot sold, traced to the plan year it came from.
+        CREATE TABLE equity_plan_sale_lots (
+            sale_id TEXT NOT NULL REFERENCES equity_plan_sales(id) ON DELETE CASCADE,
+            line INTEGER NOT NULL,
+            plan_year INTEGER NOT NULL,
+            source TEXT NOT NULL CHECK (source IN ('purchase', 'delivery')),
+            grant_date TEXT NOT NULL,
+            quantity INTEGER NOT NULL CHECK (quantity > 0),
+            net_minor INTEGER NOT NULL,
+            PRIMARY KEY (sale_id, line)
+        );
+
+        CREATE INDEX idx_equity_plan_sale_lots_year ON equity_plan_sale_lots(plan_year);
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

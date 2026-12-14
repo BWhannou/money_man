@@ -55,9 +55,13 @@ def load_fixture(database: Database, data: dict[str, Any]) -> None:
             ],
         )
         conn.executemany(
-            "INSERT INTO prices(instrument_id, price_date, price_minor, source) "
+            "INSERT INTO instruments(id, name, instrument_type) VALUES (?, ?, 'stock')",
+            [(i, f"{i} (synthetic)") for i in sorted({p["instrument_id"] for p in data["prices"]})],
+        )
+        conn.executemany(
+            "INSERT INTO prices(instrument_id, price_date, price, source) "
             "VALUES (?, ?, ?, 'fixture')",
-            [(p["instrument_id"], p["price_date"], to_minor(p["price"])) for p in data["prices"]],
+            [(p["instrument_id"], p["price_date"], p["price"]) for p in data["prices"]],
         )
         plan = data["equity_plan"]
         conn.executemany(

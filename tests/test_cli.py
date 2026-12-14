@@ -110,3 +110,74 @@ def test_import_budget_from_workbook(tmp_path, capsys) -> None:
         == 0
     )
     assert "Categories created: 5" in capsys.readouterr().out
+
+
+def test_import_equity_preview_and_commit(tmp_path, capsys) -> None:
+    from test_equity_analysis import export_text
+
+    from money_man.cli import import_equity
+    from money_man.data.database import Database
+    from money_man.data.repository import Repository
+    from money_man.models.account import AccountSide
+
+    db = tmp_path / "money.sqlite3"
+    with Database(db) as database:
+        database.migrate()
+        Repository(database).create_account(
+            "Employer shares", AccountSide.ASSET, "employee_equity", "X"
+        )
+    path = tmp_path / "PortfolioDetails.csv"
+    path.write_text(export_text(), encoding="utf-8")
+
+    assert import_equity([str(path), "--database", str(db)]) == 0
+    out = capsys.readouterr().out
+    assert "2023        57           0" in out and "38.4%" in out
+    assert "Jane" not in out
+    assert import_equity([str(path), "--database", str(db), "--commit"]) == 0
+    assert "3 purchases, 6 awards" in capsys.readouterr().out
+
+
+def test_import_equity_sale_preview_and_commit(tmp_path, capsys, monkeypatch) -> None:
+    from test_equity_analysis import export_text, sale_text
+
+    from money_man import cli
+    from money_man.data.database import Database
+    from money_man.data.equity_import import parse_portfolio_details
+    from money_man.data.equity_sale_import import parse_sale_confirmation
+    from money_man.data.repository import Repository
+    from money_man.models.account import AccountSide
+
+    db = tmp_path / "money.sqlite3"
+    with Database(db) as database:
+        database.migrate()
+        repo = Repository(database)
+        shares = repo.create_account("Employer shares", AccountSide.ASSET, "employee_equity", "X")
+        repo.commit_equity_plan(shares, parse_portfolio_details(export_text(), "p.csv"))
+    pdf = tmp_path / "confirmation.pdf"
+    pdf.write_bytes(b"%PDF")
+
+    def fake_pdf(path):
+        sale = parse_sale_confirmation(sale_text())
+        sale.source_file = "Equatex sale TEST0001"
+        return sale
+
+    monkeypatch.setattr(cli, "read_sale_confirmation", fake_pdf)
+    assert cli.import_equity_sale([str(pdf), "--database", str(db)]) == 0
+    out = capsys.readouterr().out
+    assert "sold 42 UBSG on 2026-08-10" in out and "Preview only" in out
+    assert "Jane" not in out
+    assert cli.import_equity_sale([str(pdf), "--database", str(db), "--commit"]) == 0
+    assert "1 sale(s) written." in capsys.readouterr().out
+    assert cli.import_equity_sale([str(pdf), "--database", str(db), "--commit"]) == 0
+    assert "already imported, skipped" in capsys.readouterr().out
+
+
+def test_import_investments_needs_the_sheet(tmp_path, capsys) -> None:
+    from openpyxl import Workbook
+
+    from money_man.cli import import_investments
+
+    path = tmp_path / "wb.xlsx"
+    Workbook().save(path)
+    assert import_investments([str(path), "--database", str(tmp_path / "m.sqlite3")]) == 1
+    assert "no 'Investments' sheet" in capsys.readouterr().out

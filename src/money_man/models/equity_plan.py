@@ -107,3 +107,41 @@ def withholding_rate(vested_quantity: Decimal, delivered_quantity: Decimal) -> D
     if vested_quantity <= 0:
         raise ValueError("vested quantity must be positive")
     return 1 - delivered_quantity / vested_quantity
+
+
+class LotSource(StrEnum):
+    """Which shares a sale lot came from."""
+
+    PURCHASE = "purchase"  # purchased shares, released at vesting
+    DELIVERY = "delivery"  # matching shares delivered at vesting
+
+
+@dataclass(frozen=True)
+class EquityPlanSaleLot:
+    """Part of a sale, traced to one plan year: whole shares, net of the sale's fees."""
+
+    sale_id: str
+    sale_date: date
+    plan_year: int
+    source: LotSource
+    grant_date: date
+    quantity: int
+    price: Decimal  # CHF per share, before fees
+    net_minor: int  # this lot's share of the net proceeds
+
+    def __post_init__(self) -> None:
+        if self.quantity <= 0:
+            raise ValueError(f"sale {self.sale_id!r}: lot quantity must be positive")
+
+
+@dataclass(frozen=True)
+class EquityPlanSale:
+    id: str
+    transaction_ref: str
+    sale_date: date
+    quantity: int
+    price: Decimal
+    proceeds_minor: int
+    fees_minor: int
+    net_minor: int
+    lots: tuple[EquityPlanSaleLot, ...] = ()

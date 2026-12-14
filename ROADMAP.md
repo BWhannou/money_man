@@ -427,11 +427,29 @@ pockets are skipped.
 
 **Exit criteria:** repeat imports create no duplicates; monthly totals reconcile to imported transactions; transfers do not appear in income or expense totals.
 
-#### Phase 4 - Investments and equity plan
+#### Phase 4 - Investments and equity plan (done)
 
-- positions, asset classes, prices, target allocation;
-- equity-plan purchases and awards imported from the portal export `PortfolioDetails.csv` (skipping the participant header);
-- Equity Plan screen (§5).
+- [x] instruments, positions, decimal CHF prices, asset classes, target allocation; import
+  from the Investments sheet (linked Excel stock values decoded; USD converted to CHF);
+  Investments screen with reconciliation to the balance sheet, price updates, and "set the
+  balance to the positions value";
+- [x] equity-plan purchases and awards imported from `PortfolioDetails.csv` (participant
+  header skipped);
+- [x] Equity Plan screen (§5): return per plan year against a no-plan baseline, measured and
+  editable withholding, vesting calendar, unvested value at risk, employer concentration.
+
+Result on the real files (imported on 14 Dec 2026): the 11 House positions total
+CHF 87'466.42, equal to House on the balance sheet; the plan has 55 purchases and 167
+awards, 810 restricted shares, about 280 unvested notional shares, and a measured
+withholding of 37.6 % (2022) and 34.9 % (2023).
+
+Sales: Equatex confirmations of sale (PDF) are imported and traced to plan years; sold
+shares count at their net proceeds. The two real confirmations: 71 delivered 2022 shares sold on 6 Mar 2025
+and 562 shares of plan year 2023 (457 purchased, 105 delivered) sold on 11 Aug 2026.
+
+Open: including unvested shares in headline net worth (a setting) is not built yet;
+released or delivered shares with no imported sale are assumed still held (the Equity plan
+screen lists them).
 
 **Exit criteria:** portfolio total reconciles to the investment accounts on the balance sheet; equity-plan returns per cycle match a hand-calculated fixture.
 
@@ -513,5 +531,4 @@ Reconciliation against the workbook is exact to the centime unless a test docume
 
 ## 14. Next Step
 
-Phase 4: investments and the equity plan (positions, prices, the `PortfolioDetails.csv`
-import). Do not start forecasting until imported balance-sheet totals reconcile exactly to the workbook fixture.
+Phase 5: deterministic forecasting and goals (completes v1). Do not start forecasting until imported balance-sheet totals reconcile exactly to the workbook fixture.

@@ -4,11 +4,15 @@ import argparse
 import sys
 from collections.abc import Sequence
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 from .config import database_path, default_workbook_path
 from .data.budget_import import BudgetImport, read_budget
 from .data.database import Database
+from .data.equity_import import EquityImport, read_portfolio_details
+from .data.equity_sale_import import SaleConfirmation, allocate_lots, read_sale_confirmation
+from .data.investments_import import InvestmentsImport, read_investments
 from .data.repository import Repository
 from .data.statement_import import Statement, UnknownStatementError, read_statement
 from .data.workbook_import import WorkbookImport, read_workbook
@@ -269,6 +273,267 @@ def import_budget(argv: Sequence[str] | None = None) -> int:
     )
     print(f"Backup: {result.backup_path}")
     return 0
+
+
+def _find_account(repository: Repository, name: str | None, account_type: str | None = None):
+    accounts = repository.list_accounts()
+    if name:
+        return next((a for a in accounts if a.name.lower() == name.lower()), None)
+    if account_type:
+        matches = [a for a in accounts if a.account_type == account_type and a.active]
+        return matches[0] if len(matches) == 1 else None
+    return None
+
+
+def _account_names(repository: Repository) -> str:
+    return "\n".join(
+        f"  {a.name}" for a in sorted(repository.list_accounts(), key=lambda a: a.name)
+    )
+
+
+def format_investments_preview(staged: InvestmentsImport) -> str:
+    lines = [f"Investments sheet of {staged.source_file} (USD/CHF {staged.usd_chf})"]
+    lines.append(
+        f"{'Ticker':<9}{'Class':<16}{'Units':>8}{'Price CHF':>12}{'Value':>14}{'Cost':>14}"
+        f"{'Target':>8}"
+    )
+    for p in staged.positions:
+        target = f"{p.target_weight:.0%}" if p.target_weight else ""
+        lines.append(
+            f"{p.instrument_id:<9}{p.asset_class[:15]:<16}{p.quantity:>8}{p.price:>12.4f}"
+            f"{_chf(p.value_minor)}{_chf(p.cost_basis_minor)}{target:>8}"
+        )
+    lines.append(f"{'Total':<45}{_chf(staged.total_minor)}")
+    lines.extend(f"[info] {note}" for note in staged.notes)
+    lines.extend(f"[error] {error}" for error in staged.errors)
+    return "\n".join(lines)
+
+
+def import_investments(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="money-man-import-investments",
+        description="Preview, then commit, the positions of the workbook's Investments sheet.",
+    )
+    parser.add_argument("workbook", nargs="?", type=Path, default=default_workbook_path())
+    parser.add_argument("--account", help="account holding the positions")
+    parser.add_argument(
+        "--as-of",
+        type=date.fromisoformat,
+        default=date.today(),
+        metavar="YYYY-MM-DD",
+        help="date of the prices (default: today)",
+    )
+    parser.add_argument("--commit", action="store_true", help="write it (default: preview)")
+    _database_argument(parser)
+    args = parser.parse_args(argv)
+    if not args.workbook.is_file():
+        print(f"Workbook not found: {args.workbook}", file=sys.stderr)
+        return 2
+    staged = read_investments(args.workbook)
+    print(format_investments_preview(staged))
+    if staged.errors:
+        print(f"\n{len(staged.errors)} error(s): nothing can be imported.", file=sys.stderr)
+        return 1
+
+    path = args.database or database_path()
+    with Database(path) as database:
+        database.migrate()
+        repository = Repository(database)
+        account = _find_account(repository, args.account)
+        if account is None and not args.account:
+            balances = {r.account_id: r.amount_minor for r in repository.entry_rows()}
+            account = next(
+                (a for a in repository.list_accounts() if balances.get(a.id) == staged.total_minor),
+                None,
+            )
+        if account is not None:
+            balance = repository.latest_balance_minor(account.id)
+            difference = staged.total_minor - balance
+            print(
+                f"\n{account.name}: balance sheet {_chf(balance).strip()}, positions "
+                f"{_chf(staged.total_minor).strip()}, difference {difference / 100:.2f}"
+            )
+        if not args.commit:
+            print("\nPreview only. Run again with --account NAME --commit to write it.")
+            return 0
+        if account is None:
+            print("Give the account with --account. Accounts:", file=sys.stderr)
+            print(_account_names(repository), file=sys.stderr)
+            return 2
+        backup, written = repository.commit_investments(account.id, staged, args.as_of)
+    print(f"\n{written} position(s) written to {account.name}, prices dated {args.as_of}.")
+    print(f"Backup: {backup}")
+    return 0
+
+
+def format_equity_preview(staged: EquityImport) -> str:
+    lines = [
+        f"Equity plan export {staged.source_file}, exported {staged.export_date}, "
+        f"price CHF {staged.market_price}"
+    ]
+    lines.append(
+        f"{'Year':<6}{'Bought':>8}{'Restricted':>12}{'Matched':>10}{'Div. eq.':>10}"
+        f"{'Delivered':>11}{'Withheld':>10}"
+    )
+    years = sorted({p.plan_year for p in staged.purchases} | {a.plan_year for a in staged.awards})
+    for year in years:
+        bought = sum(p.quantity for p in staged.purchases if p.plan_year == year)
+        held = sum(p.outstanding_quantity for p in staged.purchases if p.plan_year == year)
+        totals = {}
+        for kind in ("match", "dividend_equivalent", "delivery"):
+            totals[kind] = sum(
+                (a.quantity for a in staged.awards if a.plan_year == year and a.kind == kind),
+                Decimal(0),
+            )
+        notional = totals["match"] + totals["dividend_equivalent"]
+        withheld = (
+            f"{1 - totals['delivery'] / notional:.1%}" if totals["delivery"] and notional else ""
+        )
+        lines.append(
+            f"{year:<6}{bought:>8}{held:>12}{totals['match']:>10}"
+            f"{totals['dividend_equivalent']:>10}{totals['delivery']:>11}{withheld:>10}"
+        )
+    lines.extend(f"[{severity}] {message}" for severity, message in staged.issues)
+    return "\n".join(lines)
+
+
+def import_equity(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="money-man-import-equity",
+        description="Preview, then commit, the UBS equity portal export PortfolioDetails.csv.",
+    )
+    parser.add_argument(
+        "export",
+        nargs="?",
+        type=Path,
+        default=default_workbook_path().parent / "PortfolioDetails.csv",
+    )
+    parser.add_argument(
+        "--account",
+        help="account of the purchased shares (default: the only employee-equity account)",
+    )
+    parser.add_argument("--commit", action="store_true", help="write it (default: preview)")
+    _database_argument(parser)
+    args = parser.parse_args(argv)
+    if not args.export.is_file():
+        print(f"Export not found: {args.export}", file=sys.stderr)
+        return 2
+    staged = read_portfolio_details(args.export)
+    print(format_equity_preview(staged))
+    if staged.errors:
+        print(f"\n{len(staged.errors)} error(s): nothing can be imported.", file=sys.stderr)
+        return 1
+    if not args.commit:
+        print("\nPreview only. Run again with --commit to write it.")
+        return 0
+    path = args.database or database_path()
+    with Database(path) as database:
+        database.migrate()
+        repository = Repository(database)
+        account = _find_account(repository, args.account, "employee_equity")
+        if account is None:
+            print("Give the account with --account. Accounts:", file=sys.stderr)
+            print(_account_names(repository), file=sys.stderr)
+            return 2
+        backup = repository.commit_equity_plan(account.id, staged)
+    print(
+        f"\nEquity plan written to {account.name}: {len(staged.purchases)} purchases, "
+        f"{len(staged.awards)} awards."
+    )
+    print(f"Backup: {backup}")
+    return 0
+
+
+def format_sale_preview(sale: SaleConfirmation) -> str:
+    lines = [
+        f"{sale.source_file}: sold {sale.quantity} {sale.instrument_id} on {sale.sale_date} "
+        f"at CHF {sale.price}",
+        f"  proceeds {_chf(sale.proceeds_minor).strip()}, fees {_chf(sale.fees_minor).strip()}, "
+        f"net {_chf(sale.net_minor).strip()}",
+    ]
+    groups: dict[tuple[int, str], list[int]] = {}
+    for lot in sale.lots:
+        entry = groups.setdefault((lot.plan_year, lot.source.value), [0, 0, 0])
+        entry[0] += 1
+        entry[1] += lot.quantity
+        entry[2] += lot.net_minor
+    if groups:
+        lines.append(f"  {'Plan year':<11}{'Shares from':<13}{'Lots':>5}{'Shares':>8}{'Net':>14}")
+    for (year, source), (count, quantity, net) in sorted(groups.items()):
+        lines.append(f"  {year:<11}{source:<13}{count:>5}{quantity:>8}{_chf(net)}")
+    lines.extend(f"  [{severity}] {message}" for severity, message in sale.issues)
+    return "\n".join(lines)
+
+
+def import_equity_sale(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="money-man-import-equity-sale",
+        description="Preview, then commit, Equatex confirmations of sale (PDF) of plan shares.",
+    )
+    parser.add_argument(
+        "pdf",
+        nargs="*",
+        type=Path,
+        help="confirmation PDFs (default: every PDF in the workbook folder)",
+    )
+    parser.add_argument(
+        "--account",
+        help="account the shares were sold from (default: the only employee-equity account)",
+    )
+    parser.add_argument("--commit", action="store_true", help="write them (default: preview)")
+    _database_argument(parser)
+    args = parser.parse_args(argv)
+    files = args.pdf or sorted(default_workbook_path().parent.glob("*.pdf"))
+    if not files:
+        print("No PDF given or found.", file=sys.stderr)
+        return 2
+    path = args.database or database_path()
+    failed = written = 0
+    with Database(path) as database:
+        database.migrate()
+        repository = Repository(database)
+        account = _find_account(repository, args.account, "employee_equity")
+        if account is None:
+            print("Give the account with --account. Accounts:", file=sys.stderr)
+            print(_account_names(repository), file=sys.stderr)
+            return 2
+        purchases, awards = repository.equity_plan()
+        known = {sale.transaction_ref for sale in repository.equity_sales()}
+        sold = repository.equity_sold_quantities()
+        for file in files:
+            if not file.is_file():
+                print(f"Not found: {file}", file=sys.stderr)
+                failed += 1
+                continue
+            try:
+                sale = read_sale_confirmation(file)
+            except (OSError, ValueError) as error:
+                print(f"{file.name}: unreadable ({error})", file=sys.stderr)
+                failed += 1
+                continue
+            if sale.transaction_ref in known:
+                print(f"{sale.source_file}: already imported, skipped.")
+                continue
+            allocate_lots(sale, purchases, awards, sold)
+            print(format_sale_preview(sale))
+            if sale.errors:
+                failed += 1
+                continue
+            for lot in sale.lots:
+                key = (lot.plan_year, lot.source)
+                sold[key] = sold.get(key, 0) + lot.quantity
+            known.add(sale.transaction_ref)
+            if args.commit:
+                backup = repository.commit_equity_sale(account.id, sale)
+                written += 1
+                print(f"  written to {account.name}. Backup: {backup}")
+    if failed:
+        print(f"\n{failed} file(s) with errors were not imported.", file=sys.stderr)
+    if not args.commit:
+        print("\nPreview only. Run again with --commit to write them.")
+    else:
+        print(f"\n{written} sale(s) written.")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

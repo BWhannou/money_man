@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
   "openpyxl>=3.1",
+  "pypdf>=5",
 ]
 
 [project.optional-dependencies]
@@ -32,6 +33,9 @@ money-man-restore = "money_man.cli:restore"
 money-man-export = "money_man.cli:export"
 money-man-import-statement = "money_man.cli:import_statement"
 money-man-import-budget = "money_man.cli:import_budget"
+money-man-import-investments = "money_man.cli:import_investments"
+money-man-import-equity = "money_man.cli:import_equity"
+money-man-import-equity-sale = "money_man.cli:import_equity_sale"
 
 [tool.setuptools.packages.find]
 where = ["src"]
