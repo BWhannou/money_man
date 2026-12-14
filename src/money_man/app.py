@@ -7,11 +7,13 @@ from .data.database import Database
 from .data.repository import Repository
 from .services import refresh_estimated_flows
 from .ui.balance_page import balance_page
+from .ui.budget_page import budget_page
 from .ui.data_page import data_page
 from .ui.flows_page import flows_page
 from .ui.overview import SURFACE, TEXT_PRIMARY, TEXT_SECONDARY, overview_view
 from .ui.overview_model import build_overview
 from .ui.shell import AppContext
+from .ui.transactions_page import transactions_page
 from .ui.transfers_page import transfers_page
 
 
@@ -34,6 +36,8 @@ def overview_page(ctx: AppContext) -> list[ft.Control]:
 PAGES = [
     ("Overview", ft.Icons.DASHBOARD, overview_page),
     ("Balance sheet", ft.Icons.ACCOUNT_BALANCE, balance_page),
+    ("Budget", ft.Icons.PIE_CHART_OUTLINE, budget_page),
+    ("Transactions", ft.Icons.RECEIPT_LONG, transactions_page),
     ("Transfers", ft.Icons.SWAP_HORIZ, transfers_page),
     ("Flows", ft.Icons.INSIGHTS, flows_page),
     ("Data", ft.Icons.BACKUP, data_page),
@@ -48,7 +52,12 @@ def main(page: ft.Page) -> None:
 
     path = database_path()
     with Database(path) as database:
-        if database.migrate():
+        migrated = database.migrate()
+        flows_missing = database.connection.execute(
+            "SELECT NOT EXISTS (SELECT 1 FROM estimated_flows)"
+            " AND (SELECT COUNT(*) FROM balance_snapshots) > 1"
+        ).fetchone()[0]
+        if migrated or flows_missing:
             refresh_estimated_flows(Repository(database))
 
     context = AppContext(page, path, PAGES)

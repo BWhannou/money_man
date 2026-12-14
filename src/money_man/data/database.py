@@ -315,6 +315,48 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         CREATE INDEX idx_equity_awards_purchase ON equity_plan_awards(purchase_id);
         """,
     ),
+    (
+        "005_statement_import_and_budget",
+        """
+        -- Bank and card statements (ROADMAP.md Phase 3). amount_minor stays positive and
+        -- direction says whether money entered (inflow) or left (outflow) the account.
+        -- source_category: the bank's own category, used by category rules.
+        -- excluded: neither income nor expense, e.g. a currency exchange inside an account.
+        -- The 001 text column `category` is unused; category_id replaces it.
+        ALTER TABLE transactions ADD COLUMN source_category TEXT;
+        ALTER TABLE transactions ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0
+            CHECK (excluded IN (0, 1));
+        ALTER TABLE transactions ADD COLUMN note TEXT;
+
+        -- Statement imports: which account, and which dates the file covers. source_kind
+        -- 'csv' stands for any statement file (CSV or XLSX); source_format names the layout.
+        ALTER TABLE import_batches ADD COLUMN account_id TEXT REFERENCES accounts(id);
+        ALTER TABLE import_batches ADD COLUMN source_format TEXT;
+        ALTER TABLE import_batches ADD COLUMN period_start TEXT;
+        ALTER TABLE import_batches ADD COLUMN period_end TEXT;
+
+        -- "A transaction whose description (or bank category) matches pattern goes to
+        -- category_id." Description rules win over bank-category rules.
+        CREATE TABLE category_rules (
+            id TEXT PRIMARY KEY,
+            match_field TEXT NOT NULL
+                CHECK (match_field IN ('description', 'source_category')),
+            pattern TEXT NOT NULL CHECK (length(pattern) > 0),
+            category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (match_field, pattern)
+        );
+
+        -- For an account whose statements cover a whole period, the part of the estimated
+        -- flow explained by its transactions (flow_type 'reconciled').
+        ALTER TABLE estimated_flows ADD COLUMN exact_flow_minor INTEGER;
+
+        CREATE INDEX idx_transactions_category ON transactions(category_id);
+        CREATE INDEX idx_transactions_batch ON transactions(import_batch_id);
+        CREATE INDEX idx_import_batches_account ON import_batches(account_id);
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

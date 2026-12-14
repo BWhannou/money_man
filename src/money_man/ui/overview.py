@@ -14,7 +14,7 @@ GRID = "#e6e6e6"
 SERIES = "#257de0"
 
 
-def _tile(label: str, value: str, detail: str | None = None) -> ft.Control:
+def tile(label: str, value: str, detail: str | None = None) -> ft.Control:
     controls: list[ft.Control] = [
         ft.Text(label, size=12, color=TEXT_SECONDARY),
         ft.Text(value, size=18, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
@@ -32,8 +32,8 @@ def _tile(label: str, value: str, detail: str | None = None) -> ft.Control:
 
 def _change_tile(label: str, change) -> ft.Control:
     if change is None:
-        return _tile(label, "-", "not enough history")
-    return _tile(label, format_chf(change.amount_minor, signed=True), f"since {change.since}")
+        return tile(label, "-", "not enough history")
+    return tile(label, format_chf(change.amount_minor, signed=True), f"since {change.since}")
 
 
 def _chart(model: OverviewModel) -> ft.Control:
@@ -161,8 +161,8 @@ def overview_view(model: OverviewModel) -> list[ft.Control]:
             [
                 _change_tile("Since previous snapshot", model.since_previous),
                 _change_tile("Over 12 months", model.over_year),
-                _tile("Assets", format_chf(model.assets_minor), f"on {model.as_of}"),
-                _tile("Liabilities", format_chf(model.liabilities_minor), f"on {model.as_of}"),
+                tile("Assets", format_chf(model.assets_minor), f"on {model.as_of}"),
+                tile("Liabilities", format_chf(model.liabilities_minor), f"on {model.as_of}"),
             ],
             wrap=True,
             spacing=12,

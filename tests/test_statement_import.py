@@ -1,0 +1,148 @@
+"""Statement parsers, on invented rows in each supported layout (never real exports)."""
+
+from datetime import date, datetime
+from pathlib import Path
+
+import pytest
+from openpyxl import Workbook
+
+from money_man.data.statement_import import (
+    INFLOW,
+    OUTFLOW,
+    UnknownStatementError,
+    parse_revolut,
+    parse_statement_text,
+    read_statement,
+)
+
+SWISSCARD = (
+    "﻿Transaction date,Description,Merchant,Card number,Currency,Amount,"
+    "Foreign Currency,Amount in foreign currency,Debit/Credit,Status,Merchant Category,"
+    "Registered Category\n"
+    '03.02.2026,"CAFE DU LAC, GENÃˆVE",Cafe du Lac,1111 22** **** 3333,CHF,12.5,,,Debit,'
+    'Posted,Food and Drink,"EATING PLACES, RESTAURANTS"\n'
+    "02.02.2026,MARKET 12,Market,1111 22** **** 3333,CHF,40,,,Debit,Posted,Groceries,"
+    "GROCERY STORES\n"
+    "01.02.2026,YOUR PAYMENT - THANK YOU,,,CHF,-300.00,,,Credit,Posted,,\n"
+    "01.02.2026,HOTEL ABROAD,Hotel,1111 22** **** 3333,CHF,99,EUR,95,Debit,Pending,Travel,\n"
+)
+
+UBS_CARD = (
+    "sep=;\n"
+    "Numéro de compte;Numéro de carte;Titulaire de compte/carte;Date d'achat;"
+    "Texte comptable;Secteur;Montant;Monnaie originale;Cours;Monnaie;Débit;Crédit;Ecriture\n"
+    "0000 0000 0000;4000 00XX XXXX 0000;JANE SAMPLE;05.02.2026;Bakery Corner       Lausanne"
+    "     CHE;Boulangerie;8.40;CHF;;CHF;8.40;;06.02.2026\n"
+    "0000 0000 0000;;JANE SAMPLE;04.02.2026;VOTRE PAIEMENT QR;;500.0;CHF;;CHF;;500.0;"
+    "05.02.2026\n"
+    ";;;;;;;;;;;;\n"
+    "0000 0000 0000;;;;Total des écritures de carte;;;;;CHF;508.40;500.00;\n"
+)
+
+REVOLUT_HEADER = [
+    "Type",
+    "Product",
+    "Started Date",
+    "Completed Date",
+    "Description",
+    "Amount",
+    "Fee",
+    "Currency",
+    "State",
+    "Balance",
+]
+
+
+def revolut_rows() -> list[list]:
+    t = datetime(2026, 2, 3, 10, 0, 0)
+    return [
+        ["CARD_PAYMENT", "Current", t, t, "Bookshop", -25.5, 0, "CHF", "COMPLETED", 74.5],
+        ["CARD_PAYMENT", "Current", t, t, "Bookshop", -25.5, 0, "CHF", "COMPLETED", 49.0],
+        ["TRANSFER", "Current", t, t, "To friend", -10, 1.0, "CHF", "COMPLETED", 38.0],
+        ["EXCHANGE", "Current", t, t, "Exchanged to CHF", 50, 0, "CHF", "COMPLETED", 88.0],
+        ["CARD_PAYMENT", "Current", t, None, "Pending shop", -5, 0, "CHF", "PENDING", None],
+        ["TRANSFER", "Current", t, t, "Euro thing", -20, 0, "EUR", "COMPLETED", 10.0],
+        ["TRANSFER", "Savings", t, t, "To pocket", -30, 0, "CHF", "COMPLETED", 0.0],
+    ]
+
+
+def test_swisscard() -> None:
+    statement = parse_statement_text(SWISSCARD, "sc.csv")
+
+    assert statement.source_format == "swisscard"
+    assert [(r.transaction_date, r.amount_minor, r.direction) for r in statement.rows] == [
+        (date(2026, 2, 3), 1250, OUTFLOW),
+        (date(2026, 2, 2), 4000, OUTFLOW),
+        (date(2026, 2, 1), 30000, INFLOW),
+    ]
+    first = statement.rows[0]
+    assert first.description == "CAFE DU LAC, GENÈVE"  # mojibake repaired
+    assert first.counterparty == "Cafe du Lac"
+    assert first.source_category == "EATING PLACES, RESTAURANTS"
+    assert statement.period == (date(2026, 2, 1), date(2026, 2, 3))
+    assert [i.severity for i in statement.issues] == ["info"]  # the pending row
+    assert not statement.errors
+
+
+def test_ubs_card_skips_identity_columns_and_total_row(tmp_path: Path) -> None:
+    path = tmp_path / "transactions.csv"
+    path.write_bytes(UBS_CARD.encode("cp1252"))
+
+    statement = read_statement(path)
+
+    assert statement.source_format == "ubs_card"
+    assert [(r.amount_minor, r.direction) for r in statement.rows] == [
+        (840, OUTFLOW),
+        (50000, INFLOW),
+    ]
+    assert statement.rows[0].counterparty == "Bakery Corner"
+    assert statement.rows[0].source_category == "Boulangerie"
+    text = repr(statement)
+    assert "JANE SAMPLE" not in text and "4000 00XX" not in text
+
+
+def test_revolut_xlsx(tmp_path: Path) -> None:
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(REVOLUT_HEADER)
+    for row in revolut_rows():
+        sheet.append(row)
+    path = tmp_path / "account-statement.xlsx"
+    workbook.save(path)
+
+    statement = read_statement(path)
+
+    assert statement.products == ("Current", "Savings")
+    assert statement.product == "Current"
+    assert [(r.description, r.signed_minor, r.excluded) for r in statement.rows] == [
+        ("Bookshop", -2550, False),
+        ("Bookshop", -2550, False),  # identical rows are both kept
+        ("To friend", -1000, False),
+        ("Fee: To friend", -100, False),
+        ("Exchanged to CHF", 5000, True),
+    ]
+    messages = " ".join(i.message for i in statement.issues)
+    assert "EUR" in messages and "PENDING" in messages and "Savings" in messages
+
+
+def test_revolut_other_product() -> None:
+    header = REVOLUT_HEADER
+    records = [dict(zip(header, row, strict=True)) for row in revolut_rows()]
+
+    statement = parse_revolut(records, product="Savings")
+
+    assert [r.signed_minor for r in statement.rows] == [-3000]
+
+
+def test_unknown_layout_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "other.csv"
+    path.write_text("a,b,c\n1,2,3\n", encoding="utf-8")
+    with pytest.raises(UnknownStatementError):
+        read_statement(path)
+
+
+def test_bad_amount_is_an_error() -> None:
+    text = SWISSCARD.replace(",12.5,", ",twelve,")
+    statement = parse_statement_text(text)
+    assert len(statement.errors) == 1

@@ -29,13 +29,36 @@ transfers, prices, and equity-plan cycles only, plus the expected totals the tes
    kept. Workbook snapshots are replaced; a snapshot entered in the app on the same date is
    kept and the workbook one skipped.
 
-## CSV import
+## Statement import (`money-man-import-statement`, Transactions screen)
 
-1. Detect or select the account and column mapping.
-2. Normalize date and amount values.
-3. Calculate a fingerprint from stable source fields.
-4. Preview new and duplicate rows.
-5. Import only approved rows.
+1. The layout is detected from the header: Swisscard CSV, UBS credit-card CSV (French
+   export checked; English and German headers mapped by name), Revolut statement (XLSX or
+   CSV). Other files are refused.
+2. Rows are read into date, positive amount, direction, description, merchant, and bank
+   category. Not read: card and account numbers, cardholder names.
+3. Skipped and reported: rows that are not final (pending, declined), rows in a currency
+   other than CHF, other Revolut products than the one chosen (default `Current`), the UBS
+   total row. A Revolut fee becomes its own row; a Revolut currency exchange is marked
+   excluded. Garbled accents in Swisscard files (`GENÃˆVE`) are repaired.
+4. Preview: row count, period, money in and out, and every skipped group. Errors (an
+   unreadable date or amount) block the import.
+5. Commit, into the chosen account: a backup first; rows whose fingerprint already exists are
+   skipped (an overlapping statement imports only its new rows); category rules applied;
+   each row matched to a recorded transfer of the same account, direction, and amount up to
+   4 days apart. One import batch per file; "Undo" removes its rows.
+
+A card repayment arrives as money into the card account. Mark it as a transfer from the
+paying account: an existing matching transfer is reused, otherwise one is recorded, and the
+paying account's line is linked too if its statement was imported.
+
+## Budget import (`money-man-import-budget`)
+
+Reads the workbook's Budget sheet by its labels: the Revenue lines (income categories), the
+"Category | Expected Amount" table (expense categories), and the Swiss Card
+"Registered Category | Category" table (bank-category rules; a bank category pointing to
+several categories is skipped). Budgets apply from `--from-month` (default: this month).
+Existing categories are matched by name. Not imported: the target saving rate and the
+planned investments. Preview first, `--commit` to write, after a backup.
 
 ## Snapshots
 

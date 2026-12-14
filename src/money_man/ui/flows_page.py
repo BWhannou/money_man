@@ -21,7 +21,8 @@ def flows_page(ctx: AppContext) -> list[ft.Control]:
             "Estimates from balance changes, net of transfers; not confirmed transactions. "
             "Market-dependent accounts (investments, pension, property, employer shares) also "
             "move with the market until valuation models exist, so their part is shown "
-            "separately as low confidence."
+            "separately as low confidence. Where imported statements cover the whole "
+            "period, the part explained by transactions is shown next to the estimate."
         ),
     ]
     if not periods:
@@ -46,6 +47,8 @@ def flows_page(ctx: AppContext) -> list[ft.Control]:
     picker.on_select = select
     controls.append(picker)
 
+    shown = [f for f in flows if f.to_date == chosen]
+    has_exact = any(f.exact_flow_minor is not None for f in shown)
     header = ft.Row(
         [
             ft.Text("Account", width=300, weight=ft.FontWeight.W_600),
@@ -53,12 +56,18 @@ def flows_page(ctx: AppContext) -> list[ft.Control]:
             money_cell("Transfers", 130, bold=True),
             money_cell("Estimated flow", 140, bold=True),
             ft.Text("Confidence", width=90, weight=ft.FontWeight.W_600),
+            *(
+                [
+                    money_cell("From transactions", 150, bold=True),
+                    money_cell("Unexplained", 120, bold=True),
+                ]
+                if has_exact
+                else []
+            ),
         ]
     )
     controls.append(header)
-    for flow in sorted(
-        (f for f in flows if f.to_date == chosen), key=lambda f: -abs(f.external_flow_minor)
-    ):
+    for flow in sorted(shown, key=lambda f: -abs(f.external_flow_minor)):
         controls.append(
             ft.Row(
                 [
@@ -73,6 +82,25 @@ def flows_page(ctx: AppContext) -> list[ft.Control]:
                     ),
                     money_cell(format_chf(flow.external_flow_minor, signed=True), 140),
                     ft.Text(flow.confidence, width=90, size=12, color=TEXT_SECONDARY),
+                    *(
+                        [
+                            money_cell(
+                                format_chf(flow.exact_flow_minor, signed=True)
+                                if flow.exact_flow_minor is not None
+                                else "",
+                                150,
+                            ),
+                            money_cell(
+                                format_chf(flow.unexplained_minor, signed=True)
+                                if flow.unexplained_minor is not None
+                                else "",
+                                120,
+                                muted=True,
+                            ),
+                        ]
+                        if has_exact
+                        else []
+                    ),
                 ]
             )
         )

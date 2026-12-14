@@ -303,14 +303,16 @@ def account_dialog(ctx: AppContext, account: AccountRecord | None) -> None:
         return done is not None
 
     extra: list[ft.Control] = []
+    opened: list[ft.AlertDialog] = []  # the form, once shown
+
     if account is not None:
 
         def archive(_: Any) -> None:
-            ctx.close_dialog()
+            ctx.close(opened[0])
             ctx.change(lambda r: r.archive_account(account.id), f"{account.name} archived.")
 
         def delete(_: Any) -> None:
-            ctx.close_dialog()
+            ctx.close(opened[0])
             ctx.confirm(
                 f"Delete {account.name}?",
                 "Only possible for an account without any history.",
@@ -323,7 +325,7 @@ def account_dialog(ctx: AppContext, account: AccountRecord | None) -> None:
             ft.TextButton(content="Delete", icon=ft.Icons.DELETE, on_click=delete),
         ]
 
-    ctx.form(
+    form = ctx.form(
         "New account" if account is None else "Account settings",
         [
             name_field,
@@ -336,3 +338,4 @@ def account_dialog(ctx: AppContext, account: AccountRecord | None) -> None:
         save,
         extra,
     )
+    opened.append(form)

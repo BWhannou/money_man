@@ -13,6 +13,8 @@ from pathlib import Path
 
 from ..models.account import AccountSide
 from .database import Database
+from .errors import RefusedChangeError
+from .ledger import LedgerMixin
 from .workbook_import import ImportedAccount, WorkbookImport
 
 # Stable IDs for imported records, so that a re-import updates the same rows.
@@ -83,6 +85,7 @@ class StoredFlow:
     valuation_change_minor: int
     external_flow_minor: int
     confidence: str
+    exact_flow_minor: int | None = None
 
 
 @dataclass(frozen=True)
@@ -101,17 +104,13 @@ class ImportRefusedError(RuntimeError):
     """The staged import has errors and cannot be committed."""
 
 
-class RefusedChangeError(ValueError):
-    """A change that would lose or corrupt data; the message says what to do instead."""
-
-
 # Entry sources: 'workbook' (imported), 'manual' (entered in the app), 'carried' (copied from
 # the previous snapshot when a new one is created, i.e. not re-observed).
 CARRIED = "carried"
 MANUAL = "manual"
 
 
-class Repository:
+class Repository(LedgerMixin):
     def __init__(self, database: Database) -> None:
         self.database = database
         self.connection = database.connection
@@ -556,8 +555,8 @@ class Repository:
                 conn.execute(
                     "INSERT INTO estimated_flows(id, account_id, from_snapshot_id, "
                     "to_snapshot_id, balance_change_minor, transfer_net_minor, "
-                    "valuation_change_minor, external_flow_minor, confidence, reviewed) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "valuation_change_minor, external_flow_minor, confidence, reviewed, "
+                    "flow_type, exact_flow_minor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         str(uuid.uuid4()),
                         flow.account_id,
@@ -569,6 +568,8 @@ class Repository:
                         flow.external_flow_minor,
                         flow.confidence,
                         int(key in reviewed),
+                        "estimated" if flow.exact_flow_minor is None else "reconciled",
+                        flow.exact_flow_minor,
                     ),
                 )
                 count += 1
@@ -577,7 +578,7 @@ class Repository:
     # --- Export --------------------------------------------------------------------------
 
     def export_csv(self, folder: Path) -> list[Path]:
-        """Write accounts, balances, and transfers as CSV (amounts in CHF, UTF-8)."""
+        """Write accounts, balances, transfers, and transactions as CSV (CHF, UTF-8)."""
         folder.mkdir(parents=True, exist_ok=True)
         stamp = date.today().isoformat()
         accounts = {a.id: a for a in self.list_accounts()}
@@ -629,6 +630,24 @@ class Repository:
                         accounts[t.to_account_id].name,
                         f"{t.amount_minor / 100:.2f}",
                         t.note or "",
+                    ]
+                )
+        written.append(path)
+
+        categories = {c.id: c.name for c in self.list_categories()}
+        path = folder / f"transactions-{stamp}.csv"
+        with path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["date", "account", "amount_chf", "description", "category", "kind"])
+            for t in reversed(self.list_transactions()):
+                writer.writerow(
+                    [
+                        t.transaction_date.isoformat(),
+                        accounts[t.account_id].name,
+                        f"{t.signed_minor / 100:.2f}",
+                        t.description,
+                        categories.get(t.category_id or "", ""),
+                        t.bucket,
                     ]
                 )
         written.append(path)

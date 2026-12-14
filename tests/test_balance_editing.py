@@ -160,7 +160,12 @@ def test_export_csv(repo: Repository, tmp_path: Path) -> None:
 
     files = repo.export_csv(tmp_path / "exports")
 
-    assert [f.name.split("-")[0] for f in files] == ["accounts", "balances", "transfers"]
+    assert [f.name.split("-")[0] for f in files] == [
+        "accounts",
+        "balances",
+        "transfers",
+        "transactions",
+    ]
     balances_csv = files[1].read_text(encoding="utf-8")
     assert "2026-10-31,Cash,asset,Checking Accounts,1234.50,manual" in balances_csv
 

@@ -1,6 +1,6 @@
 # Data Dictionary
 
-Schema version `004_equity_plan_from_portal_export`. Update this file with every
+Schema version `005_statement_import_and_budget`. Update this file with every
 migration.
 
 ## Conventions
@@ -48,10 +48,22 @@ saving. A cash-to-mortgage principal repayment is a transfer.
 
 ## Transactions
 
-An imported or entered cash movement: `direction` is `inflow` or `outflow`, `amount_minor`
-is positive. `fingerprint` is unique and prevents repeat imports. `category` holds the raw
-imported label; `category_id` the mapped category. `transfer_id` links a transaction that
-is one leg of a transfer; linked transactions are excluded from income and expense totals.
+An imported or entered cash movement: `direction` is `inflow` (money into the account, net
+worth up) or `outflow`, `amount_minor` is positive. The same holds for a liability: a card
+purchase is an outflow of the card account, a card repayment an inflow.
+
+- `fingerprint`: unique; SHA-256 of account, date, direction, amount, description, an extra
+  source key (Revolut timestamp), and the occurrence number of identical rows in the file.
+  It prevents repeat imports while keeping two identical purchases on one day.
+- `description`, `counterparty` (merchant), `source_category` (the bank's own category).
+- `category_id`: the user's category. `category` (schema 001) is unused.
+- `transfer_id`: the transaction is one leg of a transfer between own accounts.
+- `excluded`: neither income nor expense (for example a currency exchange inside an account).
+- `import_batch_id`: the statement import it came from; `note`: free text.
+
+Each transaction is in exactly one bucket: transfer, excluded, income (income category, or
+uncategorized inflow), or expense (expense category, or uncategorized outflow). So for a
+month, `income - expenses + transfers + excluded = sum of signed transactions`.
 
 ## Estimated flows
 
@@ -63,11 +75,22 @@ external_flow = balance_change - transfer_net - valuation_change
 
 The database enforces this equation. `flow_type` is `estimated` or `reconciled`;
 `confidence` is `low`, `medium`, or `high`; `reviewed` marks user approval.
+`exact_flow_minor` (schema 005) is set, and `flow_type` is `reconciled`, when imported
+statements of the account cover every day of the period: it is the sum of the account's
+transactions in the period other than transfer legs. The estimate itself is unchanged, and
+`external_flow - exact_flow` is shown as unexplained. Saving totals use the estimate only, so
+nothing is counted twice.
 
 ## Categories and budgets
 
-Categories are `income` or `expense`, optionally nested through `parent_id`. A budget is
-one amount per category and month (`YYYY-MM`).
+Categories are `income` or `expense`, optionally nested through `parent_id` (unused so far);
+names are unique, case ignored. A budget row is one amount per category and month
+(`YYYY-MM`); it applies from that month until a later row for the same category.
+
+`category_rules` (schema 005): `match_field` is `description` (the lower-case `pattern` is
+contained in merchant + description) or `source_category` (equal to the bank category, case
+ignored). Description rules win over bank-category rules; the longest description pattern
+wins. Rules are applied on import and when one is added, to uncategorized rows only.
 
 ## Positions and prices
 
@@ -97,7 +120,10 @@ requires `account_id`). `target_minor` is in centimes; for `saving_rate` it is b
 ## Import batches
 
 Provenance for imported rows: `source_file`, `source_kind` (`workbook`, `csv`, `manual`),
-`row_count`, and `status` (`staged`, `committed`, `rejected`).
+`row_count`, and `status` (`staged`, `committed`, `rejected`). For statements (`csv` stands
+for any statement file, CSV or XLSX) schema 005 adds `account_id`, `source_format`
+(`swisscard`, `ubs_card`, `revolut`), and `period_start`/`period_end`: the first and last
+transaction dates, used for statement coverage. Only the file name is stored.
 
 ## Scenarios
 

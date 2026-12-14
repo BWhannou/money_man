@@ -30,6 +30,8 @@ money-man-import = "money_man.cli:import_workbook"
 money-man-backup = "money_man.cli:backup"
 money-man-restore = "money_man.cli:restore"
 money-man-export = "money_man.cli:export"
+money-man-import-statement = "money_man.cli:import_statement"
+money-man-import-budget = "money_man.cli:import_budget"
 
 [tool.setuptools.packages.find]
 where = ["src"]

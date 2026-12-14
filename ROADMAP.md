@@ -396,21 +396,34 @@ centime per rounded amount).
 
 **Exit criteria:** net worth per imported snapshot matches the workbook to the centime; at least one historical chart renders.
 
-#### Phase 2 - Editable balance sheet and transfers
+#### Phase 2 - Editable balance sheet and transfers (done)
 
-- account management and dated snapshots;
-- transfers between own accounts;
-- estimated flows from consecutive snapshots, net of transfers;
-- quick update of a single account;
-- backup, restore, and export; protection against accidental deletion.
+- [x] account management (add, rename, regroup, archive at zero balance, delete only without
+  history) and dated snapshots (a new date carries the previous values forward, marked
+  "not updated");
+- [x] transfers between own accounts (Transfers screen);
+- [x] estimated flows from consecutive snapshots, net of transfers, stored in
+  `estimated_flows` and refreshed after every change; market-dependent accounts shown as low
+  confidence (Flows screen);
+- [x] quick update of a single account (pencil icon on each balance-sheet line);
+- [x] backup, restore, and CSV export (Data screen and `money-man-backup`, `money-man-restore`,
+  `money-man-export`); a backup before every deletion and restore, and confirmation dialogs.
 
 **Exit criteria:** a transfer between two accounts leaves estimated saving unchanged; the full balance sheet can be updated and restored from a backup.
 
-#### Phase 3 - Budget and transactions
+#### Phase 3 - Budget and transactions (done)
 
-- CSV import with deduplication and import batches;
-- categories, budgets, monthly actuals, saving/investment rate;
-- link transaction legs to transfers; combine exact and estimated flows without double counting.
+- [x] statement import (Swisscard CSV, UBS credit-card CSV, Revolut XLSX/CSV) with preview,
+  fingerprint deduplication, import batches, and undo; CHF rows only;
+- [x] categories, budgets (from the workbook's Budget sheet or the app), category rules,
+  monthly actuals, saving and investment rate (Budget screen);
+- [x] transaction legs linked to transfers (automatically when a transfer is recorded, or
+  "Mark as transfer"); exact and estimated flows side by side on the Flows screen, saving
+  totals from balances only, so nothing is counted twice.
+
+Open: card statements give the purchase side only. A full income picture needs the UBS
+current-account statement (salary); its layout is not supported yet. Non-CHF Revolut
+pockets are skipped.
 
 **Exit criteria:** repeat imports create no duplicates; monthly totals reconcile to imported transactions; transfers do not appear in income or expense totals.
 
@@ -500,4 +513,5 @@ Reconciliation against the workbook is exact to the centime unless a test docume
 
 ## 14. Next Step
 
-Finish Phase 0: configurable database path in the PC folder, backup-before-migration, and the anonymized fixture with equity-plan cycles. Then start Phase 1. Do not start forecasting until imported balance-sheet totals reconcile exactly to the workbook fixture.
+Phase 4: investments and the equity plan (positions, prices, the `PortfolioDetails.csv`
+import). Do not start forecasting until imported balance-sheet totals reconcile exactly to the workbook fixture.

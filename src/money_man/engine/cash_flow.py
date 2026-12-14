@@ -15,11 +15,16 @@ exist (Phase 5) the valuation change is 0, so for market-dependent accounts the 
 still contains market moves: those flows have low confidence.
 
 An account missing from one of the two snapshots counts as 0 there (opened or closed).
+
+When imported statements cover an account for a whole period, its transactions (other than
+transfer legs) give the exact part of the external flow; the estimate is unchanged and the rest
+is shown as unexplained (fees, missing rows, interest). Saving totals still come from balances
+only, so nothing is counted twice.
 """
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
-from datetime import date
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
 from itertools import pairwise
 
 from ..data.repository import AccountRecord, EntryRow, TransferRow
@@ -47,6 +52,17 @@ class FlowEstimate:
     valuation_change_minor: int
     external_flow_minor: int
     confidence: str
+    exact_flow_minor: int | None = None  # from transactions, when statements cover the period
+
+    @property
+    def flow_type(self) -> str:
+        return "estimated" if self.exact_flow_minor is None else "reconciled"
+
+    @property
+    def unexplained_minor(self) -> int | None:
+        if self.exact_flow_minor is None:
+            return None
+        return self.external_flow_minor - self.exact_flow_minor
 
 
 @dataclass(frozen=True)
@@ -128,3 +144,43 @@ def summarize_periods(flows: Iterable[FlowEstimate]) -> list[PeriodSummary]:
         PeriodSummary(start, end, values[0], values[1], values[2], values[3])
         for (start, end), values in sorted(totals.items())
     ]
+
+
+def covers(ranges: Iterable[tuple[date, date]], start: date, end: date) -> bool:
+    """Whether the union of the date ranges contains every day from start to end."""
+    day = start
+    for low, high in sorted(ranges):
+        if low > day:
+            break
+        if high >= day:
+            day = high + timedelta(days=1)
+        if day > end:
+            return True
+    return day > end
+
+
+def attach_exact_flows(
+    flows: Iterable[FlowEstimate],
+    transactions: Iterable[tuple[str, date, int, bool]],
+    coverage: Mapping[str, Sequence[tuple[date, date]]],
+) -> list[FlowEstimate]:
+    """Add the exact part to flows whose account has statements for the whole period.
+
+    ``transactions``: (account_id, date, signed amount, is a transfer leg).
+    """
+    by_account: dict[str, list[tuple[date, int]]] = {}
+    for account_id, day, signed, is_transfer in transactions:
+        if not is_transfer:
+            by_account.setdefault(account_id, []).append((day, signed))
+    result = []
+    for flow in flows:
+        ranges = coverage.get(flow.account_id)
+        if ranges and covers(ranges, flow.from_date + timedelta(days=1), flow.to_date):
+            exact = sum(
+                signed
+                for day, signed in by_account.get(flow.account_id, [])
+                if flow.from_date < day <= flow.to_date
+            )
+            flow = replace(flow, exact_flow_minor=exact)
+        result.append(flow)
+    return result

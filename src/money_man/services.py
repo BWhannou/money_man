@@ -1,13 +1,22 @@
 """Operations that combine storage and calculations, shared by the app and the CLI."""
 
 from .data.repository import Repository, StoredFlow
-from .engine.cash_flow import FlowEstimate, estimate_flows
+from .engine.budget import MonthSummary, TransferMove, monthly_summary
+from .engine.cash_flow import FlowEstimate, attach_exact_flows, estimate_flows
 
 
 def compute_flows(repository: Repository) -> list[FlowEstimate]:
-    return estimate_flows(
+    flows = estimate_flows(
         repository.entry_rows(), repository.list_transfers(), repository.list_accounts()
     )
+    coverage = repository.statement_coverage()
+    if not coverage:
+        return flows
+    transactions = (
+        (t.account_id, t.transaction_date, t.signed_minor, t.transfer_id is not None)
+        for t in repository.list_transactions()
+    )
+    return attach_exact_flows(flows, transactions, coverage)
 
 
 def refresh_estimated_flows(repository: Repository) -> list[FlowEstimate]:
@@ -24,7 +33,24 @@ def refresh_estimated_flows(repository: Repository) -> list[FlowEstimate]:
             valuation_change_minor=f.valuation_change_minor,
             external_flow_minor=f.external_flow_minor,
             confidence=f.confidence,
+            exact_flow_minor=f.exact_flow_minor,
         )
         for f in flows
     )
     return flows
+
+
+def month_summary(repository: Repository, month: str) -> MonthSummary:
+    """Income, expenses, budget versus actual, saving and investment rate for one month."""
+    categories = {c.id: (c.name, c.kind) for c in repository.list_categories()}
+    budgets = [(b.category_id, b.month, b.amount_minor) for b in repository.list_budgets()]
+    types = {a.id: a.account_type for a in repository.list_accounts()}
+    moves = [
+        TransferMove(
+            t.transfer_date, types[t.from_account_id], types[t.to_account_id], t.amount_minor
+        )
+        for t in repository.list_transfers()
+    ]
+    return monthly_summary(
+        month, repository.list_transactions(month=month), categories, budgets, moves
+    )

@@ -20,24 +20,31 @@ from money_man.ui.shell import AppContext
 
 
 class FakePage:
+    """Same dialog stack rules as ``ft.Page``: pop_dialog closes the topmost open dialog."""
+
     def __init__(self) -> None:
         self.dialogs: list[Any] = []
 
     def show_dialog(self, dialog: Any) -> None:
+        dialog.open = True
         self.dialogs.append(dialog)
 
     def pop_dialog(self) -> None:
-        if self.dialogs:
-            self.dialogs.pop()
+        top = next((d for d in reversed(self.dialogs) if d.open), None)
+        if top is not None:
+            top.open = False
 
     def update(self) -> None:
         pass
 
     @property
+    def open_alerts(self) -> list[ft.AlertDialog]:
+        return [d for d in self.dialogs if isinstance(d, ft.AlertDialog) and d.open]
+
+    @property
     def open_alert(self) -> ft.AlertDialog:
-        alerts = [d for d in self.dialogs if isinstance(d, ft.AlertDialog)]
-        assert alerts, "no dialog open"
-        return alerts[-1]
+        assert self.open_alerts, "no dialog open"
+        return self.open_alerts[-1]
 
     @property
     def last_message(self) -> str:
@@ -67,6 +74,10 @@ def find(root: Any, kind: type, label: str) -> Any:
 
 def press(button: Any) -> None:
     button.on_click(None)
+
+
+def view(name: str) -> int:
+    return [label for label, _, _ in PAGES].index(name)
 
 
 @pytest.fixture
@@ -108,7 +119,7 @@ def test_update_balance_dialog_saves(app) -> None:
     rows = context.read(lambda r: r.entry_rows())
     latest = {r.account_name: (r.amount_minor, r.source) for r in rows if r.snapshot_date.day == 14}
     assert latest == {"Cash": (1750_20, "manual"), "Fund": (5000_00, "carried")}
-    assert not any(isinstance(d, ft.AlertDialog) for d in page.dialogs)  # closed
+    assert page.open_alerts == []  # the form closed, not just the snackbar
 
 
 def test_invalid_amount_keeps_the_dialog_open(app) -> None:
@@ -120,7 +131,7 @@ def test_invalid_amount_keeps_the_dialog_open(app) -> None:
     press(find(page.open_alert, ft.FilledButton, "Save"))
 
     assert "not an amount" in page.last_message
-    assert page.open_alert is not None
+    assert len(page.open_alerts) == 1
 
 
 def test_add_account_dialog(app) -> None:
@@ -134,11 +145,30 @@ def test_add_account_dialog(app) -> None:
 
     names = [a.name for a in context.read(lambda r: r.list_accounts())]
     assert "Pillar 3a" in names
+    assert page.open_alerts == []
+
+
+def test_archive_refused_then_delete_confirmed(app) -> None:
+    context, page, ids = app
+    fund = context.read(lambda r: r.get_account(ids["fund"]))
+
+    account_dialog(context, fund)
+    press(find(page.open_alert, ft.TextButton, "Archive"))
+    assert "still holds" in page.last_message
+    assert page.open_alerts == []
+
+    blank = context.change(lambda r: r.create_account("Blank", AccountSide.ASSET, "other", "Other"))
+    account_dialog(context, context.read(lambda r: r.get_account(blank)))
+    press(find(page.open_alert, ft.TextButton, "Delete"))
+    assert page.open_alert.title.value == "Delete Blank?"
+    press(find(page.open_alert, ft.FilledButton, "Delete"))
+    assert page.open_alerts == []
+    assert "Blank" not in [a.name for a in context.read(lambda r: r.list_accounts())]
 
 
 def test_transfer_form_adds_a_transfer(app) -> None:
     context, page, ids = app
-    context.show(2)  # Transfers
+    context.show(view("Transfers"))
     body = context.body.content
     find(body, ft.TextField, "Date").value = "2026-11-15"
     find(body, ft.Dropdown, "From").value = ids["cash"]
@@ -166,7 +196,67 @@ def test_navigation_event(app) -> None:
     class Event:
         control = rail
 
-    rail.selected_index = 3
+    rail.selected_index = view("Flows")
     rail.on_change(Event())
+    assert context.state.view == view("Flows")
 
-    assert context.state.view == 3
+    context.show(1)
+    assert rail.selected_index == 1
+
+
+def test_statement_import_dialog_then_categorize_and_budget(app, tmp_path: Path) -> None:
+    from test_statement_import import SWISSCARD
+
+    from money_man.ui.budget_page import category_dialog
+    from money_man.ui.transactions_page import statement_dialog, transfer_dialog
+
+    context, page, ids = app
+    card = context.read(
+        lambda r: r.create_account("SC credit card", AccountSide.LIABILITY, "credit_card", "Cards")
+    )
+    path = tmp_path / "SC-Transactions.csv"
+    path.write_text(SWISSCARD, encoding="utf-8")
+
+    statement_dialog(context, path)
+    assert find(page.open_alert, ft.Dropdown, "Into account").value == card  # guessed
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message.startswith("3 new, 0 already there")
+    assert page.open_alerts == []
+
+    category_dialog(context, None, "2026-02")
+    find(page.open_alert, ft.TextField, "Name").value = "Eating out"
+    find(page.open_alert, ft.TextField, "Monthly budget from 2026-02 (CHF)").value = "200"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+
+    context.state.extra["month"] = "2026-02"
+    context.show(view("Budget"))
+    texts = [c.value for c in walk(context.body.content) if isinstance(c, ft.Text)]
+    assert any("payment(s) into a credit card" in str(t) for t in texts)
+    assert "   Eating out" in texts
+
+    context.show(view("Transactions"))
+    rows = context.read(lambda r: r.list_transactions())
+    cafe = next(t for t in rows if t.description.startswith("CAFE"))
+    pickers = [
+        c
+        for c in walk(context.body.content)
+        if isinstance(c, ft.Dropdown) and c.label == "Category"
+    ]
+    assert len(pickers) == 3
+    eating = context.read(lambda r: r.list_categories())[0].id
+    picker = pickers[[t.id for t in rows].index(cafe.id)]
+    picker.value = eating
+
+    class Event:
+        control = picker
+
+    picker.on_select(Event())
+    assert page.last_message.startswith("Category saved")
+
+    payment = next(t for t in rows if t.direction == "inflow")
+    accounts = context.read(lambda r: r.list_accounts())
+    transfer_dialog(context, payment, [a for a in accounts if a.active])
+    find(page.open_alert, ft.Dropdown, "Money went from").value = ids["cash"]
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert context.read(lambda r: len(r.list_transfers())) == 1
+    assert page.open_alerts == []

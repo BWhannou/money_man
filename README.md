@@ -35,7 +35,19 @@ activated:
 money-man-import                # preview the import of ..\Net Worth Data\Personal_Finance.xlsm
 money-man-import --commit       # write it (backs up an existing database first)
 money-man                       # open the app (or: python -m money_man.app)
+money-man-backup                # copy the database to ..\financial_database\backups\
+money-man-restore               # list backups; money-man-restore <file> restores one
+money-man-export                # CSV of accounts, balances, transfers, transactions to ..\financial_database\exports\
+money-man-import-budget         # preview the categories and budgets of the Budget sheet (--commit)
+money-man-import-statement FILE --account "SC credit card"   # preview, then add --commit
 ```
+
+The app has seven screens: **Overview** (net worth and history), **Balance sheet** (update a
+balance with the pencil icon, manage accounts with the settings icon), **Budget** (a month's
+income, spending, saving rate, budget versus actual), **Transactions** (import a Swisscard,
+UBS card, or Revolut statement; categorize; mark transfers), **Transfers** (money moved
+between your own accounts), **Flows** (estimated saving per period, net of transfers), and
+**Data** (backup, restore, export).
 
 Re-running the import is safe: accounts are matched on their workbook name and workbook
 snapshots are replaced. `--current-as-of YYYY-MM-DD` also imports the Balance sheet's current

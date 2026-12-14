@@ -37,6 +37,7 @@ class AppContext:
         self.pages = pages
         self.state = ViewState()
         self.body = ft.Container(expand=True, padding=ft.Padding.only(left=24, right=24, top=16))
+        self.rail: ft.NavigationRail | None = None
 
     # --- Data ----------------------------------------------------------------------------
 
@@ -76,24 +77,23 @@ class AppContext:
 
     def confirm(self, title: str, text: str, on_yes: Callable[[], object], action: str) -> None:
         def yes(_: Any) -> None:
-            self.page.pop_dialog()
+            self.close(dialog)
             on_yes()
 
-        self.page.show_dialog(
-            ft.AlertDialog(
-                modal=True,
-                title=ft.Text(title),
-                content=ft.Text(text),
-                actions=[
-                    ft.TextButton(content="Cancel", on_click=lambda _: self.page.pop_dialog()),
-                    ft.FilledButton(
-                        content=action,
-                        on_click=yes,
-                        style=ft.ButtonStyle(bgcolor=ERROR_BG, color="#ffffff"),
-                    ),
-                ],
-            )
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text(title),
+            content=ft.Text(text),
+            actions=[
+                ft.TextButton(content="Cancel", on_click=lambda _: self.close(dialog)),
+                ft.FilledButton(
+                    content=action,
+                    on_click=yes,
+                    style=ft.ButtonStyle(bgcolor=ERROR_BG, color="#ffffff"),
+                ),
+            ],
         )
+        self.page.show_dialog(dialog)
 
     def form(
         self,
@@ -101,7 +101,7 @@ class AppContext:
         fields: list[ft.Control],
         on_save: Callable[[], bool],
         extra_actions: list[ft.Control] | None = None,
-    ) -> None:
+    ) -> ft.AlertDialog:
         """A modal form; ``on_save`` returns True when the form can close."""
 
         def save(_: Any) -> None:
@@ -111,29 +111,41 @@ class AppContext:
                 self.notify(str(error), error=True)
                 return
             if ok:
-                self.page.pop_dialog()
+                self.close(dialog)
 
-        self.page.show_dialog(
-            ft.AlertDialog(
-                modal=True,
-                title=ft.Text(title),
-                content=ft.Column(fields, tight=True, spacing=12, width=420),
-                actions=[
-                    *(extra_actions or []),
-                    ft.TextButton(content="Cancel", on_click=lambda _: self.page.pop_dialog()),
-                    ft.FilledButton(content="Save", icon=ft.Icons.SAVE, on_click=save),
-                ],
-            )
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text(title),
+            content=ft.Column(fields, tight=True, spacing=12, width=420),
+            actions=[
+                *(extra_actions or []),
+                ft.TextButton(content="Cancel", on_click=lambda _: self.close(dialog)),
+                ft.FilledButton(content="Save", icon=ft.Icons.SAVE, on_click=save),
+            ],
         )
+        self.page.show_dialog(dialog)
+        return dialog
 
-    def close_dialog(self) -> None:
-        self.page.pop_dialog()
+    def close(self, dialog: ft.AlertDialog) -> None:
+        """Close this dialog. Not ``page.pop_dialog()``: that closes the topmost one, which is
+        the confirmation snackbar once a change has been reported."""
+        if dialog.open:
+            dialog.open = False
+            self.page.update()
 
     # --- Navigation ----------------------------------------------------------------------
 
     def show(self, index: int) -> None:
         self.state.view = index
+        if self.rail is not None:
+            self.rail.selected_index = index
         self.render()
+
+    def _on_rail(self, e: Any) -> None:
+        index = e.control.selected_index
+        if index is None and str(e.data).isdigit():
+            index = int(e.data)
+        self.show(index or 0)
 
     def render(self) -> None:
         builder = self.pages[self.state.view][2]
@@ -148,9 +160,10 @@ class AppContext:
                 ft.NavigationRailDestination(icon=icon, label=label)
                 for label, icon, _ in self.pages
             ],
-            on_change=lambda e: self.show(e.control.selected_index or 0),
+            on_change=self._on_rail,
             bgcolor=SURFACE,
         )
+        self.rail = rail
         return ft.Row(
             [rail, ft.VerticalDivider(width=1, color=GRID), self.body],
             expand=True,
