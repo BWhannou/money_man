@@ -1,11 +1,12 @@
 """Account domain model."""
 
 from dataclasses import dataclass
-from enum import Enum
-from typing import Optional
+from enum import StrEnum
+
+BASE_CURRENCY = "CHF"
 
 
-class AccountSide(str, Enum):
+class AccountSide(StrEnum):
     ASSET = "asset"
     LIABILITY = "liability"
 
@@ -16,6 +17,14 @@ class Account:
     name: str
     side: AccountSide
     account_type: str
-    currency: str = "CHF"
+    currency: str = BASE_CURRENCY
     active: bool = True
-    institution: Optional[str] = None
+    institution: str | None = None
+
+    def __post_init__(self) -> None:
+        # Single-currency assumption (ROADMAP.md section 1): foreign holdings are entered
+        # at their CHF value. The column is kept so multi-currency can be added later.
+        if self.currency != BASE_CURRENCY:
+            raise ValueError(
+                f"account {self.id!r}: only {BASE_CURRENCY} is supported, got {self.currency!r}"
+            )

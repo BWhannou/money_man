@@ -66,7 +66,7 @@ Keep the domain, engine, and persistence packages independent of Flet so they ca
 
 ### Storage location (Stage 1)
 
-The database is a single SQLite file in the local PC folder (for example `money_management/Net Worth Data/money_man.sqlite3`), outside the git repository. Because that folder is synchronized by Dropbox:
+The database is a single SQLite file in the local PC folder (`money_management/financial_database/money_man.sqlite3`), outside the git repository. Because that folder is synchronized by Dropbox:
 
 - use the default rollback journal, **not WAL mode** (Dropbox can sync `-wal`/`-shm` files out of step with the main file);
 - open the database from one machine at a time and close the connection when the app exits;
@@ -170,41 +170,75 @@ Horizon, salary growth, bonus, inflation, saving and investment rates, return by
 
 ## 5. Employee Equity Plan Analysis
 
-### Plan mechanics (as currently understood; confirm against the plan rules)
+Source: the UBS equity portal export `Net Worth Data/PortfolioDetails.csv` (plan "Equity Plus"),
+which supersedes the workbook's `PortfolioDetails` sheet. The export starts with the
+participant's name and user ID: the importer skips them and never stores them.
 
-- The employee buys shares from salary at market price.
-- For every **3 shares purchased**, the employer grants **1 matching share**.
-- The matching share **vests after 3 years** and can then be sold. It is forfeited if the vesting conditions are not met (typically: still employed and purchased shares still held).
-- Purchased shares are owned immediately at market value.
+### Plan mechanics (observed in the export, 2022-2026)
 
-### Economics of one cycle
+- **Monthly purchases.** Shares (`UBS Group Reg. Share`) are bought from salary each month at
+  that month's price: whole shares, 12 purchases per plan year ("participation year").
+- **Matching award.** Each purchase gets, on the same date, **1 notional share per 3 bought**
+  as restricted stock units (`UBS GRP Notional Div Share`). The match is **fractional**
+  (26 bought -> 8.667 RSUs), not rounded.
+- **Cliff vesting by plan year.** All awards of plan year *Y* vest on **1 March of Y + 3**,
+  whatever the month of purchase: a January purchase waits about 3 years 2 months, a December
+  purchase about 2 years 3 months (about 2.7 years on average).
+- **Purchased shares are restricted** until the same date (column "Restriction date").
+- **Dividend equivalents.** Every spring each unvested award line receives a small extra
+  award (about 2-3 % a year of the notional quantity).
+- **Delivery at vesting (assumption, unconfirmed).** On each vesting date the export lists 12
+  whole-number "Award" rows: 71 shares for plan year 2022 (against 113.707 notional shares:
+  107.667 matched + 6.040 dividend equivalents) and 105 for 2023 (against 161.364: 152.333 +
+  9.031). Read as **shares delivered net of withholding**, this means **about 35-38 % withheld**
+  (37.6 % and 34.9 %), plausibly income tax and social charges paid in shares. The export
+  does not label these rows; the assumption is kept as the working hypothesis.
+  *To confirm with the March 2025 and March 2026 payslips or the portal's transfer history.*
+- **Forfeiture** (leaving before vesting) is not visible in the export; assumed to apply to
+  unvested awards. *To confirm.*
 
-For a purchase of 3 shares at price `P`, with the share price changed by `r` after 3 years:
+Position on 25 Oct 2026 (price CHF 38.32): 810 purchased shares outstanding (plan years
+2024-2026, restricted) and about 280 unvested RSUs. The workbook's "UBS shares" balance
+(CHF 30'893) corresponds to the purchased shares only.
+
+### Economics of one purchase
+
+The "net" figures below rest on the **unconfirmed** withholding assumption above (about 37 %
+of the match withheld). If it is wrong, the gross figures apply.
+
+For 3 shares bought at price `P`, with the share price changed by `r` at vesting, over the
+average 2.7-year wait:
 
 ```text
-Cost                          = 3P
-Value at vesting (stay)       = 4P(1 + r)
-Value without the plan        = 3P(1 + r)
-Gain from the match           = P(1 + r)
+Cost                           = 3P
+Value at vesting, gross        = (3 + 1) P (1 + r)
+Value at vesting, net of tax   = (3 + 0.63) P (1 + r)    # assumption, unconfirmed: ~37 % withheld
+Value without the plan         = 3P (1 + r)
 ```
 
-| Price change after 3 years (`r`) | Value of 3 bought + 1 matched | Return on cost | Annualized |
-|---|---|---|---|
-| -25% | 3.00P | 0.0% | 0.0% |
-| 0% | 4.00P | +33.3% | +10.1% |
-| +10% | 4.40P | +46.7% | +13.6% |
-| +25% | 5.00P | +66.7% | +18.6% |
+| Price change `r` | Gross return | Gross p.a. | Net return* | Net p.a.* |
+|---|---|---|---|---|
+| -25 % | 0.0 % | 0.0 % | -9.2 % | -3.5 % |
+| 0 % | +33.3 % | +11.2 % | +21.0 % | +7.3 % |
+| +10 % | +46.7 % | +15.2 % | +33.1 % | +11.2 % |
+| +25 % | +66.7 % | +20.8 % | +51.2 % | +16.6 % |
 
-- With a flat share price, the match alone adds about **10.1% a year** (`(4/3)^(1/3) - 1`) on the purchased amount.
-- The cycle breaks even (0% total return) if the share price falls **25%** over the vesting period.
-- If the matching share is forfeited (leaving before vesting), the return is the plain share return on 3P.
+\* Unconfirmed: assumes about 37 % of the match is withheld at vesting.
+
+- With a flat share price the match is worth about **+7 % a year after withholding
+  (unconfirmed)**, +11 % gross; December purchases do better than January ones because they
+  wait less.
+- Break-even price fall: **-17 % net (unconfirmed)**, -25 % gross.
+- Dividend equivalents add a little on top (not included above).
+- Without the match (forfeited), the return is the plain share return on 3P, and the shares
+  could not be sold during the restriction period.
 
 ### Risks to show in the app
 
 - **Concentration:** salary, bonus, purchased shares, and unvested matches all depend on one employer. Show employer stock as a percentage of net worth and of liquid assets.
 - **Forfeiture:** unvested matches are contingent on employment. Show the amount at risk by vesting date.
-- **Liquidity:** purchased shares may need to be held for the match to vest; treat them as restricted until then.
-- **Tax (to confirm):** the matching share is likely taxed as employment income at vesting; private capital gains are generally tax-free in Switzerland, dividends are taxable. Keep tax as an explicit, editable assumption, not hard-coded.
+- **Liquidity:** purchased shares are restricted until 1 March of plan year + 3; show them as restricted until then.
+- **Tax (unconfirmed assumption):** about 37 % of vested shares appear to be withheld at vesting; private capital gains are generally tax-free in Switzerland, dividends are taxable. Keep the withholding rate an explicit, editable assumption, measured from past deliveries.
 
 ### Net-worth treatment
 
@@ -214,8 +248,8 @@ Gain from the match           = P(1 + r)
 
 ### Data and views
 
-- `equity_plan_purchases`: cycle, purchase date, quantity, price, total cost.
-- `equity_plan_awards`: linked purchase, matched quantity (= purchased ÷ 3, rounded per plan rules), grant date, vest date, status (unvested, vested, forfeited, sold).
+- `equity_plan_purchases`: plan year, purchase date, quantity (whole shares), price, restriction date, outstanding quantity.
+- `equity_plan_awards`: plan year, kind (`match`, `dividend_equivalent`, `delivery`), linked purchase for matches, quantity (fractional), grant date, vest date, outstanding quantity, status (unvested, vested, forfeited).
 - Views: vesting calendar, value per cycle at the current price, realized and projected return per cycle versus a no-plan baseline, concentration percentage, and amount at risk if employment ends today.
 - Forecast: future plan purchases as a contribution, matches as conditional inflows on vest dates (scenario toggle: stay / leave on a given date).
 
@@ -247,8 +281,8 @@ The schema is designed for SQLite now and PostgreSQL (Supabase) in Stage 2. Port
 | `budgets` | id, category_id, month, amount_minor | new |
 | `positions` | id, account_id, instrument_id, quantity, cost_basis_minor, asset_class, target_weight | new |
 | `prices` | instrument_id, price_date, price_minor, source | new |
-| `equity_plan_purchases` | id, account_id, cycle, purchase_date, quantity, price_minor | new |
-| `equity_plan_awards` | id, purchase_id, quantity, grant_date, vest_date, status | new |
+| `equity_plan_purchases` | id, account_id, plan_year, purchase_date, quantity, price (decimal), restriction_date, outstanding_quantity | new (revised in 004) |
+| `equity_plan_awards` | id, plan_year, kind, purchase_id, quantity (decimal), grant_date, vest_date, outstanding_quantity, status | new (revised in 004) |
 | `goals` | id, name, metric, target_minor, deadline | new |
 | `scenarios` | id, name, assumptions (JSON), seed | exists |
 | `import_batches` | id, source_file, imported_at, row_count, status | new; provenance for every imported row |
@@ -331,21 +365,34 @@ After deterministic forecasting is stable: Monte Carlo on asset-class aggregates
 
 ### Stage 1 - Desktop with local SQLite
 
-#### Phase 0 - Project setup (in progress)
+#### Phase 0 - Project setup (done)
 
-- Python package, Ruff, pytest, Pyright; *done:* package skeleton, initial schema, fixtures;
-- configurable database path outside the repository; no WAL mode;
-- backup-before-migration;
-- anonymized workbook fixture including equity-plan cycles;
-- privacy and backup documentation.
+- [x] Python package, Ruff, pytest, Pyright;
+- [x] configurable database path outside the repository (`MONEY_MAN_DB`); rollback journal, no WAL;
+- [x] integrity check on open; atomic migrations; backup before migrating an existing database;
+- [x] schema `002`: transfers, estimated flows, categories, budgets, positions, prices,
+  equity plan, goals, import batches;
+- [x] synthetic fixture with transfers, prices, and equity-plan cycles, plus expected totals;
+- [x] privacy, backup, and data-dictionary documentation;
+- [x] minimal Flet desktop window showing the database status;
+- [x] Python 3.12 and Flet 1.1; virtual environment kept outside Dropbox.
 
 **Exit criteria:** `pytest` and `ruff check` pass; the app opens a desktop window connected to a database file in the PC folder.
 
-#### Phase 1 - Read-only workbook overview
+#### Phase 1 - Read-only workbook overview (done)
 
-- import accounts and balance-sheet snapshots;
-- calculate net worth independently of Excel;
-- Overview screen with net-worth history.
+- [x] import accounts (Balance sheet groups) and the 42-date balance history (`snapshots` A:D),
+  with preview, explicit layout mapping, and errors that block the commit;
+- [x] closed accounts (history only), side-flipped rows, blank and sub-centime amounts handled
+  and reported;
+- [x] net worth calculated independently of Excel and reconciled with the `Graphs` pivot;
+- [x] Overview screen: net worth, changes, assets/liabilities, history chart, balance sheet;
+- [x] real workbook committed into `financial_database` (2026-12-14), including the Balance
+  sheet's current values as a 2026-12-14 snapshot.
+
+Result on the real workbook: 34 accounts, 42 snapshots, 1'149 balances; all 42 dates reconcile.
+Differences are at most 0.01 CHF, from rounding 152 sub-centime amounts (tolerance: half a
+centime per rounded amount).
 
 **Exit criteria:** net worth per imported snapshot matches the workbook to the centime; at least one historical chart renders.
 
@@ -370,7 +417,7 @@ After deterministic forecasting is stable: Monte Carlo on asset-class aggregates
 #### Phase 4 - Investments and equity plan
 
 - positions, asset classes, prices, target allocation;
-- equity-plan purchases and matching awards imported from `PortfolioDetails`;
+- equity-plan purchases and awards imported from the portal export `PortfolioDetails.csv` (skipping the participant header);
 - Equity Plan screen (§5).
 
 **Exit criteria:** portfolio total reconciles to the investment accounts on the balance sheet; equity-plan returns per cycle match a hand-calculated fixture.

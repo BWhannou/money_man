@@ -16,3 +16,8 @@ build/
 *.sqlite3
 exports/
 backups/
+*.sqlite3-*
+*.db-*
+
+# Local editor settings (machine-specific interpreter path)
+.vscode/

@@ -37,11 +37,7 @@ class BalanceSnapshot:
             start=Decimal("0"),
         )
         liabilities = sum(
-            (
-                entry.amount
-                for entry in self.entries
-                if entry.account_side == AccountSide.LIABILITY
-            ),
+            (entry.amount for entry in self.entries if entry.account_side == AccountSide.LIABILITY),
             start=Decimal("0"),
         )
         return assets - liabilities
@@ -50,7 +46,6 @@ class BalanceSnapshot:
         current = {entry.account_id: entry.amount for entry in self.entries}
         old = {entry.account_id: entry.amount for entry in previous.entries}
         return {
-            account_id: current.get(account_id, Decimal("0"))
-            - old.get(account_id, Decimal("0"))
+            account_id: current.get(account_id, Decimal("0")) - old.get(account_id, Decimal("0"))
             for account_id in current.keys() | old.keys()
         }

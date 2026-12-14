@@ -1,0 +1,64 @@
+"""Desktop entry point (Stage 1). Run with ``money-man`` or ``python -m money_man.app``."""
+
+import flet as ft
+
+from .config import database_path
+from .data.database import Database
+from .data.repository import Repository
+from .services import refresh_estimated_flows
+from .ui.balance_page import balance_page
+from .ui.data_page import data_page
+from .ui.flows_page import flows_page
+from .ui.overview import SURFACE, TEXT_PRIMARY, TEXT_SECONDARY, overview_view
+from .ui.overview_model import build_overview
+from .ui.shell import AppContext
+from .ui.transfers_page import transfers_page
+
+
+def overview_page(ctx: AppContext) -> list[ft.Control]:
+    model = build_overview(ctx.read(lambda r: r.entry_rows()))
+    if model is None:
+        return [
+            ft.Text("Money Man", size=28, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+            ft.Text("No balance snapshots yet.", color=TEXT_PRIMARY),
+            ft.Text(
+                "Import the workbook with:  money-man-import --commit, or add accounts and "
+                "balances in Balance sheet.",
+                color=TEXT_SECONDARY,
+                selectable=True,
+            ),
+        ]
+    return overview_view(model)
+
+
+PAGES = [
+    ("Overview", ft.Icons.DASHBOARD, overview_page),
+    ("Balance sheet", ft.Icons.ACCOUNT_BALANCE, balance_page),
+    ("Transfers", ft.Icons.SWAP_HORIZ, transfers_page),
+    ("Flows", ft.Icons.INSIGHTS, flows_page),
+    ("Data", ft.Icons.BACKUP, data_page),
+]
+
+
+def main(page: ft.Page) -> None:
+    page.title = "Money Man"
+    page.theme_mode = ft.ThemeMode.LIGHT
+    page.bgcolor = SURFACE
+    page.padding = 0
+
+    path = database_path()
+    with Database(path) as database:
+        if database.migrate():
+            refresh_estimated_flows(Repository(database))
+
+    context = AppContext(page, path, PAGES)
+    page.add(context.layout())
+    context.render()
+
+
+def run() -> None:
+    ft.run(main)
+
+
+if __name__ == "__main__":
+    run()

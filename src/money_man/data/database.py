@@ -1,9 +1,22 @@
-"""SQLite database initialization and migrations."""
+"""SQLite database initialization, migrations, and backups.
 
+The database file lives in a Dropbox-synchronized PC folder, which drives three rules:
+
+- the rollback journal (``journal_mode = DELETE``) is used, never WAL, because Dropbox can
+  sync ``-wal``/``-shm`` side files out of step with the main file;
+- the file is integrity-checked when opened;
+- a timestamped backup is written before any migration changes an existing database.
+
+The schema follows the portability rules in ROADMAP.md section 6 so that it can be recreated
+in PostgreSQL (Supabase) later: UUID text keys, integer minor units, ISO-8601 date strings,
+0/1 booleans, and JSON text.
+"""
+
+import re
 import sqlite3
 from collections.abc import Iterable
+from datetime import datetime
 from pathlib import Path
-from typing import Union
 
 MIGRATIONS: tuple[tuple[str, str], ...] = (
     (
@@ -70,40 +83,280 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
             ON transactions(account_id, transaction_date);
         """,
     ),
+    (
+        "002_transfers_budget_investments_equity_goals",
+        """
+        -- Existing tables: sync timestamps and notes. SQLite cannot add a column with a
+        -- non-constant default, so the application sets updated_at on write.
+        ALTER TABLE accounts ADD COLUMN updated_at TEXT;
+        ALTER TABLE balance_snapshots ADD COLUMN note TEXT;
+        ALTER TABLE balance_snapshots ADD COLUMN updated_at TEXT;
+        ALTER TABLE balance_entries ADD COLUMN note TEXT;
+
+        CREATE TABLE import_batches (
+            id TEXT PRIMARY KEY,
+            source_file TEXT NOT NULL,
+            source_kind TEXT NOT NULL
+                CHECK (source_kind IN ('workbook', 'csv', 'manual')),
+            imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            row_count INTEGER NOT NULL DEFAULT 0 CHECK (row_count >= 0),
+            status TEXT NOT NULL DEFAULT 'staged'
+                CHECK (status IN ('staged', 'committed', 'rejected')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE categories (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('income', 'expense')),
+            parent_id TEXT REFERENCES categories(id),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (name, parent_id)
+        );
+
+        CREATE TABLE budgets (
+            id TEXT PRIMARY KEY,
+            category_id TEXT NOT NULL REFERENCES categories(id),
+            month TEXT NOT NULL CHECK (length(month) = 7),
+            amount_minor INTEGER NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (category_id, month)
+        );
+
+        -- A movement between two of the user's own accounts. Never income or spending.
+        CREATE TABLE transfers (
+            id TEXT PRIMARY KEY,
+            transfer_date TEXT NOT NULL,
+            from_account_id TEXT NOT NULL REFERENCES accounts(id),
+            to_account_id TEXT NOT NULL REFERENCES accounts(id),
+            amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+            note TEXT,
+            source TEXT NOT NULL DEFAULT 'manual',
+            import_batch_id TEXT REFERENCES import_batches(id),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (from_account_id <> to_account_id)
+        );
+
+        ALTER TABLE transactions ADD COLUMN counterparty TEXT;
+        ALTER TABLE transactions ADD COLUMN category_id TEXT REFERENCES categories(id);
+        ALTER TABLE transactions ADD COLUMN import_batch_id TEXT
+            REFERENCES import_batches(id);
+        ALTER TABLE transactions ADD COLUMN transfer_id TEXT REFERENCES transfers(id);
+        ALTER TABLE transactions ADD COLUMN updated_at TEXT;
+
+        -- Flows inferred from two consecutive snapshots of one account, stored for review.
+        -- external_flow = balance_change - transfer_net - valuation_change
+        CREATE TABLE estimated_flows (
+            id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL REFERENCES accounts(id),
+            from_snapshot_id TEXT NOT NULL
+                REFERENCES balance_snapshots(id) ON DELETE CASCADE,
+            to_snapshot_id TEXT NOT NULL
+                REFERENCES balance_snapshots(id) ON DELETE CASCADE,
+            balance_change_minor INTEGER NOT NULL,
+            transfer_net_minor INTEGER NOT NULL DEFAULT 0,
+            valuation_change_minor INTEGER NOT NULL DEFAULT 0,
+            external_flow_minor INTEGER NOT NULL,
+            flow_type TEXT NOT NULL DEFAULT 'estimated'
+                CHECK (flow_type IN ('estimated', 'reconciled')),
+            confidence TEXT NOT NULL DEFAULT 'medium'
+                CHECK (confidence IN ('low', 'medium', 'high')),
+            reviewed INTEGER NOT NULL DEFAULT 0 CHECK (reviewed IN (0, 1)),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (account_id, from_snapshot_id, to_snapshot_id),
+            CHECK (external_flow_minor =
+                   balance_change_minor - transfer_net_minor - valuation_change_minor)
+        );
+
+        CREATE TABLE positions (
+            id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL REFERENCES accounts(id),
+            instrument_id TEXT NOT NULL,
+            quantity TEXT NOT NULL,
+            cost_basis_minor INTEGER NOT NULL DEFAULT 0,
+            asset_class TEXT NOT NULL,
+            target_weight TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (account_id, instrument_id)
+        );
+
+        CREATE TABLE prices (
+            instrument_id TEXT NOT NULL,
+            price_date TEXT NOT NULL,
+            price_minor INTEGER NOT NULL CHECK (price_minor >= 0),
+            source TEXT NOT NULL DEFAULT 'manual',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (instrument_id, price_date)
+        );
+
+        -- Employee share plan: shares bought from salary (ROADMAP.md section 5).
+        CREATE TABLE equity_plan_purchases (
+            id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL REFERENCES accounts(id),
+            instrument_id TEXT NOT NULL,
+            cycle TEXT NOT NULL,
+            purchase_date TEXT NOT NULL,
+            quantity INTEGER NOT NULL CHECK (quantity > 0),
+            price_minor INTEGER NOT NULL CHECK (price_minor >= 0),
+            import_batch_id TEXT REFERENCES import_batches(id),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- Matching shares granted for a purchase; contingent until vested.
+        CREATE TABLE equity_plan_awards (
+            id TEXT PRIMARY KEY,
+            purchase_id TEXT NOT NULL REFERENCES equity_plan_purchases(id),
+            quantity INTEGER NOT NULL CHECK (quantity >= 0),
+            grant_date TEXT NOT NULL,
+            vest_date TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'unvested'
+                CHECK (status IN ('unvested', 'vested', 'forfeited', 'sold')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (vest_date >= grant_date)
+        );
+
+        CREATE TABLE goals (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            metric TEXT NOT NULL CHECK (metric IN (
+                'net_worth', 'saving_rate', 'debt_balance', 'account_balance'
+            )),
+            account_id TEXT REFERENCES accounts(id),
+            target_minor INTEGER NOT NULL,
+            deadline TEXT,
+            note TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (metric <> 'account_balance' OR account_id IS NOT NULL)
+        );
+
+        CREATE INDEX idx_transfers_date ON transfers(transfer_date);
+        CREATE INDEX idx_transfers_from ON transfers(from_account_id, transfer_date);
+        CREATE INDEX idx_transfers_to ON transfers(to_account_id, transfer_date);
+        CREATE INDEX idx_transactions_transfer ON transactions(transfer_id);
+        CREATE INDEX idx_estimated_flows_account ON estimated_flows(account_id);
+        CREATE INDEX idx_equity_awards_vest ON equity_plan_awards(vest_date, status);
+        """,
+    ),
+    (
+        "003_account_source_and_group",
+        """
+        -- source_name: the label of the account in the imported workbook, used to match the
+        -- same account on re-import. group_name and sort_order: balance-sheet presentation.
+        ALTER TABLE accounts ADD COLUMN source_name TEXT;
+        ALTER TABLE accounts ADD COLUMN group_name TEXT;
+        ALTER TABLE accounts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+        CREATE UNIQUE INDEX idx_accounts_source_name ON accounts(source_name)
+            WHERE source_name IS NOT NULL;
+        ALTER TABLE balance_snapshots ADD COLUMN import_batch_id TEXT
+            REFERENCES import_batches(id);
+        """,
+    ),
+    (
+        "004_equity_plan_from_portal_export",
+        """
+        -- Reshape the equity-plan tables to the UBS portal export (ROADMAP.md section 5):
+        -- monthly purchases grouped by plan year, fractional notional awards of several
+        -- kinds, cliff vesting on 1 March of plan year + 3. Both tables were still empty;
+        -- the pre-migration backup keeps any earlier rows.
+        DROP INDEX IF EXISTS idx_equity_awards_vest;
+        DROP TABLE equity_plan_awards;
+        DROP TABLE equity_plan_purchases;
+
+        CREATE TABLE equity_plan_purchases (
+            id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL REFERENCES accounts(id),
+            instrument_id TEXT NOT NULL,
+            plan_year INTEGER NOT NULL,
+            purchase_date TEXT NOT NULL,
+            quantity INTEGER NOT NULL CHECK (quantity > 0),
+            price TEXT NOT NULL,
+            restriction_date TEXT NOT NULL,
+            outstanding_quantity INTEGER NOT NULL
+                CHECK (outstanding_quantity BETWEEN 0 AND quantity),
+            import_batch_id TEXT REFERENCES import_batches(id),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (instrument_id, purchase_date),
+            CHECK (restriction_date >= purchase_date)
+        );
+
+        CREATE TABLE equity_plan_awards (
+            id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL REFERENCES accounts(id),
+            instrument_id TEXT NOT NULL,
+            plan_year INTEGER NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('match', 'dividend_equivalent', 'delivery')),
+            purchase_id TEXT REFERENCES equity_plan_purchases(id),
+            quantity TEXT NOT NULL,
+            outstanding_quantity TEXT NOT NULL,
+            grant_date TEXT NOT NULL,
+            vest_date TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'unvested'
+                CHECK (status IN ('unvested', 'vested', 'forfeited')),
+            import_batch_id TEXT REFERENCES import_batches(id),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (vest_date >= grant_date),
+            CHECK (kind <> 'match' OR purchase_id IS NOT NULL)
+        );
+
+        CREATE INDEX idx_equity_awards_vest ON equity_plan_awards(vest_date, status);
+        CREATE INDEX idx_equity_awards_purchase ON equity_plan_awards(purchase_id);
+        """,
+    ),
 )
+
+_VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")
+
+
+class DatabaseIntegrityError(RuntimeError):
+    """The database file failed SQLite's integrity check."""
 
 
 class Database:
-    def __init__(self, path: Union[str, Path]) -> None:
-        self.path = str(path)
-        self.connection = sqlite3.connect(self.path)
+    def __init__(
+        self,
+        path: str | Path,
+        *,
+        backup_dir: str | Path | None = None,
+        check_integrity: bool = True,
+    ) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.backup_dir = Path(backup_dir) if backup_dir else self.path.parent / "backups"
+        self.connection = sqlite3.connect(str(self.path))
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
+        self.connection.execute("PRAGMA journal_mode = DELETE")
+        if check_integrity:
+            self.check_integrity()
 
     def __enter__(self) -> "Database":
         return self
 
     def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
+        self.close()
+
+    def close(self) -> None:
         self.connection.close()
 
-    def migrate(self, migrations: Iterable[tuple[str, str]] = MIGRATIONS) -> list[str]:
-        applied = self._applied_versions()
-        newly_applied: list[str] = []
+    def check_integrity(self) -> None:
+        result = self.connection.execute("PRAGMA integrity_check").fetchone()[0]
+        if result != "ok":
+            raise DatabaseIntegrityError(f"{self.path}: {result}")
 
-        for version, sql in migrations:
-            if version in applied:
-                continue
-            with self.connection:
-                self.connection.executescript(sql)
-                self.connection.execute(
-                    "INSERT INTO schema_migrations(version) VALUES (?)",
-                    (version,),
-                )
-            newly_applied.append(version)
-
-        return newly_applied
-
-    def _applied_versions(self) -> set[str]:
+    def applied_versions(self) -> set[str]:
         tables = {
             row[0]
             for row in self.connection.execute(
@@ -112,9 +365,84 @@ class Database:
         }
         if "schema_migrations" not in tables:
             return set()
-        return {
-            row[0]
-            for row in self.connection.execute(
-                "SELECT version FROM schema_migrations"
-            )
-        }
+        return {row[0] for row in self.connection.execute("SELECT version FROM schema_migrations")}
+
+    def backup(self, label: str) -> Path:
+        """Copy the whole database to the backup folder and return the copy's path."""
+        self.backup_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+        safe_label = re.sub(r"[^A-Za-z0-9_-]+", "-", label).strip("-") or "backup"
+        target = self.backup_dir / f"{self.path.stem}-{stamp}-{safe_label}.sqlite3"
+        counter = 1
+        while target.exists():
+            target = self.backup_dir / f"{self.path.stem}-{stamp}-{safe_label}-{counter}.sqlite3"
+            counter += 1
+        destination = sqlite3.connect(str(target))
+        try:
+            self.connection.backup(destination)
+        finally:
+            destination.close()
+        return target
+
+    def list_backups(self) -> list[Path]:
+        """Backups of this database, newest first."""
+        if not self.backup_dir.is_dir():
+            return []
+        return sorted(
+            self.backup_dir.glob(f"{self.path.stem}-*.sqlite3"),
+            key=lambda path: path.stat().st_mtime,
+            reverse=True,
+        )
+
+    def restore(self, source: str | Path) -> Path:
+        """Replace the database contents with a backup file.
+
+        The backup is integrity-checked first, and the current state is itself backed up, so a
+        restore can be undone. Returns the path of that pre-restore backup.
+        """
+        source = Path(source)
+        if not source.is_file():
+            raise FileNotFoundError(source)
+        if source.resolve() == self.path.resolve():
+            raise ValueError("cannot restore a database onto itself")
+        backup_connection = sqlite3.connect(f"file:{source.as_posix()}?mode=ro", uri=True)
+        try:
+            result = backup_connection.execute("PRAGMA integrity_check").fetchone()[0]
+            if result != "ok":
+                raise DatabaseIntegrityError(f"{source}: {result}")
+            undo = self.backup("pre-restore")
+            backup_connection.backup(self.connection)
+        finally:
+            backup_connection.close()
+        self.connection.execute("PRAGMA foreign_keys = ON")
+        return undo
+
+    def migrate(self, migrations: Iterable[tuple[str, str]] = MIGRATIONS) -> list[str]:
+        """Apply pending migrations, each atomically, after backing up an existing schema."""
+        applied = self.applied_versions()
+        pending = [(version, sql) for version, sql in migrations if version not in applied]
+        if not pending:
+            return []
+        if applied:
+            self.backup(f"pre-{pending[0][0]}")
+
+        newly_applied: list[str] = []
+        for version, sql in pending:
+            self._apply(version, sql)
+            newly_applied.append(version)
+        return newly_applied
+
+    def _apply(self, version: str, sql: str) -> None:
+        if not _VERSION_PATTERN.match(version):
+            raise ValueError(f"invalid migration version: {version!r}")
+        # executescript() commits any open transaction and then runs the script as given,
+        # so the transaction boundaries are part of the script itself.
+        script = (
+            f"BEGIN;\n{sql}\nINSERT INTO schema_migrations(version) VALUES ('{version}');\nCOMMIT;"
+        )
+        try:
+            self.connection.executescript(script)
+        except sqlite3.Error:
+            if self.connection.in_transaction:
+                self.connection.rollback()
+            raise

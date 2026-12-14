@@ -1,32 +1,55 @@
 # Money Man
 
-Money Man is an offline-first personal net-worth application planned for Android.
+Personal net-worth tracking and scenario planning. Stage 1 is a desktop app with a local
+SQLite database; Stage 2 moves the data to Supabase and adds an Android client.
 
-This repository is in the foundation phase. It currently provides the core data model,
-SQLite migration support, and synthetic fixture infrastructure. The Flet interface and
-workbook import arrive in later roadmap phases.
+This repository is in Phase 0 (project setup). See [ROADMAP.md](ROADMAP.md).
 
 ## Requirements
 
-- Python 3.9 or newer
+- Python 3.12 or newer
 - SQLite 3 (included with Python)
 
 ## Setup
 
+The virtual environment lives **outside Dropbox**: Dropbox locks files while syncing, which
+breaks `pip` inside a synced folder.
+
 ```powershell
-py -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev]"
-pytest
-ruff check .
+py -3.12 -m venv $env:LOCALAPPDATA\venvs\money_man
+& $env:LOCALAPPDATA\venvs\money_man\Scripts\Activate.ps1
+python -m pip install -e ".[ui,dev]"
+pytest -p no:cacheprovider
+ruff check --no-cache .
+pyright
 ```
+
+In VS Code, select `%LOCALAPPDATA%\venvs\money_man\Scripts\python.exe` as the interpreter.
+
+## Run
+
+Double-click `money-man.cmd` in this folder, or from a terminal with the environment
+activated:
+
+```powershell
+money-man-import                # preview the import of ..\Net Worth Data\Personal_Finance.xlsm
+money-man-import --commit       # write it (backs up an existing database first)
+money-man                       # open the app (or: python -m money_man.app)
+```
+
+Re-running the import is safe: accounts are matched on their workbook name and workbook
+snapshots are replaced. `--current-as-of YYYY-MM-DD` also imports the Balance sheet's current
+values as a snapshot on that date.
+
+The database defaults to `..\financial_database\money_man.sqlite3` (next to this repository,
+outside git). Override it with `$env:MONEY_MAN_DB = "C:\path\to\file.sqlite3"`. Pending schema
+migrations run on start; an existing database is backed up to `backups\` first.
 
 ## Project boundaries
 
-- Financial data stays in a local SQLite database.
-- Synthetic fixtures must contain no personal financial data.
-- Domain calculations must use integer minor units or `Decimal`, not binary floating point.
+- All amounts are CHF, stored as integer centimes and computed with `Decimal`.
+- Transfers between own accounts are never income, spending, or saving.
 - Recorded transactions and snapshot-derived estimates remain separate.
-- The valuation engine will use deterministic and stochastic implementations in a later phase.
+- Synthetic fixtures only; personal data, databases, and backups are never committed.
 
-See [ROADMAP.md](ROADMAP.md) for the implementation plan.
+See [docs/data_dictionary.md](docs/data_dictionary.md) and [docs/privacy.md](docs/privacy.md).

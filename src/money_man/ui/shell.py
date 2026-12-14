@@ -1,0 +1,204 @@
+"""Application shell: navigation, database access per action, dialogs, and notifications.
+
+The database file is opened for each read or change and closed straight after, because it lives
+in a Dropbox-synced folder (see data/database.py).
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import Any, TypeVar
+
+import flet as ft
+
+from ..data.database import Database
+from ..data.repository import RefusedChangeError, Repository
+from ..services import refresh_estimated_flows
+from .overview import GRID, SURFACE, TEXT_PRIMARY, TEXT_SECONDARY
+
+T = TypeVar("T")
+ERROR_BG = "#b3261e"
+
+
+@dataclass
+class ViewState:
+    view: int = 0
+    snapshot: date | None = None  # balance sheet: date shown (None = latest)
+    show_archived: bool = False
+    period_end: date | None = None  # flows: period shown (None = latest)
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+class AppContext:
+    def __init__(self, page: ft.Page, path: Path, pages: list[tuple[str, Any, Callable]]):
+        self.page = page
+        self.path = path
+        self.pages = pages
+        self.state = ViewState()
+        self.body = ft.Container(expand=True, padding=ft.Padding.only(left=24, right=24, top=16))
+
+    # --- Data ----------------------------------------------------------------------------
+
+    def read(self, action: Callable[[Repository], T]) -> T:
+        with Database(self.path) as database:
+            return action(Repository(database))
+
+    def change(
+        self,
+        action: Callable[[Repository], T],
+        done: str | Callable[[T], str] | None = None,
+    ) -> T | None:
+        """Run a change, recompute estimated flows, re-render, and report the outcome."""
+        try:
+            with Database(self.path) as database:
+                repository = Repository(database)
+                result = action(repository)
+                refresh_estimated_flows(repository)
+        except (RefusedChangeError, ValueError) as error:
+            self.notify(str(error), error=True)
+            return None
+        if done is not None:
+            self.notify(done if isinstance(done, str) else done(result))
+        self.render()
+        return result
+
+    # --- Feedback ------------------------------------------------------------------------
+
+    def notify(self, text: str, error: bool = False) -> None:
+        self.page.show_dialog(
+            ft.SnackBar(
+                content=ft.Text(text, color="#ffffff"),
+                bgcolor=ERROR_BG if error else TEXT_PRIMARY,
+                duration=6000 if error else 4000,
+            )
+        )
+
+    def confirm(self, title: str, text: str, on_yes: Callable[[], object], action: str) -> None:
+        def yes(_: Any) -> None:
+            self.page.pop_dialog()
+            on_yes()
+
+        self.page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                title=ft.Text(title),
+                content=ft.Text(text),
+                actions=[
+                    ft.TextButton(content="Cancel", on_click=lambda _: self.page.pop_dialog()),
+                    ft.FilledButton(
+                        content=action,
+                        on_click=yes,
+                        style=ft.ButtonStyle(bgcolor=ERROR_BG, color="#ffffff"),
+                    ),
+                ],
+            )
+        )
+
+    def form(
+        self,
+        title: str,
+        fields: list[ft.Control],
+        on_save: Callable[[], bool],
+        extra_actions: list[ft.Control] | None = None,
+    ) -> None:
+        """A modal form; ``on_save`` returns True when the form can close."""
+
+        def save(_: Any) -> None:
+            try:
+                ok = on_save()
+            except ValueError as error:
+                self.notify(str(error), error=True)
+                return
+            if ok:
+                self.page.pop_dialog()
+
+        self.page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                title=ft.Text(title),
+                content=ft.Column(fields, tight=True, spacing=12, width=420),
+                actions=[
+                    *(extra_actions or []),
+                    ft.TextButton(content="Cancel", on_click=lambda _: self.page.pop_dialog()),
+                    ft.FilledButton(content="Save", icon=ft.Icons.SAVE, on_click=save),
+                ],
+            )
+        )
+
+    def close_dialog(self) -> None:
+        self.page.pop_dialog()
+
+    # --- Navigation ----------------------------------------------------------------------
+
+    def show(self, index: int) -> None:
+        self.state.view = index
+        self.render()
+
+    def render(self) -> None:
+        builder = self.pages[self.state.view][2]
+        self.body.content = ft.Column(builder(self), scroll=ft.ScrollMode.AUTO, expand=True)
+        self.page.update()
+
+    def layout(self) -> ft.Control:
+        rail = ft.NavigationRail(
+            selected_index=self.state.view,
+            label_type=ft.NavigationRailLabelType.ALL,
+            destinations=[
+                ft.NavigationRailDestination(icon=icon, label=label)
+                for label, icon, _ in self.pages
+            ],
+            on_change=lambda e: self.show(e.control.selected_index or 0),
+            bgcolor=SURFACE,
+        )
+        return ft.Row(
+            [rail, ft.VerticalDivider(width=1, color=GRID), self.body],
+            expand=True,
+            vertical_alignment=ft.CrossAxisAlignment.START,
+        )
+
+
+# --- Small shared widgets ----------------------------------------------------------------
+
+
+def heading(text: str) -> ft.Text:
+    return ft.Text(text, size=22, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY)
+
+
+def subheading(text: str) -> ft.Text:
+    return ft.Text(text, size=16, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY)
+
+
+def note(text: str) -> ft.Text:
+    return ft.Text(text, size=12, color=TEXT_SECONDARY)
+
+
+def money_cell(text: str, width: int = 130, bold: bool = False, muted: bool = False) -> ft.Control:
+    return ft.Container(
+        ft.Text(
+            text,
+            text_align=ft.TextAlign.RIGHT,
+            color=TEXT_SECONDARY if muted else TEXT_PRIMARY,
+            weight=ft.FontWeight.W_600 if bold else None,
+        ),
+        width=width,
+        alignment=ft.Alignment.CENTER_RIGHT,
+    )
+
+
+def text_field(
+    label: str, value: str = "", width: int | None = None, **kwargs: Any
+) -> ft.TextField:
+    return ft.TextField(label=label, value=value, width=width, dense=True, **kwargs)
+
+
+def dropdown(
+    label: str, options: list[tuple[str, str]], value: str | None = None, width: int | None = None
+) -> ft.Dropdown:
+    return ft.Dropdown(
+        label=label,
+        value=value,
+        width=width,
+        dense=True,
+        options=[ft.DropdownOption(key=key, text=text) for key, text in options],
+    )
