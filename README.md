@@ -38,7 +38,7 @@ money-man                       # open the app (or: python -m money_man.app)
 money-man-backup                # copy the database to ..\financial_database\backups\
 money-man-restore               # list backups; money-man-restore <file> restores one
 money-man-export                # CSV of accounts, balances, transfers, transactions to ..\financial_database\exports\
-money-man-import-budget         # preview the categories and budgets of the Budget sheet (--commit)
+money-man-import-budget         # preview the categories and card rules of the Budget sheet (--commit)
 money-man-import-statement FILE --account "SC credit card"   # preview, then add --commit
 money-man-import-investments    # preview the Investments sheet's positions (--account House --commit)
 money-man-import-equity         # preview ..\Net Worth Data\PortfolioDetails.csv (--commit)
@@ -50,13 +50,18 @@ money-man-import-scpi-income    # preview the workbook's SCPI distributions in C
                                 # prices only come from Yahoo; positions change with Buy/Sell
 ```
 
-The app has ten screens: **Overview** (net worth, quarterly change, key ratios, and the structure of the
+The app has eleven screens: **Overview** (net worth, quarterly change, key ratios, and the structure of the
 balance sheet: owned and owed, yearly change, liquidity, allocation), **Balance sheet** ("Monthly
 update": every account in one form on one date, pre-filled where the app can compute the
-value; update one balance with the pencil icon; manage accounts with the settings icon), **Budget** (a cash flow statement
+value; update one balance with the pencil icon; manage accounts with the settings icon), **Cash flow** (a cash flow statement
 for the month and the year to date: salary from the payslips down to net pay, SCPI
-distributions, spending, what was saved and invested, saving rate; then budget versus
-actual by category), **Transactions** (import a Swisscard,
+distributions, fixed costs and card spending by category, ordinary income tax, what was
+saved and invested, saving rate; the fixed costs; the card's spending categories), **Cash projection** (the cash account day by day over 12
+months: salary, bonus, fixed costs, card bills, one-off payments; a reserve of one month of
+outflows, the amount free to move out, the shortfall date, the upcoming payments), **Forecast**
+(net worth month by month over 10 years, adjustable, in pessimistic, baseline, optimistic and
+saved scenarios; goals with progress and the month each scenario reaches them; assumptions,
+allocation of the surplus, growth method per account, yearly audit per account), **Transactions** (import a Swisscard,
 UBS card, or Revolut statement; categorize; mark transfers), **Investments** (positions,
 allocation versus target, prices fetched from Yahoo with their quote currency, Buy and Sell,
 reconciliation with the balance sheet, the quarterly change of the account split into money

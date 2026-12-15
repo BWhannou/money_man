@@ -1,5 +1,6 @@
 """Operations that combine storage and calculations, shared by the app and the CLI."""
 
+import statistics
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
@@ -11,6 +12,16 @@ from .data.repository import Repository, StoredFlow
 from .engine.budget import MonthSummary, TransferMove, monthly_summary
 from .engine.cash_flow import FlowEstimate, attach_exact_flows, estimate_flows
 from .engine.cash_flow_statement import PeriodInputs, Statement, add, statement
+from .engine.cash_projection import (
+    LoanAccountProjection,
+    Pay,
+    Projection,
+    add_months,
+    card_average,
+    find_bonus,
+    project,
+    project_loan_account,
+)
 from .engine.equity import (
     DEFAULT_WITHHOLDING,
     CycleResult,
@@ -21,7 +32,19 @@ from .engine.equity import (
     measured_withholding,
     vesting_calendar,
 )
-from .engine.fixed_costs import SPENDING, TAX
+from .engine.fixed_costs import SAVING, SPENDING, TAX
+from .engine.forecast import (
+    BASELINE,
+    OPTIMISTIC,
+    PESSIMISTIC,
+    AccountState,
+    ForecastInputs,
+    ForecastResult,
+    default_method,
+    forecast,
+    scenario,
+)
+from .engine.goals import NEEDS_START, GoalStatus, projected_month, value_of
 from .engine.loan import schedule
 from .engine.portfolio import AccountPortfolio, portfolios
 from .engine.real_estate import Operation, operation
@@ -43,8 +66,16 @@ from .models.money import round_to_minor
 
 
 def compute_flows(repository: Repository) -> list[FlowEstimate]:
+    since = repository.trades_tracked_from()
+    tracked = (
+        {p.account_id: since for p in repository.list_positions()} if since is not None else {}
+    )
     flows = estimate_flows(
-        repository.entry_rows(), repository.list_transfers(), repository.list_accounts()
+        repository.entry_rows(),
+        repository.list_transfers(),
+        repository.list_accounts(),
+        tracked,
+        repository.outside_trades(),
     )
     coverage = repository.statement_coverage()
     if not coverage:
@@ -277,8 +308,9 @@ def month_inputs(repository: Repository, month: str) -> PeriodInputs:
             if line.kind == "income" and line.category_id is None
         ),
         spending=spending,
-        fixed=_by_name((c.name, c.amount_minor) for c in due if c.kind == SPENDING),
+        fixed=_by_name((c.group, c.amount_minor) for c in due if c.kind == SPENDING),
         ordinary_tax_minor=sum(c.amount_minor for c in due if c.kind == TAX),
+        fixed_saving_minor=sum(c.amount_minor for c in due if c.kind == SAVING),
         loan_interest_insurance_minor=interest,
         loan_principal_minor=principal,
         net_buys_minor=buys,
@@ -314,6 +346,92 @@ def cash_flow_months(repository: Repository) -> list[str]:
     months |= {s.month.isoformat()[:7] for s in repository.payslips()}
     months |= {r.receipt_date.isoformat()[:7] for r in repository.income_receipts()}
     return sorted(months, reverse=True)
+
+
+# --- Cash projection ---------------------------------------------------------------------------
+
+PROJECTION_ACCOUNT_KEY = "cash_projection.account_id"
+LOAN_ACCOUNT_KEY = "cash_projection.loan_account_id"  # the account paying the SCPI loan
+
+
+def card_spending_by_month(repository: Repository) -> dict[str, int]:
+    """The credit cards' spending per month: purchases less refunds; repayments, transfers
+    and other excluded rows left out."""
+    cards = {a.id for a in repository.list_accounts() if a.account_type == "credit_card"}
+    totals: dict[str, int] = {}
+    for t in repository.list_transactions():
+        if t.account_id in cards and t.bucket == "expense":
+            month = t.transaction_date.isoformat()[:7]
+            totals[month] = totals.get(month, 0) - t.signed_minor
+    return totals
+
+
+def projection_account(repository: Repository) -> str | None:
+    """The account projected: the one chosen, else the first active cash account."""
+    chosen = repository.get_setting(PROJECTION_ACCOUNT_KEY)
+    accounts = [a for a in repository.list_accounts() if a.active and a.side == "asset"]
+    if chosen and any(a.id == chosen for a in accounts):
+        return chosen
+    cash = [a for a in accounts if a.account_type == "cash"]
+    return cash[0].id if cash else None
+
+
+def loan_account_projection(
+    repository: Repository, account_id: str, start: date, end: date
+) -> LoanAccountProjection | None:
+    """The account paying the SCPI loan, from its latest snapshot (else 0 on ``start``):
+    the schedule's instalments at the latest exchange rate, and the SCPI distributions of
+    the past 12 months repeated a year later (actual ones after the start as entered)."""
+    instalments: list[tuple[date, int]] = []
+    for loan in repository.loans():
+        quote = repository.fx_rate(loan.currency)
+        if quote is None:
+            continue
+        for row in schedule(loan.terms):
+            if not row.deferred:
+                instalments.append((row.due_date, round_to_minor(row.total_paid * quote[0])[0]))
+    if not instalments:
+        return None
+    snapshot = repository.latest_balance(account_id)
+    begin, balance = snapshot if snapshot else (start, 0)
+    receipts = repository.income_receipts()
+    year_before = add_months(begin, -12)
+    distributions = [(r.receipt_date, r.chf_minor) for r in receipts if r.receipt_date > begin]
+    distributions += [
+        (add_months(r.receipt_date, 12), r.chf_minor)
+        for r in receipts
+        if year_before < r.receipt_date <= begin
+    ]
+    name = repository.get_account(account_id).name
+    return project_loan_account(name, begin, balance, end, instalments, distributions)
+
+
+def cash_projection(
+    repository: Repository, account_id: str, today: date | None = None
+) -> Projection | None:
+    """The account's projection from its latest snapshot; None without a snapshot."""
+    start = repository.latest_balance(account_id)
+    if start is None:
+        return None
+    loan_account = repository.get_setting(LOAN_ACCOUNT_KEY)
+    loan = (
+        loan_account_projection(repository, loan_account, start[0], add_months(start[0], 12))
+        if loan_account and loan_account != account_id
+        else None
+    )
+    pays = [
+        Pay(s.month.isoformat()[:7], s.pay_date, s.net_pay_minor) for s in repository.payslips()
+    ]
+    return project(
+        start[0],
+        start[1],
+        today or date.today(),
+        pays,
+        repository.fixed_costs(),
+        card_spending_by_month(repository),
+        repository.planned_flows(),
+        loan=loan,
+    )
 
 
 # --- Monthly update --------------------------------------------------------------------------
@@ -418,3 +536,165 @@ def structure_summary(repository: Repository) -> StructureSummary | None:
         allocation=allocation(accounts, balances, positions),
         ratios=ratios(latest, buckets, average_spending(repository)),
     )
+
+
+# --- Forecast (ROADMAP Phase 5, docs/forecast.md) ----------------------------------------------
+
+
+def _median(values: list[int]) -> int:
+    return round(statistics.median(values)) if values else 0
+
+
+def forecast_inputs(repository: Repository, today: date | None = None) -> ForecastInputs | None:
+    """What the forecast starts from: the latest balance sheet, the payslips, the fixed costs,
+    the card spending, the SCPI loan and the matching shares still to vest. None without a
+    balance sheet."""
+    latest = latest_balances(repository)
+    if not latest:
+        return None
+    start = max(day for _, day in latest.values())
+    valuations = repository.account_valuations()
+    accounts: list[AccountState] = []
+    for account in repository.list_accounts(include_archived=False):
+        if account.id not in latest:
+            continue
+        method, rate = valuations.get(
+            account.id, (default_method(account.account_type, account.name), None)
+        )
+        accounts.append(
+            AccountState(
+                account.id,
+                account.name,
+                account.side == AccountSide.ASSET,
+                method,
+                rate,
+                latest[account.id][0],
+            )
+        )
+    known = {a.id for a in accounts}
+
+    slips = sorted(repository.payslips(), key=lambda s: s.month)
+    recent = slips[-12:]
+    pays = [Pay(s.month.isoformat()[:7], s.pay_date, s.net_pay_minor) for s in recent]
+    bonus = find_bonus(pays)
+    salary = 0
+    if recent:
+        last = recent[-1]
+        is_bonus = bonus is not None and last.month.month == bonus.month_number
+        salary = bonus.usual_minor if bonus and is_bonus else last.net_pay_minor
+    pension_account = next((a.id for a in accounts if a.method == "pension_2"), None)
+    equity_account = repository.equity_account_id()
+
+    card = card_spending_by_month(repository)
+    running = (today or date.today()).isoformat()[:7]  # the 3 complete months before it
+    card_minor = card_average(card, running) if card else 0
+
+    loan_account: str | None = None
+    loan_months: dict[str, tuple[int, int, int]] = {}
+    for loan in repository.loans():
+        quote = repository.fx_rate(loan.currency)
+        if quote is None or loan.account_id not in known:
+            continue
+        loan_account = loan.account_id
+        for row in schedule(loan.terms):
+            if row.due_date <= start:
+                continue
+            paid_interest = Decimal(0) if row.deferred else row.interest + row.insurance
+            loan_months[row.due_date.isoformat()[:7]] = (
+                round_to_minor(paid_interest * quote[0])[0],
+                round_to_minor(row.principal * quote[0])[0],
+                round_to_minor(row.closing * quote[0])[0],
+            )
+        break
+
+    year_before = add_months(start, -12)
+    scpi = sum(
+        r.chf_minor for r in repository.income_receipts() if year_before < r.receipt_date <= start
+    )
+    vesting: list[tuple[date, int]] = []
+    equity = equity_summary(repository, start)
+    for event in equity.calendar:
+        if event.vest_date > start and event.net_minor:
+            vesting.append((event.vest_date, event.net_minor))
+
+    return ForecastInputs(
+        start=start,
+        accounts=accounts,
+        cash_account_id=projection_account(repository),
+        salary_minor=salary,
+        bonus=(bonus.month_number, bonus.extra_minor) if bonus else None,
+        pension_minor=_median([s.pension_minor for s in recent]),
+        pension_account_id=pension_account,
+        equity_minor=_median([s.equity_minor for s in recent]),
+        equity_account_id=equity_account if equity_account in known else None,
+        fixed_costs=repository.fixed_costs(),
+        card_minor=card_minor,
+        loan_account_id=loan_account,
+        loan_months=loan_months,
+        scpi_monthly_minor=round(scpi / 12),
+        vesting=vesting,
+    )
+
+
+def forecast_scenarios(
+    repository: Repository, inputs: ForecastInputs | None = None
+) -> list[ForecastResult]:
+    """Pessimistic, baseline and optimistic from the stored assumptions, then the saved
+    scenarios."""
+    inputs = inputs or forecast_inputs(repository)
+    if inputs is None:
+        return []
+    base = repository.forecast_assumptions()
+    results = [forecast(inputs, scenario(base, n), n) for n in (PESSIMISTIC, BASELINE, OPTIMISTIC)]
+    results += [forecast(inputs, a, name) for _, name, a in repository.saved_scenarios()]
+    return results
+
+
+@dataclass(frozen=True)
+class GoalView:
+    status: GoalStatus
+    reached_now: bool
+    target_month: dict[str, str | None]  # scenario name -> first month reached
+    stretch_month: dict[str, str | None]
+
+
+def _snapshot_values(repository: Repository) -> list[tuple[date, dict[str, int], int]]:
+    """Per snapshot: (date, balances as stored, net worth)."""
+    found: dict[date, tuple[dict[str, int], list[int]]] = {}
+    for row in repository.entry_rows():
+        balances, total = found.setdefault(row.snapshot_date, ({}, [0]))
+        balances[row.account_id] = row.amount_minor
+        total[0] += row.amount_minor if row.side == AccountSide.ASSET else -row.amount_minor
+    return [(day, b, t[0]) for day, (b, t) in sorted(found.items())]
+
+
+def goal_views(repository: Repository, results: Iterable[ForecastResult]) -> list[GoalView]:
+    snapshots = _snapshot_values(repository)
+    if not snapshots:
+        return []
+    results = list(results)
+    latest_day, latest_balances_, latest_nw = snapshots[-1]
+    views: list[GoalView] = []
+    for goal in repository.goals():
+        baseline = 0
+        if goal.metric in NEEDS_START and goal.period_start is not None:
+            before = [s for s in snapshots if s[0] <= goal.period_start] or snapshots[:1]
+            _, balances, nw = before[-1]
+            baseline = (
+                nw
+                if goal.metric == "net_worth_increase"
+                else balances.get(goal.account_id or "", 0)
+            )
+        current = value_of(goal, latest_balances_, latest_nw, baseline)
+        status = GoalStatus(goal, current, baseline, latest_day)
+        views.append(
+            GoalView(
+                status,
+                goal.reached(current),
+                {r.name: projected_month(goal, r, baseline) for r in results},
+                {r.name: projected_month(goal, r, baseline, goal.stretch_minor) for r in results}
+                if goal.stretch_minor is not None
+                else {},
+            )
+        )
+    return views

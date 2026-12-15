@@ -597,6 +597,113 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         );
         """,
     ),
+    (
+        "015_fixed_cost_categories",
+        """
+        -- Fixed costs get a category (spending only: engine.fixed_costs.CATEGORIES) and a
+        -- third kind, saving (pillar 3a and other fixed saving, shown as saved). SQLite
+        -- cannot change a CHECK, so the table is rebuilt; rows entered before get a category
+        -- from their name, to be corrected on the Budget screen if wrong.
+        CREATE TABLE fixed_costs_new (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            kind TEXT NOT NULL CHECK (kind IN ('spending', 'tax', 'saving')),
+            category TEXT,
+            amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+            frequency TEXT NOT NULL CHECK (frequency IN ('monthly', 'quarterly', 'yearly')),
+            start_month TEXT NOT NULL,
+            end_month TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (end_month IS NULL OR end_month >= start_month),
+            CHECK ((kind = 'spending') = (category IS NOT NULL))
+        );
+        INSERT INTO fixed_costs_new(id, name, kind, category, amount_minor, frequency,
+            start_month, end_month, created_at)
+        SELECT id, name, kind,
+            CASE
+                WHEN kind <> 'spending' THEN NULL
+                WHEN lower(name) LIKE '%moto%' THEN 'Moto insurance'
+                WHEN lower(name) LIKE '%health%' OR lower(name) LIKE '%sant%'
+                    OR lower(name) LIKE '%lamal%' OR lower(name) LIKE '%maladie%'
+                    THEN 'Health insurance'
+                WHEN lower(name) LIKE '%insurance%' OR lower(name) LIKE '%assurance%'
+                    THEN 'Other insurance'
+                WHEN lower(name) LIKE '%phone%' OR lower(name) LIKE '%wifi%'
+                    OR lower(name) LIKE '%internet%' OR lower(name) LIKE '%mobile%'
+                    OR lower(name) LIKE '%salt%' OR lower(name) LIKE '%swisscom%'
+                    OR lower(name) LIKE '%sunrise%' THEN 'Telecom'
+                WHEN lower(name) LIKE '%rent%' OR lower(name) LIKE '%loyer%'
+                    OR lower(name) LIKE '%charges%' OR lower(name) LIKE '%electric%'
+                    OR lower(name) LIKE '%serafe%' THEN 'Housing'
+                WHEN lower(name) LIKE '%transport%' OR lower(name) LIKE '%sbb%'
+                    OR lower(name) LIKE '%cff%' OR lower(name) LIKE '%parking%'
+                    THEN 'Transport'
+                ELSE 'Subscriptions'
+            END,
+            amount_minor, frequency, start_month, end_month, created_at
+        FROM fixed_costs;
+        DROP TABLE fixed_costs;
+        ALTER TABLE fixed_costs_new RENAME TO fixed_costs;
+        """,
+    ),
+    (
+        "016_cash_projection",
+        """
+        -- Cash projection (docs/cash_projection.md). A fixed cost is paid on a day of the
+        -- month (a day past the month's end falls on its last day). Planned flows: one-off
+        -- amounts in or out of the projected cash account (e.g. the final tax bill).
+        ALTER TABLE fixed_costs ADD COLUMN day_of_month INTEGER NOT NULL DEFAULT 1
+            CHECK (day_of_month BETWEEN 1 AND 31);
+        CREATE TABLE planned_flows (
+            id TEXT PRIMARY KEY,
+            flow_date TEXT NOT NULL,
+            label TEXT NOT NULL CHECK (length(trim(label)) > 0),
+            amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+            direction TEXT NOT NULL CHECK (direction IN ('inflow', 'outflow')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX idx_planned_flows_date ON planned_flows(flow_date);
+        """,
+    ),
+    (
+        "017_forecast",
+        """
+        -- Deterministic forecast (ROADMAP Phase 5, docs/forecast.md).
+        -- Valuation method per account (default from its type, editable): interest,
+        -- equities, employer_shares, pension_2, pension_3a, property, loan, flat.
+        -- annual_rate: decimal text, e.g. '0.03'; NULL = the scenario's rate for the method
+        -- (for interest: the rate in the account's name, else 0).
+        CREATE TABLE account_valuation (
+            account_id TEXT PRIMARY KEY REFERENCES accounts(id),
+            method TEXT NOT NULL CHECK (method IN ('interest', 'equities', 'employer_shares',
+                'pension_2', 'pension_3a', 'property', 'loan', 'flat')),
+            annual_rate TEXT,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        -- A fixed cost of type saving is paid into an account (pillar 3a, a pot).
+        ALTER TABLE fixed_costs ADD COLUMN target_account_id TEXT REFERENCES accounts(id);
+        -- Goals: two metrics more (an increase or a growth over a period from period_start),
+        -- and a stretch target. The table is empty before this migration.
+        DROP TABLE goals;
+        CREATE TABLE goals (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            metric TEXT NOT NULL CHECK (metric IN ('net_worth', 'net_worth_increase',
+                'account_balance', 'account_growth', 'debt_balance')),
+            account_id TEXT REFERENCES accounts(id),
+            target_minor INTEGER NOT NULL,
+            stretch_minor INTEGER,
+            period_start TEXT,
+            deadline TEXT,
+            note TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (metric NOT IN ('account_balance', 'account_growth', 'debt_balance')
+                OR account_id IS NOT NULL),
+            CHECK (metric NOT IN ('net_worth_increase', 'account_growth')
+                OR period_start IS NOT NULL)
+        );
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

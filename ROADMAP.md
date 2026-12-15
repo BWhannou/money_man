@@ -416,7 +416,7 @@ centime per rounded amount).
 - [x] statement import (Swisscard CSV, UBS credit-card CSV, Revolut XLSX/CSV) with preview,
   fingerprint deduplication, import batches, and undo; CHF rows only;
 - [x] categories, budgets (from the workbook's Budget sheet or the app), category rules,
-  monthly actuals, saving and investment rate (Budget screen);
+  monthly actuals, saving and investment rate (Budget screen, since replaced by Cash flow);
 - [x] transaction legs linked to transfers (automatically when a transfer is recorded, or
   "Mark as transfer"); exact and estimated flows side by side on the Flows screen, saving
   totals from balances only, so nothing is counted twice.
@@ -475,10 +475,13 @@ screen lists them).
   quarter from then on into money in or out and value change (Modified Dietz return). The
   workbook never recorded investment cash flows, so earlier quarters stay unsplit. Routine
   in `docs/monthly_routine.md`.
-- [x] Budget: a personal cash flow statement (earned, spent, saved) for the month and the
-  year to date, from payslips (PDF import, schema 012), the SCPI distributions (workbook,
-  valued at each month's EUR/CHF), the categorized transactions, the recorded trades and the
-  SCPI loan schedule; pension and equity-plan contributions count as saved.
+- [x] Cash flow screen (replaces the Budget screen; budget versus actual removed): a personal
+  cash flow statement (earned, spent, saved) for the month and the year to date, from
+  payslips (PDF import, schema 012), the SCPI distributions (entered by hand, valued at each
+  month's EUR/CHF), the SC card's discretionary spending by category (money into the card
+  ignored, schema 013), fixed costs by category with ordinary income tax and pillar 3a
+  (schema 014-015), the recorded trades and the SCPI loan schedule; pension and equity-plan
+  contributions count as saved.
 
 Limit: the yearly change shows where net worth changed, not how much was saving versus market
 movement: that split needs the valuation models of Phase 5.
@@ -490,15 +493,43 @@ Possible improvements (not scheduled):
   instrument's first price, a proxy on the same index (iShares Core MSCI World Acc,
   `SWDA.SW`, since 2009) could be scaled to that first price, with the estimated months
   marked on the chart.
+- Cash flow statement, information it does not see yet. The inputs (payslips, SCPI
+  distributions, the SC card, fixed costs) miss three kinds of money:
+  1. one-off payments from the bank account (a repair or a trip paid by transfer, medical
+     costs not refunded, money given, cash withdrawals);
+  2. money in outside the payslip and the SCPI (equity-plan sale proceeds, dividends,
+     interest, tax or insurance refunds);
+  3. the final yearly tax bill or refund under ordinary taxation, which differs from the
+     instalments entered as fixed costs.
+
+  Proposal: a check rather than another monthly input. Compare the statement's "Left in
+  cash" (what should have stayed in the accounts) with the actual change of the cash and
+  savings accounts' balances between two monthly snapshots; show the gap as "Not
+  explained". Add a form "Add one-off income or spending" (date, amount, label, income or
+  spending, category), like the SCPI form, to record what the gap reveals.
+
+- [x] Cash projection screen (schema 016): 12-month daily projection of the UBS cash account (salary,
+  bonus, fixed costs with a day of month, card bill on the 25th, one-off flows), a reserve
+  of one month of outflows, the shortfall warning, the amount free to move out, the
+  upcoming payments. Specification: `docs/cash_projection.md`.
 
 #### Phase 5 - Deterministic forecasting and goals (completes v1)
 
-- valuation interface and deterministic implementations;
-- Flows screen: for investment accounts, the valuation change of a period from the recorded
-  trades (balance change - net money in), instead of 0, from `investments.trades_tracked_from`;
-- monthly cash-flow sequencing, including equity-plan purchases and vesting;
-- three scenarios, saved scenarios, comparison;
-- goals imported from `2026 Objectives` with progress and projected date.
+Specification: `docs/forecast.md` (schema 017).
+
+- [x] valuation methods per account (interest, equities, employer shares, pillar 2, pillar
+  3a, property, loan schedule, unchanged), default from the account type, editable with an
+  own rate;
+- [x] Flows screen: for investment accounts, the valuation change of a period from the
+  recorded trades (balance change - net money in), instead of 0, from
+  `investments.trades_tracked_from`;
+- [x] monthly cash-flow sequencing: salary and bonus, pension and equity-plan contributions,
+  fixed costs and card spending, SCPI loan and distributions, vesting of matching shares,
+  the surplus above the cash ceiling invested by target weights;
+- [x] three scenarios (returns, salary growth, spending growth), saved scenarios,
+  comparison, yearly audit per account;
+- [x] goals imported from `2026 Objectives` with progress and projected month (target and
+  stretch).
 
 **Exit criteria:** formula-level tests for each valuation method; scenario changes produce auditable account-level results.
 
@@ -575,4 +606,4 @@ Reconciliation against the workbook is exact to the centime unless a test docume
 
 ## 14. Next Step
 
-Phase 5: deterministic forecasting and goals (completes v1). Do not start forecasting until imported balance-sheet totals reconcile exactly to the workbook fixture.
+v1 is complete with Phase 5. Next: use it monthly; then Phase 6 (stochastic forecasting).

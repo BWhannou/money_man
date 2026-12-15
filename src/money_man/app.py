@@ -7,10 +7,12 @@ from .data.database import Database
 from .data.repository import Repository
 from .services import refresh_estimated_flows, structure_summary
 from .ui.balance_page import balance_page
-from .ui.budget_page import budget_page
+from .ui.cash_flow_page import cash_flow_page
+from .ui.cash_projection_page import cash_projection_page
 from .ui.data_page import data_page
 from .ui.equity_page import equity_page
 from .ui.flows_page import flows_page
+from .ui.forecast_page import forecast_page
 from .ui.investments_page import investments_page
 from .ui.overview import SURFACE, TEXT_PRIMARY, TEXT_SECONDARY, overview_view
 from .ui.overview_model import build_overview
@@ -46,7 +48,9 @@ def overview_page(ctx: AppContext) -> list[ft.Control]:
 PAGES = [
     ("Overview", ft.Icons.DASHBOARD, overview_page),
     ("Balance sheet", ft.Icons.ACCOUNT_BALANCE, balance_page),
-    ("Budget", ft.Icons.PIE_CHART_OUTLINE, budget_page),
+    ("Cash flow", ft.Icons.PIE_CHART_OUTLINE, cash_flow_page),
+    ("Cash projection", ft.Icons.TIMELINE, cash_projection_page),
+    ("Forecast", ft.Icons.TRENDING_UP, forecast_page),
     ("Transactions", ft.Icons.RECEIPT_LONG, transactions_page),
     ("Investments", ft.Icons.SHOW_CHART, investments_page),
     ("Equity plan", ft.Icons.WORK_OUTLINE, equity_page),

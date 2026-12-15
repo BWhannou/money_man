@@ -250,8 +250,10 @@ def test_card_credits_are_ignored_by_default(repo, ids) -> None:
 def test_migration_ignores_card_credits_already_imported(tmp_path: Path) -> None:
     from money_man.data.database import MIGRATIONS
 
+    before_013 = [m for m in MIGRATIONS if m[0] < "013"]
+
     with Database(tmp_path / "old.sqlite3") as database:
-        database.migrate(MIGRATIONS[:-1])
+        database.migrate(before_013)
         repo = Repository(database)
         card = repo.create_account("Card", AccountSide.LIABILITY, "credit_card", "Cards")
         cash = repo.create_account("Cash", AccountSide.ASSET, "cash", "Checking")
@@ -259,5 +261,48 @@ def test_migration_ignores_card_credits_already_imported(tmp_path: Path) -> None
         repo.commit_statement(cash, statement(row(5, 50_00, "GIFT"), name="cash.csv"))
         repo.connection.execute("UPDATE transactions SET excluded = 0")
         repo.connection.commit()
-        assert database.migrate() == ["013_ignore_card_credits"]
+        assert database.migrate()[0] == "013_ignore_card_credits"
         assert {t.description for t in repo.list_transactions() if t.excluded} == {"PAYMENT"}
+
+
+def test_default_category_by_merchant_type() -> None:
+    from money_man.engine.card_categories import default_category
+
+    assert default_category("EATING PLACES, RESTAURANTS") == "Restaurants and bars"
+    assert default_category("SPORTING GOODS STORES") == "Leisure and hobbies"
+    assert default_category("MOTOR VEHICLE SUPPLIES AND NEW PARTS") == "Moto and car"
+    assert default_category("DEPARTMENT STORES") == "Shopping"
+    assert default_category("MONEY TRANSFER--MERCHANT") == "Other"
+    assert default_category(None) is None and default_category(" ") is None
+
+
+def test_default_categories_sort_the_card(repo, ids) -> None:
+    repo.commit_statement(
+        ids["card"],
+        statement(
+            row(2, -40_00, "PIZZERIA", source_category="EATING PLACES, RESTAURANTS"),
+            row(3, -90_00, "BIG STORE", source_category="DEPARTMENT STORES"),
+            row(4, 10_00, "BIG STORE REFUND", source_category="DEPARTMENT STORES"),
+            row(5, 500_00, "YOUR PAYMENT", source_category="Payment"),
+        ),
+    )
+    assert month_summary(repo, "2026-03").expense_minor == 130_00  # refund ignored so far
+
+    created, rules, categorized, backup = repo.setup_default_categories()
+    assert (created, rules, categorized) == (10, 2, 3) and backup.is_file()
+    by_text = {t.description: (t.category_id, t.excluded) for t in repo.list_transactions()}
+    names = {c.id: c.name for c in repo.list_categories()}
+    assert names[by_text["PIZZERIA"][0]] == "Restaurants and bars"
+    assert names[by_text["BIG STORE REFUND"][0]] == "Shopping"  # counts again, as a refund
+    assert by_text["YOUR PAYMENT"] == (None, True)  # a repayment stays ignored
+    assert month_summary(repo, "2026-03").expense_minor == 120_00
+
+    # A later statement: a new merchant type is learned at import.
+    result = repo.commit_statement(
+        ids["card"],
+        statement(row(9, -15_00, "TRAIN", source_category="PASSENGER RAILWAYS"), name="b.csv"),
+    )
+    assert result.categorized == 1
+    train = next(t for t in repo.list_transactions() if t.description == "TRAIN")
+    assert names[train.category_id] == "Transport"
+    assert repo.setup_default_categories()[:3] == (0, 0, 0)  # running it again changes nothing

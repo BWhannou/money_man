@@ -7,11 +7,25 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from ..engine.fixed_costs import FREQUENCIES, KINDS, FixedCost, previous_month
+from ..engine.cash_projection import PlannedFlow
+from ..engine.fixed_costs import (
+    CATEGORIES,
+    FREQUENCIES,
+    KINDS,
+    SAVING,
+    SPENDING,
+    FixedCost,
+    previous_month,
+)
 from .database import Database
 from .errors import RefusedChangeError
 from .income_import import IncomeReceipt
 from .payslip_import import Payslip
+
+
+def _day_ok(day: int) -> None:
+    if not 1 <= day <= 31:
+        raise RefusedChangeError("The day of the month is between 1 and 31.")
 
 
 class IncomeMixin:
@@ -135,8 +149,9 @@ class IncomeMixin:
 
     def fixed_costs(self) -> list[FixedCost]:
         rows = self.connection.execute(
-            "SELECT id, name, kind, amount_minor, frequency, start_month, end_month "
-            "FROM fixed_costs ORDER BY kind, name, start_month"
+            "SELECT id, name, kind, category, amount_minor, frequency, start_month, end_month, "
+            "day_of_month, target_account_id FROM fixed_costs "
+            "ORDER BY kind, category, name, start_month"
         ).fetchall()
         return [FixedCost(*tuple(r)) for r in rows]
 
@@ -144,16 +159,23 @@ class IncomeMixin:
         self,
         name: str,
         kind: str,
+        category: str | None,
         amount_minor: int,
         frequency: str,
         start_month: str,
         end_month: str | None = None,
+        day_of_month: int = 1,
+        target_account_id: str | None = None,
     ) -> str:
         name = name.strip()
         if not name:
             raise RefusedChangeError("Give the cost a name.")
         if kind not in KINDS:
             raise RefusedChangeError(f"Unknown kind {kind!r}.")
+        if kind != SPENDING:
+            category = None
+        elif category not in CATEGORIES:
+            raise RefusedChangeError("Choose a category.")
         if frequency not in FREQUENCIES:
             raise RefusedChangeError(f"Unknown frequency {frequency!r}.")
         if amount_minor <= 0:
@@ -163,12 +185,27 @@ class IncomeMixin:
                 raise RefusedChangeError(f"{month!r} is not a month (use YYYY-MM).")
         if end_month and end_month < start_month:
             raise RefusedChangeError("The last month is before the first.")
+        _day_ok(day_of_month)
+        if kind != SAVING:
+            target_account_id = None
         cost_id = str(uuid.uuid4())
         with self.connection:
             self.connection.execute(
-                "INSERT INTO fixed_costs(id, name, kind, amount_minor, frequency, start_month, "
-                "end_month) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (cost_id, name, kind, amount_minor, frequency, start_month, end_month),
+                "INSERT INTO fixed_costs(id, name, kind, category, amount_minor, frequency, "
+                "start_month, end_month, day_of_month, target_account_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    cost_id,
+                    name,
+                    kind,
+                    category,
+                    amount_minor,
+                    frequency,
+                    start_month,
+                    end_month,
+                    day_of_month,
+                    target_account_id,
+                ),
             )
         return cost_id
 
@@ -192,7 +229,15 @@ class IncomeMixin:
         if cost.end_month and from_month > cost.end_month:
             raise RefusedChangeError(f"This cost ended in {cost.end_month}.")
         new_id = self.add_fixed_cost(
-            cost.name, cost.kind, amount_minor, cost.frequency, from_month, cost.end_month
+            cost.name,
+            cost.kind,
+            cost.category,
+            amount_minor,
+            cost.frequency,
+            from_month,
+            cost.end_month,
+            cost.day_of_month,
+            cost.target_account_id,
         )
         self.end_fixed_cost(cost_id, previous_month(from_month))
         return new_id
@@ -211,3 +256,62 @@ class IncomeMixin:
     def delete_fixed_cost(self, cost_id: str) -> None:
         with self.connection:
             self.connection.execute("DELETE FROM fixed_costs WHERE id = ?", (cost_id,))
+
+    def set_fixed_cost_day(self, cost_id: str, day_of_month: int) -> None:
+        """The day of the month it is paid; for every month, past and future."""
+        self._fixed_cost(cost_id)
+        _day_ok(day_of_month)
+        with self.connection:
+            self.connection.execute(
+                "UPDATE fixed_costs SET day_of_month = ? WHERE id = ?", (day_of_month, cost_id)
+            )
+
+    def set_fixed_cost_target(self, cost_id: str, account_id: str | None) -> None:
+        """The account a saving is paid into (None: invested by the allocation)."""
+        cost = self._fixed_cost(cost_id)
+        if cost.kind != SAVING:
+            raise RefusedChangeError("Only a saving is paid into an account.")
+        with self.connection:
+            self.connection.execute(
+                "UPDATE fixed_costs SET target_account_id = ? WHERE id = ?", (account_id, cost_id)
+            )
+
+    # --- Planned one-off flows (cash projection) --------------------------------------------
+
+    def planned_flows(self) -> list[PlannedFlow]:
+        rows = self.connection.execute(
+            "SELECT id, flow_date, label, amount_minor, direction FROM planned_flows "
+            "ORDER BY flow_date, label"
+        ).fetchall()
+        return [PlannedFlow(r[0], date.fromisoformat(r[1]), r[2], r[3], r[4]) for r in rows]
+
+    def add_planned_flow(self, day: date, label: str, amount_minor: int, direction: str) -> str:
+        label = label.strip()
+        if not label:
+            raise RefusedChangeError("Give the payment a label.")
+        if amount_minor <= 0:
+            raise RefusedChangeError("The amount must be positive.")
+        if direction not in ("inflow", "outflow"):
+            raise RefusedChangeError(f"Unknown direction {direction!r}.")
+        flow_id = str(uuid.uuid4())
+        with self.connection:
+            self.connection.execute(
+                "INSERT INTO planned_flows(id, flow_date, label, amount_minor, direction) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (flow_id, day.isoformat(), label, amount_minor, direction),
+            )
+        return flow_id
+
+    def delete_planned_flow(self, flow_id: str) -> None:
+        with self.connection:
+            self.connection.execute("DELETE FROM planned_flows WHERE id = ?", (flow_id,))
+
+    def latest_balance(self, account_id: str) -> tuple[date, int] | None:
+        """The account's balance in the latest snapshot that has it: (date, amount)."""
+        row = self.connection.execute(
+            "SELECT s.snapshot_date, e.amount_minor FROM balance_entries e "
+            "JOIN balance_snapshots s ON s.id = e.snapshot_id "
+            "WHERE e.account_id = ? ORDER BY s.snapshot_date DESC LIMIT 1",
+            (account_id,),
+        ).fetchone()
+        return (date.fromisoformat(row[0]), row[1]) if row else None

@@ -1,6 +1,6 @@
 # Data Dictionary
 
-Schema version `013_ignore_card_credits`. Update this file with every
+Schema version `017_forecast`. Update this file with every
 migration.
 
 ## Conventions
@@ -140,8 +140,36 @@ Schema 006 rebuilt these tables (they were empty).
   month, else the latest stored rate). Unique per kind, date and amount, so a re-import adds
   only new distributions.
 
-The cash flow statement (Budget screen) reads these with the transactions, the trades and the
+The cash flow statement (Cash flow screen) reads these with the transactions, the trades and the
 SCPI loan schedule: see [monthly_routine.md](monthly_routine.md).
+
+
+## Fixed costs (schema 014)
+
+`fixed_costs`: costs paid outside the credit card, entered once.
+
+- `name`; `kind`: `spending`, `tax` (income tax under ordinary taxation, shown with the
+  income as tax, not as spending) or `saving` (pillar 3a and other fixed saving, shown as
+  saved).
+- `category`: spending only, one of Housing, Health insurance, Moto insurance, Other
+  insurance, Telecom, Subscriptions, Transport. The statement shows one line per category.
+- `amount_minor`: paid each time it falls due, positive.
+- `frequency`: `monthly`, `quarterly` or `yearly`; due in `start_month` (YYYY-MM) and every
+  1, 3 or 12 months after, up to `end_month` (blank: still running).
+- A new amount from a month ends the row the month before and starts a new one, so past
+  months keep their amounts.
+- `day_of_month` (schema 016): 1-31, default 1; the day it is paid, for the cash
+  projection. Past the month's end it falls on the month's last day.
+- `target_account_id` (schema 017): for a saving, the account it is paid into (the forecast
+  moves it there from the cash account); blank: invested by the forecast's allocation.
+
+## Planned flows (schema 016)
+
+`planned_flows`: one-off amounts in or out of the projected cash account (the final tax bill
+or refund, an expected expense): `flow_date`, `label`, `amount_minor` (positive),
+`direction` (`inflow`, `outflow`). Setting `cash_projection.account_id`: the account
+projected (default: the first active cash account). Setting `cash_projection.loan_account_id`: the account paying the
+SCPI loan, projected for its top-ups (none: the loan is left out).
 
 ## Settings
 
@@ -189,10 +217,30 @@ Mirrors the portal export `PortfolioDetails.csv`; see ROADMAP.md section 5.
 - Exchange rates are prices of the instrument `<CUR>CHF` (e.g. `EURCHF`, CHF per EUR) in
   `prices`. All balance-sheet amounts stay in CHF.
 
-## Goals
+## Goals (schema 017)
 
-`metric` is `net_worth`, `saving_rate`, `debt_balance`, or `account_balance` (the last
-requires `account_id`). `target_minor` is in centimes; for `saving_rate` it is basis points.
+`goals` (rebuilt by 017; it was empty): `name`, `metric`, `account_id`, `target_minor`,
+`stretch_minor` (optional, beyond the target), `period_start`, `deadline`, `note`.
+
+- `metric`: `net_worth`; `net_worth_increase` (net worth less net worth at `period_start`);
+  `account_balance`; `account_growth` (the account's balance less its balance at
+  `period_start`: market change and money put in both count); `debt_balance` (reached when
+  the debt is at most the target).
+- `account_id` is required for the three account metrics; `period_start` for the increase
+  and the growth. The value at `period_start` is the latest snapshot on or before it (else
+  the first snapshot).
+- Imported goals have a stable id (from the year and the name): importing again updates them.
+
+## Forecast (schema 017)
+
+- `account_valuation`: per account set by hand, `method` (`interest`, `equities`,
+  `employer_shares`, `pension_2`, `pension_3a`, `property`, `loan`, `flat`) and
+  `annual_rate` (decimal text, e.g. `0.03`; NULL: the scenario's rate for the method; for
+  interest the rate in the account's name, e.g. `Livret A (3%)`). An account without a row
+  uses the default of its type.
+- Setting `forecast.assumptions`: the baseline as JSON: `returns` (per method),
+  `interest_shift`, `salary_growth`, `spending_growth`, `allocation` (account id -> weight),
+  `horizon_years`.
 
 ## Import batches
 
@@ -204,5 +252,6 @@ transaction dates, used for statement coverage. Only the file name is stored.
 
 ## Scenarios
 
-`assumptions` is JSON until the forecasting phase replaces it with typed models; `seed`
-makes stochastic runs repeatable.
+Saved forecast scenarios: `name` (unique by use; Baseline, Pessimistic and Optimistic are
+reserved) and `assumptions`, JSON in the same form as the setting `forecast.assumptions`;
+`seed` will make stochastic runs repeatable (Phase 6).

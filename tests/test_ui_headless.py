@@ -236,10 +236,10 @@ def test_navigation_event(app) -> None:
     assert rail.selected_index == 1
 
 
-def test_statement_import_dialog_then_categorize_and_budget(app, tmp_path: Path) -> None:
+def test_statement_import_dialog_then_categorize(app, tmp_path: Path) -> None:
     from test_statement_import import SWISSCARD
 
-    from money_man.ui.budget_page import category_dialog
+    from money_man.ui.cash_flow_page import category_dialog
     from money_man.ui.transactions_page import statement_dialog, transfer_dialog
 
     context, page, ids = app
@@ -255,16 +255,15 @@ def test_statement_import_dialog_then_categorize_and_budget(app, tmp_path: Path)
     assert page.last_message.startswith("3 new, 0 already there")
     assert page.open_alerts == []
 
-    category_dialog(context, None, "2026-02")
+    category_dialog(context, None)
     find(page.open_alert, ft.TextField, "Name").value = "Eating out"
-    find(page.open_alert, ft.TextField, "Monthly budget from 2026-02 (CHF)").value = "200"
     press(find(page.open_alert, ft.FilledButton, "Save"))
 
     context.state.extra["month"] = "2026-02"
-    context.show(view("Budget"))
+    context.show(view("Cash flow"))
     texts = [c.value for c in walk(context.body.content) if isinstance(c, ft.Text)]
-    assert not any("payment(s) into a credit card" in str(t) for t in texts)  # ignored
-    assert "   Eating out" in texts
+    assert "Card spending categories" in texts and "Eating out" in texts
+    assert not any("Budget" in str(t) for t in texts)
 
     context.show(view("Transactions"))
     rows = context.read(lambda r: r.list_transactions())
@@ -598,7 +597,7 @@ def test_budget_cash_flow_statement(app, tmp_path: Path) -> None:
     assert page.last_message.endswith("CHF 95.00 at 0.9500.")
 
     context.state.extra["month"] = "2026-06"
-    context.show(view("Budget"))
+    context.show(view("Cash flow"))
     texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
     assert "Cash flow statement" in texts and "Saved and invested" in texts
     assert "CHF 3'316.00" in texts  # net pay

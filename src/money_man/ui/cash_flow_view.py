@@ -1,4 +1,4 @@
-"""Budget screen: the month's cash flow statement (earned, spent, saved) and its imports."""
+"""Cash flow screen: the month's cash flow statement (earned, spent, saved) and its imports."""
 
 from datetime import date
 from decimal import Decimal
@@ -47,12 +47,12 @@ def statement_table(
 ) -> list[ft.Control]:
     """Two columns; the year's lines include every line of the month (the year covers it)."""
     controls: list[ft.Control] = [_row("", [month_label, year_label], bold=True)]
-    in_month = {line.label: line for line in month.lines}
+    in_month = {(line.label, line.group): line for line in month.lines}
     for key, title in SECTIONS:
         controls.append(ft.Divider(color=GRID, height=8))
         controls.append(ft.Text(title, size=14, weight=ft.FontWeight.W_600))
         for line in (line for line in year.lines if line.section == key):
-            other = in_month.get(line.label)
+            other = in_month.get((line.label, line.group))
             controls.append(
                 _row(
                     ("    " if line.detail else "") + line.label,
@@ -123,7 +123,8 @@ def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
         note(
             "Inputs: the payslips, the SCPI distributions entered here, the SC card's "
             "statements (discretionary spending; money into the card is ignored) and the "
-            "fixed costs below (rent, bills, subscriptions, income tax). The SCPI loan comes from "
+            "fixed costs below (rent, insurance, bills, subscriptions, income tax, pillar 3a). "
+            "The SCPI loan comes from "
             "its schedule at the latest EUR/CHF rate, investment buys and sales from the "
             "trades recorded on Investments."
         )

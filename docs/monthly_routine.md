@@ -33,32 +33,53 @@ edited in the app).
 5. **Other money moved between your own accounts** (e.g. savings to current account, a card
    repayment): record it on Transfers. Otherwise the Flows screen counts it as saving or
    spending.
-6. **Payslip.** On Budget, "Import payslips" with the month's payslip PDF.
-7. **SCPI income.** When a distribution arrives (quarterly), on Budget "Add SCPI income":
+6. **Payslip.** On Cash flow, "Import payslips" with the month's payslip PDF.
+7. **SCPI income.** When a distribution arrives (quarterly), on Cash flow "Add SCPI income":
    the date and the amount in EUR. It is converted at the month's EUR/CHF close from Yahoo,
    or at a rate you type.
-8. **SC card statement** (the spending): import it on Transactions and categorize it. Money
-   into the card (repayments) is marked "not income or spending" at import; a credit that a
-   rule puts in an expense category (a refund) still lowers spending.
-9. **Check** the Budget screen's cash flow statement and the Overview.
+8. **SC card statement** (the discretionary spending): import it on Transactions. Each
+   purchase is sorted into a category by the card's merchant type (once, "Set up the default
+   categories": Groceries, Restaurants and bars, Shopping, Travel, Transport, Moto and car,
+   Health, Leisure and hobbies, Digital and subscriptions, Other); a new merchant type is
+   learned at import. Correct a transaction's category on Transactions if needed. Money into the card (repayments) is marked "not income or spending" at
+   import; a credit that a rule puts in an expense category (a refund) still lowers spending.
+9. **Fixed costs.** Only when one changes: on Cash flow, under "Fixed costs", add a new one,
+   give one a new amount from a month, or end it. Each is entered once with how often it is
+   paid (monthly, quarterly, yearly). Spending has a category: Housing (rent, charges,
+   electricity, Serafe), Health insurance, Moto insurance, Other insurance (household,
+   liability), Telecom, Subscriptions, Transport. Income-tax instalments of ordinary
+   taxation have the type "Income tax", pillar 3a payments the type "Saving". Costs paid by
+   card are already in the card statement: do not add them here.
+   Give each its day of the month (the cash projection uses it), and enter the standing
+   orders from the UBS cash account to the savings pots and pillar 3a as type "Saving".
+10. **Check** the Cash flow screen's statement and the Overview.
+11. **Cash projection.** After the balance-sheet update: on payday, make the planned
+   transfer to investments (the excess over the ceiling, 1.1 x one month of outflows, at
+   the month's low point), or top up before the date shown. Record the buy on Investments. Add known one-off payments (the final tax bill) when they are known.
+12. **Forecast.** Look at the goals and the projected months; once a year, review the
+   assumptions and the allocation weights, and import the new year's objectives sheet.
 
-## The cash flow statement (Budget screen)
+## The cash flow statement (Cash flow screen)
 
-Three inputs: the payslips, the SCPI distributions and the SC card's statements. The SCPI
-loan comes from its schedule and investment buys and sales from the recorded trades. For the
-chosen month and for the year to date:
+Four inputs: the payslips, the SCPI distributions, the SC card's statements (discretionary
+spending) and the fixed costs (by category, plus income tax and pillar 3a). The SCPI loan comes
+from its schedule and investment buys and sales from the recorded trades. For the chosen
+month and for the year to date:
 
 - **Income**: gross salary, less social charges, withholding tax, the pension contribution
   and the equity-plan contribution (both saved), = net pay; plus SCPI distributions and other
   income (transactions in an income category) = cash income. Money into the credit card is
   ignored; other money in without a category is not counted and is reported under the
-  statement.
-- **Spending**: transactions by category, largest first, plus the SCPI loan's interest and
-  insurance (from its schedule, at the latest EUR/CHF rate).
-- **Saved and invested**: pension and equity-plan contributions, investment buys less sales
-  (recorded trades), SCPI loan principal repaid, and what was left in cash.
+  statement. Less the income tax of ordinary taxation (fixed costs of type "Income tax")
+  = cash income after tax.
+- **Spending**: the fixed costs due that month by category, the card's transactions by
+  category (largest first), plus the SCPI loan's interest and insurance (from its schedule,
+  at the latest EUR/CHF rate).
+- **Saved and invested**: pension and equity-plan contributions, pillar 3a and other fixed
+  saving, investment buys less sales (recorded trades), SCPI loan principal repaid, and what
+  was left in cash.
 - **Saving rate** = saved / after-tax income, where after-tax income = net pay + pension +
-  equity plan + SCPI + other income.
+  equity plan + SCPI + other income - ordinary income tax.
 
 A month without a payslip, and a year missing some, are reported under the statement.
 

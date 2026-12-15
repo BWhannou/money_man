@@ -6,15 +6,17 @@
                                                                       = cash income
       - income tax paid outside the payslip (ordinary taxation)       = cash income after tax
     Spending
-      fixed costs + card spending by category + loan interest and insurance = spending
+      fixed costs by category + card spending by category
+      + loan interest and insurance                                   = spending
     Saved and invested
-      pension + equity plan (from salary) + investment buys - sales
-      + loan principal repaid + left in cash                          = saved
+      pension + equity plan (from salary) + fixed saving (pillar 3a)
+      + investment buys - sales + loan principal repaid + left in cash = saved
 
 After-tax income = net pay + pension + equity plan + SCPI + other income - ordinary income
 tax: the pension and equity-plan contributions are saved, not spent. Saved = after-tax
 income - spending, so the statement balances by construction; "left in cash" is what remains
-of the cash income after the ordinary tax, spending, buys and the loan principal.
+of the cash income after the ordinary tax, spending, fixed saving, buys and the loan
+principal.
 """
 
 from collections.abc import Sequence
@@ -35,7 +37,8 @@ class PeriodInputs:
     scpi_minor: int = 0
     other_income_minor: int = 0
     spending: tuple[tuple[str, int], ...] = ()  # card: (category, amount spent)
-    fixed: tuple[tuple[str, int], ...] = ()  # fixed costs due: (name, amount)
+    fixed: tuple[tuple[str, int], ...] = ()  # fixed costs due: (category, amount)
+    fixed_saving_minor: int = 0  # paid into savings outside the payslip, e.g. pillar 3a
     ordinary_tax_minor: int = 0  # income tax paid outside the payslip
     loan_interest_insurance_minor: int = 0
     loan_principal_minor: int = 0
@@ -50,6 +53,7 @@ class Line:
     amount_minor: int
     total: bool = False
     detail: bool = False  # a breakdown line, shown indented and muted
+    group: str = ""  # tells apart a fixed-cost and a card category of the same name
 
 
 @dataclass(frozen=True)
@@ -74,7 +78,14 @@ def statement(p: PeriodInputs) -> Statement:
     fixed_spending = sum(amount for _, amount in p.fixed)
     spending = fixed_spending + card_spending + p.loan_interest_insurance_minor
     saved = after_tax - spending
-    left = cash_income - p.ordinary_tax_minor - spending - p.net_buys_minor - p.loan_principal_minor
+    left = (
+        cash_income
+        - p.ordinary_tax_minor
+        - spending
+        - p.fixed_saving_minor
+        - p.net_buys_minor
+        - p.loan_principal_minor
+    )
     lines = [
         Line("income", "Gross salary", p.gross_minor),
         Line("income", "Social charges", -p.social_excl_pension_minor, detail=True),
@@ -93,12 +104,12 @@ def statement(p: PeriodInputs) -> Statement:
         Line("income", "Cash income after tax", cash_income - p.ordinary_tax_minor, total=True),
     ]
     lines += [
-        Line("spending", f"{name} (fixed)", -amount, detail=True)
+        Line("spending", name, -amount, detail=True, group="fixed")
         for name, amount in sorted(p.fixed, key=lambda item: -item[1])
     ]
     lines.append(Line("spending", "Fixed costs", -fixed_spending))
     lines += [
-        Line("spending", name, -amount, detail=True)
+        Line("spending", name, -amount, detail=True, group="card")
         for name, amount in sorted(p.spending, key=lambda item: -item[1])
     ]
     lines += [
@@ -107,6 +118,7 @@ def statement(p: PeriodInputs) -> Statement:
         Line("spending", "Spending", -spending, total=True),
         Line("saved", "Pension contribution", p.pension_minor),
         Line("saved", "Equity plan contribution", p.equity_minor),
+        Line("saved", "Pillar 3a and other fixed saving", p.fixed_saving_minor),
         Line("saved", "Investment buys less sales", p.net_buys_minor),
         Line("saved", "SCPI loan principal repaid", p.loan_principal_minor),
         Line("saved", "Left in cash", left),
@@ -141,6 +153,7 @@ def add(periods: Sequence[PeriodInputs]) -> PeriodInputs:
         "net_buys_minor",
         "uncategorized_inflow_minor",
         "ordinary_tax_minor",
+        "fixed_saving_minor",
     ]
     totals = {name: sum(getattr(p, name) for p in periods) for name in fields}
     return PeriodInputs(

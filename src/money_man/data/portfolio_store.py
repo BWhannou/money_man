@@ -442,6 +442,14 @@ class PortfolioMixin:
             if row[5]:
                 self.connection.execute("DELETE FROM transfers WHERE id = ?", (row[5],))
 
+    def outside_trades(self) -> list[tuple[str, date, int]]:
+        """(account, date, cash) of the trades not paid from or into an own account."""
+        rows = self.connection.execute(
+            "SELECT account_id, trade_date, cash_minor FROM investment_trades "
+            "WHERE transfer_id IS NULL ORDER BY trade_date"
+        ).fetchall()
+        return [(r[0], date.fromisoformat(r[1]), r[2]) for r in rows]
+
     def trades_tracked_from(self) -> date | None:
         value = self.get_setting(TRADES_TRACKED_KEY)
         return date.fromisoformat(value) if value else None

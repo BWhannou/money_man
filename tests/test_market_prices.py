@@ -266,3 +266,33 @@ def test_trade_records_its_transfer(tmp_path: Path) -> None:
         ]
         repo.undo_trade(repo.list_trades()[-1].id)  # the sale and its transfer go
         assert [t.amount_minor for t in repo.list_transfers()] == [250_00]
+
+
+def test_flows_split_valuation_change_once_trades_are_tracked() -> None:
+    from money_man.data.repository import AccountRecord, EntryRow
+    from money_man.engine.cash_flow import estimate_flows
+    from money_man.models.account import AccountSide
+
+    def acct(i: str, kind: str) -> AccountRecord:
+        return AccountRecord(i, i, AccountSide.ASSET, kind, "G", 0, True, None, None)
+
+    accounts = [acct("fund", "investment"), acct("cash", "cash")]
+    rows = [
+        EntryRow(date(2026, 1, 31), "fund", "fund", AccountSide.ASSET, "G", 0, 1000_00),
+        EntryRow(date(2026, 1, 31), "cash", "cash", AccountSide.ASSET, "G", 0, 5000_00),
+        EntryRow(date(2026, 2, 28), "fund", "fund", AccountSide.ASSET, "G", 0, 1700_00),
+        EntryRow(date(2026, 2, 28), "cash", "cash", AccountSide.ASSET, "G", 0, 4500_00),
+    ]
+    from money_man.data.repository import TransferRow
+
+    transfers = [TransferRow("t", date(2026, 2, 10), "cash", "fund", 500_00, None)]
+    outside = [("fund", date(2026, 2, 15), 100_00)]
+    flows = {
+        f.account_id: f
+        for f in estimate_flows(rows, transfers, accounts, {"fund": date(2026, 1, 1)}, outside)
+    }
+    fund = flows["fund"]
+    assert (fund.valuation_change_minor, fund.external_flow_minor) == (100_00, 100_00)
+    assert fund.confidence == "medium"
+    untracked = estimate_flows(rows, transfers, accounts)
+    assert next(f for f in untracked if f.account_id == "fund").valuation_change_minor == 0

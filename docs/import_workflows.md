@@ -87,7 +87,7 @@ export month's update: the latest snapshot in that month, or the export date if 
 has none. So a fresh export each month updates the new month's balance sheet.
 `--keep-balance` (or unticking the box on the screen) leaves the balance alone.
 
-## Payslip import (`money-man-import-payslip`, Budget screen "Import payslips")
+## Payslip import (`money-man-import-payslip`, Cash flow screen "Import payslips")
 
 Reads UBS payslip PDFs ("Décompte de paie"). Only the pay lines below the "Libellé" column
 header and the pay month in the title are read: the name, address, personnel number and bank
@@ -101,7 +101,7 @@ payslip supersedes the one stored for its month (for example a corrected payslip
 preview and the result say which months are replaced. Of several files for one month in the
 same import, the last one is kept.
 
-## SCPI income (Budget screen, "Add SCPI income")
+## SCPI income (Cash flow screen, "Add SCPI income")
 
 Each distribution is entered by hand when it arrives: the date and the amount in EUR. It is
 valued in CHF at the EUR/CHF close of its month (Yahoo history, `EURCHF=X`), else at the
