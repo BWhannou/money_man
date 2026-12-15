@@ -68,6 +68,7 @@ class StatementResult:
     duplicates: int
     categorized: int
     linked: int
+    ignored: int = 0  # money into a credit card, marked as neither income nor expense
 
 
 @dataclass(frozen=True)
@@ -274,9 +275,30 @@ class LedgerMixin:
                     ),
                 )
         linked = sum(self._link_existing_transfer(t) for t in inserted_ids)
+        ignored = self._ignore_card_inflows(account_id, inserted_ids)
         return StatementResult(
-            batch_id, backup_path, len(new_rows), duplicates, categorized, linked
+            batch_id, backup_path, len(new_rows), duplicates, categorized, linked, ignored
         )
+
+    def _ignore_card_inflows(self, account_id: str, transaction_ids: list[str]) -> int:
+        """Money into a credit card is a repayment, not income: mark it as neither income
+        nor expense. Kept: credits linked to a transfer, and refunds that a rule put in an
+        expense category. Undo one on the Transactions screen."""
+        card = self.connection.execute(
+            "SELECT 1 FROM accounts WHERE id = ? AND account_type = 'credit_card'", (account_id,)
+        ).fetchone()
+        if not card or not transaction_ids:
+            return 0
+        marks = ",".join("?" * len(transaction_ids))
+        with self.connection:
+            cursor = self.connection.execute(
+                f"UPDATE transactions SET excluded = 1, updated_at = CURRENT_TIMESTAMP "
+                f"WHERE id IN ({marks}) AND direction = 'inflow' AND transfer_id IS NULL "
+                "AND excluded = 0 AND (category_id IS NULL OR category_id IN "
+                "(SELECT id FROM categories WHERE kind = 'income'))",
+                transaction_ids,
+            )
+        return cursor.rowcount
 
     def delete_import_batch(self, batch_id: str) -> Path:
         """Undo a statement import: its transactions go; transfers recorded stay."""

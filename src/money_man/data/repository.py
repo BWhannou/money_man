@@ -14,6 +14,7 @@ from pathlib import Path
 from ..models.account import AccountSide
 from .database import Database
 from .errors import RefusedChangeError
+from .income_store import IncomeMixin
 from .ledger import LedgerMixin
 from .portfolio_store import PortfolioMixin
 from .real_estate_store import RealEstateMixin
@@ -112,7 +113,7 @@ CARRIED = "carried"
 MANUAL = "manual"
 
 
-class Repository(LedgerMixin, PortfolioMixin, RealEstateMixin):
+class Repository(LedgerMixin, PortfolioMixin, RealEstateMixin, IncomeMixin):
     def __init__(self, database: Database) -> None:
         self.database = database
         self.connection = database.connection

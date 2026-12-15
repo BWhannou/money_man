@@ -1,3 +1,5 @@
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import synthetic_workbook as synthetic
@@ -129,18 +131,34 @@ def test_import_equity_preview_and_commit(tmp_path, capsys) -> None:
     path = tmp_path / "PortfolioDetails.csv"
     path.write_text(export_text(), encoding="utf-8")
 
+    from money_man.data.market_prices import Quote
+
+    def yahoo(symbol: str):
+        if symbol == "UBSG.SW":
+            return Quote(symbol, "UBS GROUP N", "CHF", Decimal("31"), date(2026, 12, 15))
+        return None
+
+    # Offline (the tests' default): the portal price is the fallback, and is said so.
     assert import_equity([str(path), "--database", str(db)]) == 0
     out = capsys.readouterr().out
     assert "2023        57           0" in out and "38.4%" in out
     assert "Jane" not in out
-    assert "Employer shares on 2026-12-14: 20 shares held at CHF 30.00 = CHF 600.00" in out
-    assert "(not on the balance sheet yet)" in out
-    assert import_equity([str(path), "--database", str(db), "--commit", "--keep-balance"]) == 0
+    assert (
+        "Employer shares on 2026-12-14: 20 shares at CHF 30.00 (Yahoo unreachable: portal "
+        "price) = CHF 600.00 (not on the balance sheet yet)"
+    ) in out
+
+    args = [str(path), "--database", str(db), "--commit"]
+    assert import_equity([*args, "--keep-balance"], fetch=yahoo) == 0
     out = capsys.readouterr().out
     assert "3 purchases, 6 awards" in out and "Balance of" not in out
-    assert import_equity([str(path), "--database", str(db), "--commit"]) == 0
-    assert "Balance of Employer shares on 2026-12-14 set to CHF 600.00" in capsys.readouterr().out
-    assert import_equity([str(path), "--database", str(db)]) == 0
+    assert import_equity(args, fetch=yahoo) == 0
+    assert "Balance of Employer shares on 2026-12-14 set to CHF 620.00" in capsys.readouterr().out
+    with Database(db) as database:
+        repo = Repository(database)
+        assert repo.latest_price("UBSG") == (Decimal("31"), date(2026, 12, 15))
+        assert repo.price_instruments()[0].quote_symbol == "UBSG.SW"
+    assert import_equity([str(path), "--database", str(db)], fetch=yahoo) == 0
     assert "(the balance sheet already shows it)" in capsys.readouterr().out
 
 

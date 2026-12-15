@@ -263,7 +263,7 @@ def test_statement_import_dialog_then_categorize_and_budget(app, tmp_path: Path)
     context.state.extra["month"] = "2026-02"
     context.show(view("Budget"))
     texts = [c.value for c in walk(context.body.content) if isinstance(c, ft.Text)]
-    assert any("payment(s) into a credit card" in str(t) for t in texts)
+    assert not any("payment(s) into a credit card" in str(t) for t in texts)  # ignored
     assert "   Eating out" in texts
 
     context.show(view("Transactions"))
@@ -274,9 +274,9 @@ def test_statement_import_dialog_then_categorize_and_budget(app, tmp_path: Path)
         for c in walk(context.body.content)
         if isinstance(c, ft.Dropdown) and c.label == "Category"
     ]
-    assert len(pickers) == 3
+    assert len(pickers) == 2  # the card payment is ignored: no category to pick
     eating = context.read(lambda r: r.list_categories())[0].id
-    picker = pickers[[t.id for t in rows].index(cafe.id)]
+    picker = pickers[[t.id for t in rows if not t.excluded].index(cafe.id)]
     picker.value = eating
 
     class Event:
@@ -302,8 +302,8 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
     from money_man.data.equity_sale_import import parse_sale_confirmation
     from money_man.services import account_portfolios, equity_summary
     from money_man.ui import equity_page
-    from money_man.ui.equity_page import export_dialog, price_dialog, withholding_dialog
-    from money_man.ui.investments_page import position_dialog, prices_dialog
+    from money_man.ui.equity_page import export_dialog, fetch_price, withholding_dialog
+    from money_man.ui.investments_page import position_dialog
 
     context, page, ids = app
     context.show(view("Investments"))
@@ -317,18 +317,27 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
     find(form, ft.TextField, "Asset class").value = "Stocks"
     find(form, ft.TextField, "Units").value = "10"
     find(form, ft.TextField, "Target weight (%)").value = "60"
-    find(form, ft.TextField, "Price today (CHF, optional)").value = "500"
     press(find(form, ft.FilledButton, "Save"))
     assert page.last_message == "WRLD saved."
 
     [portfolio] = context.read(account_portfolios)
-    assert portfolio.reconciled  # 10 x 500 = the fund's balance of 5000
-    prices_dialog(context, portfolio)
-    find(
-        page.open_alert, ft.TextField, "WRLD (last 500.00 on " + str(date.today()) + ")"
-    ).value = "510"
+    assert portfolio.missing_prices  # no price until fetched
+    from money_man.data.market_prices import Quote
+    from money_man.ui.investments_page import fetch_prices_dialog
+
+    def fake(symbol: str):
+        quotes = {"WRLD": Quote("WRLD", "Sample World ETF", "USD", Decimal(600), date.today())}
+        quotes["USDCHF=X"] = Quote("USDCHF=X", "USD/CHF", "CHF", Decimal("0.9"), date.today())
+        return quotes.get(symbol)
+
+    fetch_prices_dialog(context, fake)
+    preview = next(c for c in walk(page.open_alert) if isinstance(c, ft.Text) and c.selectable)
+    assert "Sample World ETF" in str(preview.value) and "540.0000" in str(preview.value)
     press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message.startswith("1 price(s) saved.")
     context.show(view("Investments"))
+    texts = [str(c.content) for c in walk(context.body.content) if isinstance(c, ft.OutlinedButton)]
+    assert "Update prices" not in texts
     sync = next(
         c
         for c in walk(context.body.content)
@@ -336,7 +345,66 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
     )
     press(sync)
     [portfolio] = context.read(account_portfolios)
-    assert portfolio.reconciled and portfolio.balance_minor == 5100_00
+    assert portfolio.reconciled and portfolio.balance_minor == 5400_00
+    texts = [c.value for c in walk(context.body.content) if isinstance(c, ft.Text)]
+    assert "600.00 USD" in texts  # the quoted price, with its currency
+
+    from money_man.ui.investments_page import buy_dialog, sell_dialog
+
+    [position] = portfolio.positions
+    buy_dialog(context, position)
+    notes = [str(c.value) for c in walk(page.open_alert) if isinstance(c, ft.Text)]
+    assert any("600.00 USD = CHF 540.00 per unit" in n for n in notes)
+    find(page.open_alert, ft.TextField, "Units bought").value = "2"
+    find(page.open_alert, ft.TextField, "Cost (CHF, fees included)").value = "1'090.50"
+    find(page.open_alert, ft.Dropdown, "Paid from").value = ids["cash"]
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message.startswith("Bought 2 WRLD for")
+    [position] = context.read(account_portfolios)[0].positions
+    assert (position.quantity, position.cost_basis_minor) == (12, 1090_50)
+    [move] = context.read(lambda r: r.list_transfers())
+    assert (move.from_account_id, move.to_account_id, move.amount_minor) == (
+        ids["cash"],
+        ids["fund"],
+        1090_50,
+    )
+    sell_dialog(context, position)
+    find(page.open_alert, ft.TextField, "Proceeds (CHF, after fees)").value = "3'300"
+    find(page.open_alert, ft.TextField, "Units sold").value = "20"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert "Only 12 WRLD held" in page.last_message and len(page.open_alerts) == 1
+    find(page.open_alert, ft.TextField, "Units sold").value = "6"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message.startswith("Sold 6 WRLD for CHF 3'300.00 on ")
+    assert "realized +CHF 2'754.75" in page.last_message
+    [position] = context.read(account_portfolios)[0].positions
+    assert (position.quantity, position.cost_basis_minor) == (6, 545_25)
+
+    # Charts: no history yet, then a fake Yahoo history of three month-ends.
+    import flet_charts as fc
+
+    from money_man.data.market_prices import History
+    from money_man.ui.portfolio_charts import fetch_history
+
+    context.show(view("Investments"))
+    texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
+    assert "Quarterly change in value" in texts and "No price history yet." in texts
+    assert "Money in and out versus value change" in texts and "Trades" in texts
+    assert "money out" in texts and "money in" in texts
+    closes = tuple((date(2026, m, 27), Decimal(500 + 10 * m)) for m in (8, 9, 10))
+    fake_history = {
+        "WRLD": History("WRLD", "USD", closes),
+        "USDCHF=X": History("USDCHF=X", "CHF", tuple((d, Decimal(1)) for d, _ in closes)),
+    }
+    [portfolio] = context.read(account_portfolios)
+    fetch_history(context, portfolio, fake_history.get)
+    assert page.last_message == "3 month-end prices added."
+    context.show(view("Investments"))
+    charts = [c for c in walk(context.body.content) if isinstance(c, fc.LineChart)]
+    assert len(charts) == 1  # today's units at past prices
+    assert any(isinstance(c, fc.BarChart) for c in walk(context.body.content))  # quarterly
+    texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
+    assert any(t.startswith("From CHF 3'480.00 (Aug 2026)") for t in texts)
 
     shares = context.read(
         lambda r: r.create_account("Employer shares", AccountSide.ASSET, "employee_equity", "X")
@@ -346,7 +414,11 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
     export_dialog(context, path)
     assert find(page.open_alert, ft.Dropdown, "Purchased shares are in").value == shares
     box = next(c for c in walk(page.open_alert) if isinstance(c, ft.Checkbox))
-    assert box.value and "20 shares held at CHF 30.00 = CHF 600.00" in str(box.label)
+    assert (
+        box.value
+        and "20 shares at CHF 30.00 (Yahoo unreachable: portal price) = CHF 600.00"
+        in str(box.label)
+    )
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert page.last_message.startswith("Plan imported: 3 purchases, 6 awards")
     held = context.read(
@@ -358,9 +430,13 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
     withholding_dialog(context, summary)
     find(page.open_alert, ft.TextField, "Withholding at vesting (%)").value = "30"
     press(find(page.open_alert, ft.FilledButton, "Save"))
-    price_dialog(context, summary)
-    find(page.open_alert, ft.TextField, "UBS share price (CHF)").value = "31.5"
-    press(find(page.open_alert, ft.FilledButton, "Save"))
+    fetch_price(context, lambda symbol: None)
+    assert page.last_message.startswith("No price from Yahoo")
+    fetch_price(
+        context,
+        lambda symbol: Quote(symbol, "UBS GROUP N", "CHF", Decimal("31.5"), date.today()),
+    )
+    assert page.last_message.startswith("UBS share price CHF 31.50")
     summary = context.read(lambda r: equity_summary(r))
     assert summary.withholding == Decimal("0.3") and summary.price == Decimal("31.5")
     context.show(view("Equity plan"))
@@ -482,3 +558,49 @@ def test_real_estate_screen(app) -> None:
     context.show(view("Real estate"))
     texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
     assert "The balance sheet matches these values." in texts
+
+
+def test_budget_cash_flow_statement(app, tmp_path: Path) -> None:
+    from decimal import Decimal
+
+    from test_cash_flow_statement import payslip_text
+
+    from money_man.data.market_prices import History
+    from money_man.data.payslip_import import parse_payslip
+    from money_man.ui.cash_flow_view import payslips_dialog, scpi_dialog
+
+    context, page, _ = app
+    pdf = tmp_path / "slip.pdf"
+    pdf.write_bytes(b"%PDF")
+    payslips_dialog(context, [pdf], reader=lambda path: parse_payslip(payslip_text()))
+    preview = next(c for c in walk(page.open_alert) if isinstance(c, ft.Text) and c.selectable)
+    assert "3'316.00" in str(preview.value)
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message == "1 payslip(s) imported."
+    payslips_dialog(context, [pdf], reader=lambda path: parse_payslip(payslip_text()))
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message.startswith("1 payslip(s) imported. Replaces the stored payslip of")
+
+    rate = History("EURCHF=X", "CHF", ((date(2026, 6, 30), Decimal("0.9")),))
+    scpi_dialog(context, fetch=lambda symbol: rate)
+    find(page.open_alert, ft.TextField, "Date received").value = "2026-06-30"
+    find(page.open_alert, ft.TextField, "Amount (EUR)").value = "1'000"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message == "SCPI income of EUR 1'000.00 on 2026-06-30: CHF 900.00 at 0.9000."
+    scpi_dialog(context, fetch=lambda symbol: None)  # Yahoo down: a typed rate
+    find(page.open_alert, ft.TextField, "Date received").value = "15.05.2026"
+    find(page.open_alert, ft.TextField, "Amount (EUR)").value = "100"
+    find(page.open_alert, ft.TextField, "EUR/CHF rate (blank: Yahoo, month close)").value = "0,95"
+    assert any(
+        isinstance(c, ft.Text) and c.value == "CHF 900.00" for c in walk(page.open_alert)
+    )  # the latest distributions are listed
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message.endswith("CHF 95.00 at 0.9500.")
+
+    context.state.extra["month"] = "2026-06"
+    context.show(view("Budget"))
+    texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
+    assert "Cash flow statement" in texts and "Saved and invested" in texts
+    assert "CHF 3'316.00" in texts  # net pay
+    assert "CHF 900.00" in texts  # SCPI distribution at 0.90
+    assert any(t.startswith("Missing: 1 payslip(s) for 6 month(s)") for t in texts)

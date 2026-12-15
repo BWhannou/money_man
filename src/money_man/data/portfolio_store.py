@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
-from ..engine.portfolio import PositionRow
+from ..engine.portfolio import PositionRow, Trade
 from ..models.equity_plan import (
     AwardKind,
     AwardStatus,
@@ -25,8 +25,10 @@ from .equity_import import INSTRUMENT_ID, INSTRUMENT_NAME, EquityImport
 from .equity_sale_import import SaleConfirmation
 from .errors import RefusedChangeError
 from .investments_import import InvestmentsImport
+from .market_prices import HISTORY_SOURCE, SOURCE, HistoryPrice, InstrumentRef, PriceUpdate
 
 WITHHOLDING_KEY = "equity_plan.withholding_rate"
+TRADES_TRACKED_KEY = "investments.trades_tracked_from"
 
 
 def _decimal(text: str | None) -> Decimal | None:
@@ -43,6 +45,15 @@ class PortfolioMixin:
     connection: sqlite3.Connection
 
     if TYPE_CHECKING:  # provided by Repository
+
+        def add_transfer(
+            self,
+            day: date,
+            from_account_id: str,
+            to_account_id: str,
+            amount_minor: int,
+            note: str | None = None,
+        ) -> str: ...
 
         def set_balance(
             self, day: date, account_id: str, amount_minor: int, note: str | None = None
@@ -113,6 +124,101 @@ class PortfolioMixin:
                 (instrument_id, day.isoformat(), str(price), source),
             )
 
+    def price_instruments(self) -> list[InstrumentRef]:
+        """Instruments whose price matters: held positions, FX rates, and the equity plan."""
+        rows = self.connection.execute(
+            "SELECT i.id, i.name, i.instrument_type, i.quote_symbol, "
+            "(SELECT price FROM prices x WHERE x.instrument_id = i.id "
+            " ORDER BY price_date DESC LIMIT 1), "
+            "(SELECT MAX(price_date) FROM prices x WHERE x.instrument_id = i.id) "
+            "FROM instruments i WHERE upper(coalesce(i.instrument_type, '')) = 'FX' "
+            "OR i.id IN (SELECT instrument_id FROM positions WHERE CAST(quantity AS REAL) <> 0) "
+            "OR i.id IN (SELECT instrument_id FROM equity_plan_purchases) "
+            "ORDER BY i.instrument_type = 'FX', i.id"
+        ).fetchall()
+        return [
+            InstrumentRef(
+                r[0], r[1], r[2], r[3], _decimal(r[4]), date.fromisoformat(r[5]) if r[5] else None
+            )
+            for r in rows
+        ]
+
+    def commit_prices(self, updates: list[PriceUpdate]) -> int:
+        """Save fetched prices (CHF, dated by the quote's close) and remember the symbols."""
+        with self.connection:
+            for u in updates:
+                self.connection.execute(  # e.g. the employer share before the first import
+                    "INSERT OR IGNORE INTO instruments(id, name, instrument_type) VALUES (?, ?, ?)",
+                    (u.instrument.id, u.instrument.name, u.instrument.instrument_type),
+                )
+                self.connection.execute(
+                    "INSERT INTO prices(instrument_id, price_date, price, source, quote_price, "
+                    "quote_currency) VALUES (?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(instrument_id, price_date) DO UPDATE SET "
+                    "price = excluded.price, source = excluded.source, "
+                    "quote_price = excluded.quote_price, quote_currency = excluded.quote_currency, "
+                    "updated_at = CURRENT_TIMESTAMP",
+                    (
+                        u.instrument.id,
+                        u.quote.day.isoformat(),
+                        str(u.chf_price),
+                        SOURCE,
+                        str(u.quote.price),
+                        u.quote.currency,
+                    ),
+                )
+                self.connection.execute(
+                    "UPDATE instruments SET quote_symbol = ?, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE id = ?",
+                    (u.quote.symbol, u.instrument.id),
+                )
+        return len(updates)
+
+    def commit_price_history(self, prices: list[HistoryPrice]) -> int:
+        """Store month-end closes; a price already stored on the same day is kept.
+        Returns the number of prices added."""
+        with self.connection:
+            before = self.connection.total_changes
+            self.connection.executemany(
+                "INSERT INTO prices(instrument_id, price_date, price, source, quote_price, "
+                "quote_currency) VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(instrument_id, price_date) DO NOTHING",
+                [
+                    (
+                        p.instrument_id,
+                        p.day.isoformat(),
+                        str(p.chf_price),
+                        HISTORY_SOURCE,
+                        str(p.quote_price),
+                        p.currency,
+                    )
+                    for p in prices
+                ],
+            )
+            return self.connection.total_changes - before
+
+    def price_history(self, instrument_ids: list[str]) -> dict[str, list[tuple[date, Decimal]]]:
+        """Every stored CHF price of these instruments, oldest first."""
+        history: dict[str, list[tuple[date, Decimal]]] = {i: [] for i in instrument_ids}
+        if not instrument_ids:
+            return history
+        marks = ", ".join("?" for _ in instrument_ids)
+        for instrument_id, day, price in self.connection.execute(
+            f"SELECT instrument_id, price_date, price FROM prices WHERE instrument_id IN ({marks}) "
+            "ORDER BY price_date",
+            instrument_ids,
+        ):
+            history[instrument_id].append((date.fromisoformat(day), Decimal(price)))
+        return history
+
+    def set_quote_symbol(self, instrument_id: str, symbol: str | None) -> None:
+        with self.connection:
+            self.connection.execute(
+                "UPDATE instruments SET quote_symbol = ?, updated_at = CURRENT_TIMESTAMP "
+                "WHERE id = ?",
+                ((symbol or "").strip().upper() or None, instrument_id),
+            )
+
     def latest_price(self, instrument_id: str) -> tuple[Decimal, date] | None:
         row = self.connection.execute(
             "SELECT price, price_date FROM prices WHERE instrument_id = ? "
@@ -133,6 +239,10 @@ class PortfolioMixin:
                    (SELECT price FROM prices x WHERE x.instrument_id = p.instrument_id
                     ORDER BY price_date DESC LIMIT 1),
                    (SELECT price_date FROM prices x WHERE x.instrument_id = p.instrument_id
+                    ORDER BY price_date DESC LIMIT 1),
+                   (SELECT quote_price FROM prices x WHERE x.instrument_id = p.instrument_id
+                    ORDER BY price_date DESC LIMIT 1),
+                   (SELECT quote_currency FROM prices x WHERE x.instrument_id = p.instrument_id
                     ORDER BY price_date DESC LIMIT 1)
             FROM positions p JOIN instruments i ON i.id = p.instrument_id
             """
@@ -153,6 +263,8 @@ class PortfolioMixin:
                 expense_ratio=_decimal(r[8]),
                 price=_decimal(r[9]),
                 price_date=date.fromisoformat(r[10]) if r[10] else None,
+                quote_price=_decimal(r[11]),
+                quote_currency=r[12],
             )
             for r in rows
         ]
@@ -202,6 +314,137 @@ class PortfolioMixin:
                     None if target_weight is None else str(target_weight),
                 ),
             )
+
+    def _position_row(self, position_id: str) -> tuple[Decimal, int, str, str]:
+        row = self.connection.execute(
+            "SELECT quantity, cost_basis_minor, instrument_id, account_id FROM positions "
+            "WHERE id = ?",
+            (position_id,),
+        ).fetchone()
+        if row is None:
+            raise RefusedChangeError("Unknown position.")
+        return Decimal(row[0]), row[1], row[2], row[3]
+
+    def _record_trade(
+        self,
+        position_id: str,
+        quantity: Decimal,
+        cost: int,
+        trade: tuple[str, str, date, Decimal, int, int],
+        other_account_id: str | None,
+    ) -> None:
+        """Update the position and record the trade, with its transfer from the paying
+        account (buy) or into the receiving account (sell) when one is named."""
+        account_id, instrument_id, day, units, cash, cost_change = trade
+        transfer_id = None
+        if other_account_id and cash:
+            kind = "Buy" if cash > 0 else "Sale"
+            note = f"{kind} of {abs(units).normalize():f} {instrument_id}"
+            source, target = (
+                (other_account_id, account_id) if cash > 0 else (account_id, other_account_id)
+            )
+            transfer_id = self.add_transfer(day, source, target, abs(cash), note)
+        with self.connection:
+            self.connection.execute(
+                "UPDATE positions SET quantity = ?, cost_basis_minor = ?, "
+                "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (str(quantity), cost, position_id),
+            )
+            self.connection.execute(
+                "INSERT INTO investment_trades(id, account_id, instrument_id, trade_date, units, "
+                "cash_minor, cost_basis_change_minor, transfer_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    str(uuid.uuid4()),
+                    account_id,
+                    instrument_id,
+                    day.isoformat(),
+                    str(units),
+                    cash,
+                    cost_change,
+                    transfer_id,
+                ),
+            )
+
+    def buy_units(
+        self,
+        position_id: str,
+        units: Decimal,
+        cost_minor: int,
+        day: date | None = None,
+        paid_from: str | None = None,
+    ) -> None:
+        """Add bought units and what they cost (CHF, fees included) to the cost basis, and
+        record the money put in (with a transfer from ``paid_from``, if given)."""
+        if units <= 0 or cost_minor < 0:
+            raise RefusedChangeError("A purchase needs a positive number of units and a cost.")
+        quantity, cost, instrument_id, account_id = self._position_row(position_id)
+        trade = (account_id, instrument_id, day or date.today(), units, cost_minor, cost_minor)
+        self._record_trade(position_id, quantity + units, cost + cost_minor, trade, paid_from)
+
+    def sell_units(
+        self,
+        position_id: str,
+        units: Decimal,
+        proceeds_minor: int,
+        day: date | None = None,
+        paid_into: str | None = None,
+    ) -> int:
+        """Remove sold units, the cost basis pro rata (average cost), and record the money
+        taken out (CHF received, after fees; with a transfer into ``paid_into``, if given).
+        Returns the cost basis removed, in centimes."""
+        quantity, cost, instrument_id, account_id = self._position_row(position_id)
+        if units <= 0 or proceeds_minor < 0:
+            raise RefusedChangeError("A sale needs a positive number of units and proceeds.")
+        if units > quantity:
+            raise RefusedChangeError(f"Only {quantity.normalize():f} {instrument_id} held.")
+        removed = int(cost if units == quantity else round(Decimal(cost) * units / quantity))
+        trade = (account_id, instrument_id, day or date.today(), -units, -proceeds_minor, -removed)
+        self._record_trade(position_id, quantity - units, cost - removed, trade, paid_into)
+        return removed
+
+    def list_trades(self, account_id: str | None = None) -> list[Trade]:
+        rows = self.connection.execute(
+            "SELECT id, account_id, instrument_id, trade_date, units, cash_minor, "
+            "cost_basis_change_minor FROM investment_trades "
+            + ("WHERE account_id = ? " if account_id else "")
+            + "ORDER BY trade_date, created_at",
+            (account_id,) if account_id else (),
+        ).fetchall()
+        return [
+            Trade(r[0], r[1], r[2], date.fromisoformat(r[3]), Decimal(r[4]), r[5], r[6])
+            for r in rows
+        ]
+
+    def undo_trade(self, trade_id: str) -> None:
+        """Reverse a recorded trade on its position and delete it, with its transfer."""
+        row = self.connection.execute(
+            "SELECT t.units, t.cost_basis_change_minor, p.id, p.quantity, p.cost_basis_minor, "
+            "t.transfer_id "
+            "FROM investment_trades t JOIN positions p "
+            "ON p.account_id = t.account_id AND p.instrument_id = t.instrument_id "
+            "WHERE t.id = ?",
+            (trade_id,),
+        ).fetchone()
+        if row is None:
+            raise RefusedChangeError("This trade's position no longer exists.")
+        units, cost_change, position_id = Decimal(row[0]), row[1], row[2]
+        quantity, cost = Decimal(row[3]) - units, row[4] - cost_change
+        if quantity < 0 or cost < 0:
+            raise RefusedChangeError("Undo the later trades of this position first.")
+        with self.connection:
+            self.connection.execute(
+                "UPDATE positions SET quantity = ?, cost_basis_minor = ?, "
+                "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (str(quantity), cost, position_id),
+            )
+            self.connection.execute("DELETE FROM investment_trades WHERE id = ?", (trade_id,))
+            if row[5]:
+                self.connection.execute("DELETE FROM transfers WHERE id = ?", (row[5],))
+
+    def trades_tracked_from(self) -> date | None:
+        value = self.get_setting(TRADES_TRACKED_KEY)
+        return date.fromisoformat(value) if value else None
 
     def delete_position(self, position_id: str) -> None:
         with self.connection:
@@ -295,12 +538,16 @@ class PortfolioMixin:
         return purchases, awards
 
     def commit_equity_plan(
-        self, account_id: str, staged: EquityImport, balance_day: date | None = None
+        self,
+        account_id: str,
+        staged: EquityImport,
+        balance: tuple[date, int, str] | None = None,
     ) -> str:
         """Replace the equity plan with the export (the export is the full history).
 
-        With ``balance_day``, also record the value of the shares held (outstanding plus
-        available shares at the export's market price) as the account's balance on that day.
+        ``balance`` (day, amount, note) records the value of the shares held as the account's
+        balance. The export's market price is stored only if no price on or after the export
+        date exists: the share price comes from Yahoo, the portal price is the fallback.
         Returns the backup path."""
         if staged.errors:
             raise RefusedChangeError(
@@ -370,19 +617,16 @@ class PortfolioMixin:
                     for a in staged.awards
                 ],
             )
-        if staged.market_price is not None:
-            self.set_price(
-                INSTRUMENT_ID, staged.export_date or date.today(), staged.market_price, "portal"
-            )
-        value = staged.held_value_minor
-        if balance_day is not None and value is not None:
-            self.set_balance(
-                balance_day,
-                account_id,
-                value,
-                f"Portal export of {staged.export_date}: {staged.held_shares.normalize():f} "
-                f"shares at CHF {staged.market_price}",
-            )
+        exported = staged.export_date or date.today()
+        newer = self.connection.execute(
+            "SELECT 1 FROM prices WHERE instrument_id = ? AND price_date >= ?",
+            (INSTRUMENT_ID, exported.isoformat()),
+        ).fetchone()
+        if staged.market_price is not None and not newer:
+            self.set_price(INSTRUMENT_ID, exported, staged.market_price, "portal")
+        if balance is not None:
+            day, amount, note = balance
+            self.set_balance(day, account_id, amount, note)
         return backup
 
     def equity_account_id(self) -> str | None:

@@ -1,6 +1,6 @@
 # Data Dictionary
 
-Schema version `008_real_estate_and_loans`. Update this file with every
+Schema version `013_ignore_card_credits`. Update this file with every
 migration.
 
 ## Conventions
@@ -44,7 +44,9 @@ account missing from a snapshot is not inferred.
 
 A movement between two of the user's own accounts: `from_account_id` → `to_account_id`,
 `amount_minor > 0`, the two accounts must differ. Transfers are never income, spending, or
-saving. A cash-to-mortgage principal repayment is a transfer.
+saving. A cash-to-mortgage principal repayment is a transfer. A buy or sale of an
+investment names the account that paid or received the money and records its own transfer
+(note "Buy of ..." or "Sale of ..."): it is not entered again on the Transfers screen.
 
 ## Transactions
 
@@ -58,7 +60,8 @@ purchase is an outflow of the card account, a card repayment an inflow.
 - `description`, `counterparty` (merchant), `source_category` (the bank's own category).
 - `category_id`: the user's category. `category` (schema 001) is unused.
 - `transfer_id`: the transaction is one leg of a transfer between own accounts.
-- `excluded`: neither income nor expense (for example a currency exchange inside an account).
+- `excluded`: neither income nor expense (for example a currency exchange inside an account,
+  or money into a credit card: set at import, and by migration 013 for older rows).
 - `import_batch_id`: the statement import it came from; `note`: free text.
 
 Each transaction is in exactly one bucket: transfer, excluded, income (income category, or
@@ -97,21 +100,55 @@ wins. Rules are applied on import and when one is added, to uncategorized rows o
 Schema 006 rebuilt these tables (they were empty).
 
 - `instruments`: `id` is the ticker symbol (`VT`, `UBSG`); `name`, `instrument_type`,
-  `listing_currency` (informative only), `expense_ratio` (decimal string, 0.0006 = 0.06 %).
+  `listing_currency` (informative only), `expense_ratio` (decimal string, 0.0006 = 0.06 %),
+  `quote_symbol` (schema 009: the Yahoo Finance symbol the price is fetched under, e.g.
+  `NUCL.SW`, `EURCHF=X`).
 - `positions`: one instrument in one account: `quantity` (decimal string),
   `cost_basis_minor`, `asset_class` (free text, e.g. "Global stocks"), optional
   `target_weight` (decimal string, 0–1, share of that account's portfolio),
   `import_batch_id`. Unique per account and instrument.
 - `prices`: one per instrument and date; `price` is a decimal string in **CHF per unit**
-  (a foreign-listed fund is stored at its CHF value); `source` is `manual`, `workbook`, or
-  `portal`. A position is valued at `quantity x` its latest price, rounded once to the
+  (a foreign-listed fund is stored at its CHF value); `source` is `yahoo` (fetched; the
+  only source from now on), `yahoo-history` (month-end closes for the Investments charts,
+  converted at that month's exchange rate; never replace a price already stored that day), or `manual`, `workbook`, `portal` (older rows; the portal price
+  is stored only when no newer price exists). Schema 010 adds `quote_price` and
+  `quote_currency`: the fetched price as quoted (e.g. 144.65 USD), shown next to the CHF
+  price. A position is valued at `quantity x` its latest price, rounded once to the
   centime; the account's positions reconcile with its balance-sheet balance within half a
   centime per position.
+- `investment_trades` (schema 011): a buy or sale recorded in the app (Buy and Sell on a
+  position). `trade_date`, `units` (decimal string, negative for a sale), `cash_minor`: the
+  money put in (+, the CHF cost of a buy, fees included) or taken out (-, the CHF proceeds of
+  a sale, after fees); `cost_basis_change_minor`: what it added to or removed from the
+  position's cost basis (a sale removes it pro rata: average cost), so Undo restores the
+  position exactly; `transfer_id`: the transfer recorded with it from the paying account or
+  into the receiving one, deleted with it on Undo. The trades split an account's balance
+  change into money in or out and value change, from `investments.trades_tracked_from` on
+  (see [monthly_routine.md](monthly_routine.md)).
+
+## Payslips and income (schema 012)
+
+- `payslips`: one per month (`pay_month` YYYY-MM): `gross_minor`, `social_minor` (all social
+  charges, the pension included), `pension_minor` (the employee's pillar 2 contribution,
+  "Plan de rentes"), `tax_minor` (the month's withholding tax: the payslip's cumulative tax
+  less what was already paid), `equity_minor` (the equity-plan contribution), `other_minor`
+  (other deductions, or allowances if negative), `net_pay_minor`, `pay_date` (value date),
+  `source_ref` ("Payslip YYYY-MM"). A CHECK enforces gross - social - tax - equity - other =
+  net pay. Re-importing a month replaces it.
+- `income_receipts`: income received outside the payslip; `kind` is `scpi_distribution`.
+  `amount` and `currency` as received, `chf_minor` at `fx_rate` (the EUR/CHF close of the
+  month, else the latest stored rate). Unique per kind, date and amount, so a re-import adds
+  only new distributions.
+
+The cash flow statement (Budget screen) reads these with the transactions, the trades and the
+SCPI loan schedule: see [monthly_routine.md](monthly_routine.md).
 
 ## Settings
 
 `settings`: key/value text, e.g. `equity_plan.withholding_rate` (the user's withholding
-assumption; absent means "use the rate measured on past deliveries").
+assumption; absent means "use the rate measured on past deliveries"), and
+`investments.trades_tracked_from` (the day migration 011 ran: buys and sales are recorded
+from then on, so only later quarters are split into money in or out and value change).
 
 ## Equity plan (UBS Equity Plus)
 

@@ -1,0 +1,86 @@
+# Monthly Routine
+
+How to keep the balance sheet up to date in the app. The app is where the figures live: stop
+updating the workbook in parallel (a later workbook import does not overwrite snapshots
+edited in the app).
+
+## Rules
+
+- **One date per month.** All of a month's balances go on one snapshot. The Monthly update
+  form and the equity export use the snapshot already in the month; the "Set the balance"
+  buttons use today, so do the whole routine on the same day.
+- **Prices only come from Yahoo Finance.** Investments, the UBS share and the EUR/CHF rate are
+  fetched; there is no manual price entry. Only ticker symbols are sent to Yahoo.
+- **Every buy and sale of an investment is recorded in the app**, on the day it happens:
+  Investments screen, Buy or Sell on the position. Enter the CHF cost of a buy (fees
+  included) or the CHF proceeds of a sale (after fees), and the account that paid or
+  received the money. This is what splits an investment account's change into money put in
+  or taken out, and value change (see below). Do not record the same money again as a
+  transfer: the trade records its own transfer.
+
+## Each month
+
+1. **UBS shares.** Download `PortfolioDetails.csv` from the UBS equity portal; on Equity plan,
+   "Import portal export". The import fetches the UBS share price from Yahoo and sets the
+   UBS shares balance (shares held x that price).
+2. **Investment prices.** On Investments, "Fetch prices (Yahoo)"; check the names and the
+   changes in the preview, then save.
+3. **Real estate.** On Real estate, update the SCPI withdrawal value under "Edit holding" if
+   it changed. The EUR/CHF rate comes with the price fetch; the loan follows its schedule.
+4. **Monthly update.** On Balance sheet, "Monthly update": type each bank, card and pension
+   balance; check the pre-filled lines (investments at their prices, SCPI, loan, UBS shares);
+   save. An empty field keeps the previous value, marked "not updated".
+5. **Other money moved between your own accounts** (e.g. savings to current account, a card
+   repayment): record it on Transfers. Otherwise the Flows screen counts it as saving or
+   spending.
+6. **Payslip.** On Budget, "Import payslips" with the month's payslip PDF.
+7. **SCPI income.** When a distribution arrives (quarterly), on Budget "Add SCPI income":
+   the date and the amount in EUR. It is converted at the month's EUR/CHF close from Yahoo,
+   or at a rate you type.
+8. **SC card statement** (the spending): import it on Transactions and categorize it. Money
+   into the card (repayments) is marked "not income or spending" at import; a credit that a
+   rule puts in an expense category (a refund) still lowers spending.
+9. **Check** the Budget screen's cash flow statement and the Overview.
+
+## The cash flow statement (Budget screen)
+
+Three inputs: the payslips, the SCPI distributions and the SC card's statements. The SCPI
+loan comes from its schedule and investment buys and sales from the recorded trades. For the
+chosen month and for the year to date:
+
+- **Income**: gross salary, less social charges, withholding tax, the pension contribution
+  and the equity-plan contribution (both saved), = net pay; plus SCPI distributions and other
+  income (transactions in an income category) = cash income. Money into the credit card is
+  ignored; other money in without a category is not counted and is reported under the
+  statement.
+- **Spending**: transactions by category, largest first, plus the SCPI loan's interest and
+  insurance (from its schedule, at the latest EUR/CHF rate).
+- **Saved and invested**: pension and equity-plan contributions, investment buys less sales
+  (recorded trades), SCPI loan principal repaid, and what was left in cash.
+- **Saving rate** = saved / after-tax income, where after-tax income = net pay + pension +
+  equity plan + SCPI + other income.
+
+A month without a payslip, and a year missing some, are reported under the statement.
+
+## Investment accounts: money in and out versus value change
+
+The quarterly change of an investment account's balance mixes two things: money put in or
+taken out, and the change in value of what is held. The workbook did not record the first,
+so the quarters before trades were recorded in the app cannot be split.
+
+From the day trades are recorded (the setting `investments.trades_tracked_from`, set when the
+app was updated: 15 December 2026), the Investments screen splits each quarter that starts
+on or after that day:
+
+- **Bought** and **Sold**: the cash of the trades in the quarter;
+- **Value change** = end balance - start balance - bought + sold;
+- **Return**: the value change over the starting balance plus each trade weighted by the
+  share of the quarter it was invested (Modified Dietz);
+- a **Since** row covers the whole period since tracking started.
+
+The split uses the balance-sheet balances, so set the investment account's balance after
+each trade, or at least at each monthly update. A trade entered by mistake is reversed with
+Undo in the Trades list: units, cost basis and its transfer are restored.
+
+Not covered yet: dividends paid out in cash by distributing funds (they are value change
+that leaves the account) and fees charged outside a trade.

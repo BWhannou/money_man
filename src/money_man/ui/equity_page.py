@@ -1,25 +1,26 @@
 """Equity plan screen (UBS Equity Plus): cycles, vesting calendar, risks (ROADMAP.md §5)."""
 
-from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import flet as ft
 
 from ..cli import (
+    commit_equity_import,
+    fetch_share_price,
     format_equity_preview,
     format_sale_preview,
     format_shares_balance,
     shares_balance_plan,
 )
 from ..config import default_workbook_path
-from ..data.equity_import import INSTRUMENT_ID, read_portfolio_details
+from ..data.equity_import import read_portfolio_details
 from ..data.equity_sale_import import SaleConfirmation, allocate_lots, read_sale_confirmation
+from ..data.market_prices import Fetch, yahoo_quote
 from ..data.portfolio_store import WITHHOLDING_KEY
 from ..engine.equity import CycleResult
 from ..models.equity_plan import EquityPlanSale
 from ..services import EquitySummary, equity_summary
-from .forms import parse_date
 from .investments_page import parse_decimal
 from .overview import GRID, TEXT_SECONDARY, tile
 from .overview_model import format_chf
@@ -56,9 +57,9 @@ def equity_page(ctx: AppContext) -> list[ft.Control]:
                     on_click=lambda _: ctx.page.run_task(pick_sales, ctx),
                 ),
                 ft.OutlinedButton(
-                    content="Update share price",
-                    icon=ft.Icons.PRICE_CHANGE,
-                    on_click=lambda _: price_dialog(ctx, summary),
+                    content="Fetch price (Yahoo)",
+                    icon=ft.Icons.CLOUD_DOWNLOAD,
+                    on_click=lambda _: fetch_price(ctx),
                 ),
                 ft.OutlinedButton(
                     content="Withholding assumption",
@@ -314,26 +315,16 @@ def _sale(ctx: AppContext, sale: EquityPlanSale) -> ft.Control:
     )
 
 
-def price_dialog(ctx: AppContext, summary: EquitySummary) -> None:
-    day = text_field("Date", date.today().isoformat(), helper="YYYY-MM-DD")
-    price = text_field(
-        "UBS share price (CHF)",
-        f"{summary.price:.2f}" if summary.price is not None else "",
-        autofocus=True,
+def fetch_price(ctx: AppContext, fetch: Fetch = yahoo_quote) -> None:
+    """Fetch and save the UBS share price from Yahoo (only the symbol is sent)."""
+    update = ctx.read(lambda r: fetch_share_price(r, fetch))
+    if update is None:
+        ctx.notify("No price from Yahoo: check the internet connection.", error=True)
+        return
+    ctx.change(
+        lambda r: r.commit_prices([update]),
+        f"UBS share price CHF {update.chf_price:.2f} (close of {update.quote.day}) saved.",
     )
-
-    def save() -> bool:
-        when = parse_date(day.value or "")
-        quote = parse_decimal(price.value or "", "price")
-        return (
-            ctx.change(
-                lambda r: r.set_price(INSTRUMENT_ID, when, quote) or True,
-                f"Price saved for {when}.",
-            )
-            is not None
-        )
-
-    ctx.form("Share price", [day, price], save)
 
 
 def withholding_dialog(ctx: AppContext, summary: EquitySummary) -> None:
@@ -388,7 +379,7 @@ async def pick_export(ctx: AppContext) -> None:
         export_dialog(ctx, Path(files[0].path))
 
 
-def export_dialog(ctx: AppContext, path: Path) -> None:
+def export_dialog(ctx: AppContext, path: Path, fetch: Fetch = yahoo_quote) -> None:
     try:
         staged = read_portfolio_details(path)
     except (OSError, ValueError) as error:
@@ -402,17 +393,20 @@ def export_dialog(ctx: AppContext, path: Path) -> None:
     names = {a.id: a.name for a in accounts}
     account = dropdown("Purchased shares are in", list(names.items()), guess)
     balance = ft.Checkbox(value=True)
+    yahoo = ctx.read(lambda r: fetch_share_price(r, fetch))
 
     def plan():
         chosen = account.value or ""
-        return ctx.read(lambda r: shares_balance_plan(r, staged, chosen)) if chosen else None
+        if not chosen:
+            return None
+        return ctx.read(lambda r: shares_balance_plan(r, staged, chosen, yahoo))
 
     def show_plan() -> None:
         found = plan()
         balance.visible = found is not None
         if found is not None:
             balance.label = "Set the balance: " + format_shares_balance(
-                staged, names.get(account.value or "", ""), *found
+                found, names.get(account.value or "", "")
             )
 
     def select(_) -> None:
@@ -427,10 +421,10 @@ def export_dialog(ctx: AppContext, path: Path) -> None:
             raise ValueError("The export has errors; nothing can be imported.")
         chosen = account.value or ""
         found = plan()
-        day = found[0] if found is not None and balance.value else None
+        keep = bool(balance.value)
         return (
             ctx.change(
-                lambda r: r.commit_equity_plan(chosen, staged, day),
+                lambda r: commit_equity_import(r, chosen, staged, found, keep),
                 f"Plan imported: {len(staged.purchases)} purchases, {len(staged.awards)} awards.",
             )
             is not None

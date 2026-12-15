@@ -467,12 +467,35 @@ screen lists them).
   break-even against today's value; check and update of both balance-sheet lines; import
   from the workbook's Amortization and Balance sheet sheets (schema 008).
 
+- [x] Monthly update form (every account on one date, computed values pre-filled); prices
+  only from Yahoo Finance (schema 009-010: symbol per instrument, quoted price and
+  currency), including the UBS share at the portal-export import; Buy and Sell on positions;
+  Investments: the quarterly change of the account, today's units at past month-end
+  prices; buys and sales recorded with their cash and transfer (schema 011), splitting each
+  quarter from then on into money in or out and value change (Modified Dietz return). The
+  workbook never recorded investment cash flows, so earlier quarters stay unsplit. Routine
+  in `docs/monthly_routine.md`.
+- [x] Budget: a personal cash flow statement (earned, spent, saved) for the month and the
+  year to date, from payslips (PDF import, schema 012), the SCPI distributions (workbook,
+  valued at each month's EUR/CHF), the categorized transactions, the recorded trades and the
+  SCPI loan schedule; pension and equity-plan contributions count as saved.
+
 Limit: the yearly change shows where net worth changed, not how much was saving versus market
 movement: that split needs the valuation models of Phase 5.
+
+Possible improvements (not scheduled):
+
+- Longer "today's units at past prices" history: Yahoo's line for the UBS Core MSCI World
+  ETF (`WRDUSW.SW`) starts in July 2025, which sets the chart's start. Before an
+  instrument's first price, a proxy on the same index (iShares Core MSCI World Acc,
+  `SWDA.SW`, since 2009) could be scaled to that first price, with the estimated months
+  marked on the chart.
 
 #### Phase 5 - Deterministic forecasting and goals (completes v1)
 
 - valuation interface and deterministic implementations;
+- Flows screen: for investment accounts, the valuation change of a period from the recorded
+  trades (balance change - net money in), instead of 0, from `investments.trades_tracked_from`;
 - monthly cash-flow sequencing, including equity-plan purchases and vesting;
 - three scenarios, saved scenarios, comparison;
 - goals imported from `2026 Objectives` with progress and projected date.

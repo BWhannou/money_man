@@ -103,7 +103,7 @@ def test_card_repayment_marked_as_transfer_links_both_legs(repo, ids) -> None:
     employer = next(t for t in repo.list_transactions() if t.description == "EMPLOYER SA")
     repo.set_category(employer.id, salary)
     before = month_summary(repo, "2026-03")
-    assert before.income_minor == 5800_00  # the repayment looks like income
+    assert before.income_minor == 5000_00  # the card credit is ignored by default
 
     payment = next(t for t in repo.list_transactions() if t.account_id == ids["card"])
     transfer_id = repo.mark_as_transfer(payment.id, ids["cash"])
@@ -214,3 +214,50 @@ def test_budget_import_commit(repo, ids) -> None:
     assert summary.budget_income_minor == 6250_50
     assert summary.budget_expense_minor == 2500_00
     assert Path(result.backup_path).exists()
+
+
+def test_card_credits_are_ignored_by_default(repo, ids) -> None:
+    salary = repo.create_category("Salary", "income")
+    food = repo.create_category("Food", "expense")
+    repo.add_rule(DESCRIPTION, "cashback", salary)
+    repo.add_rule(DESCRIPTION, "market refund", food)
+    repo.add_transfer(date(2026, 3, 20), ids["cash"], ids["card"], 300_00)
+    result = repo.commit_statement(
+        ids["card"],
+        statement(
+            row(2, -90_00, "MARKET"),
+            row(5, 800_00, "YOUR PAYMENT - THANK YOU"),
+            row(6, 5_00, "CASHBACK"),
+            row(7, 20_00, "MARKET REFUND"),
+            row(20, 300_00, "PAYMENT"),
+        ),
+    )
+    assert (result.linked, result.ignored) == (1, 2)
+    excluded = {t.description for t in repo.list_transactions() if t.excluded}
+    assert excluded == {"YOUR PAYMENT - THANK YOU", "CASHBACK"}
+    summary = month_summary(repo, "2026-03")
+    assert summary.income_minor == 0
+    assert summary.expense_minor == 70_00  # the refund still lowers spending
+
+    # A bank account's credits are untouched, and the choice can be undone.
+    cash = repo.commit_statement(ids["cash"], statement(row(1, 50_00, "GIFT"), name="cash.csv"))
+    assert cash.ignored == 0
+    payment = next(t for t in repo.list_transactions() if t.description == "CASHBACK")
+    repo.set_excluded(payment.id, False)
+    assert month_summary(repo, "2026-03").income_minor == 5_00 + 50_00
+
+
+def test_migration_ignores_card_credits_already_imported(tmp_path: Path) -> None:
+    from money_man.data.database import MIGRATIONS
+
+    with Database(tmp_path / "old.sqlite3") as database:
+        database.migrate(MIGRATIONS[:-1])
+        repo = Repository(database)
+        card = repo.create_account("Card", AccountSide.LIABILITY, "credit_card", "Cards")
+        cash = repo.create_account("Cash", AccountSide.ASSET, "cash", "Checking")
+        repo.commit_statement(card, statement(row(5, 800_00, "PAYMENT"), row(6, -10_00, "SHOP")))
+        repo.commit_statement(cash, statement(row(5, 50_00, "GIFT"), name="cash.csv"))
+        repo.connection.execute("UPDATE transactions SET excluded = 0")
+        repo.connection.commit()
+        assert database.migrate() == ["013_ignore_card_credits"]
+        assert {t.description for t in repo.list_transactions() if t.excluded} == {"PAYMENT"}

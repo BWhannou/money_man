@@ -1,10 +1,12 @@
 """Overview screen: net worth, recent changes, history chart, and grouped balance sheet."""
 
+from collections.abc import Sequence
+
 import flet as ft
 import flet_charts as fc
 
 from ..models.account import AccountSide
-from .overview_model import OverviewModel, format_chf, percent_ticks
+from .overview_model import OverviewModel, QuarterChange, format_chf, percent_ticks
 
 # Reference palette (dataviz skill): light surface, text inks, categorical slot 1.
 SURFACE = "#ffffff"
@@ -43,8 +45,9 @@ GAIN_LIGHT = "#84b9f3"  # the quarter in progress
 LOSS_LIGHT = "#f4a0a0"
 
 
-def _quarter_chart(model: OverviewModel) -> ft.Control:
-    quarters = [q for q in model.quarters if q.relative is not None]
+def quarter_chart(changes: Sequence[QuarterChange]) -> ft.Control:
+    """Bars of the relative change per quarter, with the compounded average dashed."""
+    quarters = [q for q in changes if q.relative is not None]
     values = [q.relative or 0.0 for q in quarters]
     ticks = percent_ticks(min(values), max(values))
     low_tick, high_tick = ticks[0].value, ticks[-1].value
@@ -112,7 +115,7 @@ def _quarter_chart(model: OverviewModel) -> ft.Control:
         height=280,
         expand=True,
     )
-    average = average_quarter(model)
+    average = average_quarter(changes)
     if average is None:
         return bars
     return ft.Stack(
@@ -166,13 +169,13 @@ def _average_line(average: float, ticks, step: float | None) -> ft.Control:
     )
 
 
-def _full_quarters(model: OverviewModel) -> list:
-    return [q for q in model.quarters if q.relative is not None and not q.partial and q.complete]
+def _full_quarters(changes: Sequence[QuarterChange]) -> list[QuarterChange]:
+    return [q for q in changes if q.relative is not None and not q.partial and q.complete]
 
 
-def average_quarter(model: OverviewModel) -> float | None:
+def average_quarter(changes: Sequence[QuarterChange]) -> float | None:
     """Compounded average change per full quarter (geometric mean)."""
-    quarters = _full_quarters(model)
+    quarters = _full_quarters(changes)
     if not quarters:
         return None
     growth = 1.0
@@ -181,9 +184,9 @@ def average_quarter(model: OverviewModel) -> float | None:
     return growth ** (1 / len(quarters)) - 1
 
 
-def _quarter_summary(model: OverviewModel) -> str:
-    quarters = _full_quarters(model)
-    per_quarter = average_quarter(model)
+def quarter_summary(changes: Sequence[QuarterChange]) -> str:
+    quarters = _full_quarters(changes)
+    per_quarter = average_quarter(changes)
     if not quarters or per_quarter is None:
         return ""
     up = sum(1 for q in quarters if q.change_minor > 0)
@@ -269,8 +272,8 @@ def overview_view(model: OverviewModel) -> list[ft.Control]:
             size=12,
             color=TEXT_SECONDARY,
         ),
-        ft.Container(_quarter_chart(model), padding=ft.Padding.only(right=16, top=8)),
-        ft.Text(_quarter_summary(model), size=12, color=TEXT_SECONDARY),
+        ft.Container(quarter_chart(model.quarters), padding=ft.Padding.only(right=16, top=8)),
+        ft.Text(quarter_summary(model.quarters), size=12, color=TEXT_SECONDARY),
         ft.Divider(color=GRID),
         ft.Text(
             f"Balance sheet on {model.sheet.snapshot_date}",

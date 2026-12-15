@@ -11,6 +11,7 @@ requires-python = ">=3.12"
 dependencies = [
   "openpyxl>=3.1",
   "pypdf>=5",
+  "yfinance>=0.2.50",
 ]
 
 [project.optional-dependencies]
@@ -37,6 +38,9 @@ money-man-import-investments = "money_man.cli:import_investments"
 money-man-import-equity = "money_man.cli:import_equity"
 money-man-import-equity-sale = "money_man.cli:import_equity_sale"
 money-man-import-real-estate = "money_man.cli:import_real_estate"
+money-man-fetch-prices = "money_man.cli:fetch_prices"
+money-man-import-payslip = "money_man.cli:import_payslips"
+money-man-import-scpi-income = "money_man.cli:import_scpi_income"
 
 [tool.setuptools.packages.find]
 where = ["src"]

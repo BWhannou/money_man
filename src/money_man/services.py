@@ -1,5 +1,6 @@
 """Operations that combine storage and calculations, shared by the app and the CLI."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -9,6 +10,7 @@ from .data.portfolio_store import WITHHOLDING_KEY
 from .data.repository import Repository, StoredFlow
 from .engine.budget import MonthSummary, TransferMove, monthly_summary
 from .engine.cash_flow import FlowEstimate, attach_exact_flows, estimate_flows
+from .engine.cash_flow_statement import PeriodInputs, Statement, add, statement
 from .engine.equity import (
     DEFAULT_WITHHOLDING,
     CycleResult,
@@ -19,6 +21,8 @@ from .engine.equity import (
     measured_withholding,
     vesting_calendar,
 )
+from .engine.fixed_costs import SPENDING, TAX
+from .engine.loan import schedule
 from .engine.portfolio import AccountPortfolio, portfolios
 from .engine.real_estate import Operation, operation
 from .engine.structure import (
@@ -216,6 +220,100 @@ def real_estate_summary(repository: Repository, on: date | None = None) -> list[
             )
         )
     return views
+
+
+# --- Cash flow statement -----------------------------------------------------------------------
+
+
+def _by_name(pairs: Iterable[tuple[str, int]]) -> tuple[tuple[str, int], ...]:
+    totals: dict[str, int] = {}
+    for name, amount in pairs:
+        totals[name] = totals.get(name, 0) + amount
+    return tuple(totals.items())
+
+
+def month_inputs(repository: Repository, month: str) -> PeriodInputs:
+    """Everything the cash flow statement needs for one month (YYYY-MM)."""
+    slips = [s for s in repository.payslips() if s.month.isoformat()[:7] == month]
+    scpi = sum(
+        r.chf_minor for r in repository.income_receipts() if r.receipt_date.isoformat()[:7] == month
+    )
+    summary = month_summary(repository, month)
+    spending = tuple(
+        (line.name, line.actual_minor) for line in summary.lines if line.kind == "expense"
+    )
+    interest = principal = 0
+    for loan in repository.loans():
+        quote = repository.fx_rate(loan.currency)
+        if quote is None:
+            continue
+        for row in schedule(loan.terms):
+            if row.due_date.isoformat()[:7] != month or row.deferred:
+                continue
+            interest += round_to_minor((row.interest + row.insurance) * quote[0])[0]
+            principal += round_to_minor(row.principal * quote[0])[0]
+    buys = sum(
+        t.cash_minor for t in repository.list_trades() if t.trade_date.isoformat()[:7] == month
+    )
+    due = [c for c in repository.fixed_costs() if c.due(month)]
+    return PeriodInputs(
+        payslip_count=len(slips),
+        gross_minor=sum(s.gross_minor for s in slips),
+        social_excl_pension_minor=sum(s.social_excl_pension_minor for s in slips),
+        tax_minor=sum(s.tax_minor for s in slips),
+        pension_minor=sum(s.pension_minor for s in slips),
+        equity_minor=sum(s.equity_minor for s in slips),
+        other_deductions_minor=sum(s.other_minor for s in slips),
+        net_pay_minor=sum(s.net_pay_minor for s in slips),
+        scpi_minor=scpi,
+        other_income_minor=sum(
+            line.actual_minor
+            for line in summary.lines
+            if line.kind == "income" and line.category_id is not None
+        ),
+        uncategorized_inflow_minor=sum(
+            line.actual_minor
+            for line in summary.lines
+            if line.kind == "income" and line.category_id is None
+        ),
+        spending=spending,
+        fixed=_by_name((c.name, c.amount_minor) for c in due if c.kind == SPENDING),
+        ordinary_tax_minor=sum(c.amount_minor for c in due if c.kind == TAX),
+        loan_interest_insurance_minor=interest,
+        loan_principal_minor=principal,
+        net_buys_minor=buys,
+    )
+
+
+@dataclass(frozen=True)
+class CashFlowView:
+    month: str
+    month_inputs: PeriodInputs
+    year_inputs: PeriodInputs  # January to ``month``
+    year_months: int
+
+    @property
+    def month_statement(self) -> Statement:
+        return statement(self.month_inputs)
+
+    @property
+    def year_statement(self) -> Statement:
+        return statement(self.year_inputs)
+
+
+def cash_flow_view(repository: Repository, month: str) -> CashFlowView:
+    year, number = month[:4], int(month[5:7])
+    months = [f"{year}-{m:02d}" for m in range(1, number + 1)]
+    inputs = [month_inputs(repository, m) for m in months]
+    return CashFlowView(month, inputs[-1], add(inputs), len(months))
+
+
+def cash_flow_months(repository: Repository) -> list[str]:
+    """Months with transactions, a payslip or an income receipt."""
+    months = set(repository.transaction_months())
+    months |= {s.month.isoformat()[:7] for s in repository.payslips()}
+    months |= {r.receipt_date.isoformat()[:7] for r in repository.income_receipts()}
+    return sorted(months, reverse=True)
 
 
 # --- Monthly update --------------------------------------------------------------------------

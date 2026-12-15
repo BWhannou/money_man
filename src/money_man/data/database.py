@@ -485,6 +485,118 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         );
         """,
     ),
+    (
+        "009_quote_symbols",
+        """
+        -- The Yahoo Finance symbol an instrument's price is fetched under (e.g. NUCL.SW).
+        ALTER TABLE instruments ADD COLUMN quote_symbol TEXT;
+        """,
+    ),
+    (
+        "010_quote_prices",
+        """
+        -- A fetched price as quoted (e.g. 144.65 USD) next to its CHF value in ``price``.
+        ALTER TABLE prices ADD COLUMN quote_price TEXT;
+        ALTER TABLE prices ADD COLUMN quote_currency TEXT;
+        """,
+    ),
+    (
+        "011_investment_trades",
+        """
+        -- Buys and sells recorded in the app: the cash that went into (positive) or out of
+        -- (negative) an investment account, so a change in its balance splits into money
+        -- in or out and value change. ``cost_basis_change_minor`` is what the trade added
+        -- to (buy) or removed from (sell) the cost basis, so a trade can be undone exactly.
+        -- ``transfer_id``: the transfer recorded with it, from the account that paid (buy) or
+        -- into the account that received the proceeds (sell), if one was named.
+        CREATE TABLE investment_trades (
+            id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL REFERENCES accounts(id),
+            instrument_id TEXT NOT NULL REFERENCES instruments(id),
+            trade_date TEXT NOT NULL,
+            units TEXT NOT NULL,
+            cash_minor INTEGER NOT NULL,
+            cost_basis_change_minor INTEGER NOT NULL,
+            transfer_id TEXT REFERENCES transfers(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE INDEX idx_investment_trades_account ON investment_trades(account_id, trade_date);
+
+        -- Trades are recorded from this day on: earlier quarters have no split.
+        INSERT OR IGNORE INTO settings(key, value)
+            VALUES ('investments.trades_tracked_from', date('now'));
+        """,
+    ),
+    (
+        "012_payslips_and_income",
+        """
+        -- One payslip per month: amounts in centimes, deductions positive. No name, address,
+        -- personnel number or bank account is stored. gross - social - tax - equity - other
+        -- = net pay (checked by the importer).
+        CREATE TABLE payslips (
+            pay_month TEXT PRIMARY KEY,  -- YYYY-MM
+            pay_date TEXT,
+            gross_minor INTEGER NOT NULL,
+            social_minor INTEGER NOT NULL,  -- social charges, pension included
+            pension_minor INTEGER NOT NULL,  -- employee pillar 2 contribution (saved)
+            tax_minor INTEGER NOT NULL,  -- withholding tax of the month
+            equity_minor INTEGER NOT NULL,  -- equity-plan contribution (saved)
+            other_minor INTEGER NOT NULL DEFAULT 0,
+            net_pay_minor INTEGER NOT NULL,
+            source_ref TEXT NOT NULL,
+            CHECK (gross_minor - social_minor - tax_minor - equity_minor - other_minor
+                   = net_pay_minor)
+        );
+
+        -- Income received outside the payslip, e.g. the SCPI's quarterly distributions:
+        -- the amount as received and its CHF value at the month's exchange rate.
+        CREATE TABLE income_receipts (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL CHECK (kind IN ('scpi_distribution')),
+            receipt_date TEXT NOT NULL,
+            amount TEXT NOT NULL,
+            currency TEXT NOT NULL,
+            chf_minor INTEGER NOT NULL,
+            fx_rate TEXT,
+            source TEXT NOT NULL,
+            UNIQUE (kind, receipt_date, amount)
+        );
+        """,
+    ),
+    (
+        "013_ignore_card_credits",
+        """
+        -- Money into a credit card (mostly repayments) is neither income nor expense by
+        -- default. Kept as they are: credits linked to a transfer and refunds in an expense
+        -- category. New imports do the same (Repository.commit_statement).
+        UPDATE transactions SET excluded = 1, updated_at = CURRENT_TIMESTAMP
+        WHERE direction = 'inflow' AND transfer_id IS NULL AND excluded = 0
+          AND account_id IN (SELECT id FROM accounts WHERE account_type = 'credit_card')
+          AND (category_id IS NULL
+               OR category_id IN (SELECT id FROM categories WHERE kind = 'income'));
+        """,
+    ),
+    (
+        "014_fixed_costs",
+        """
+        -- Costs paid outside the credit card (rent, phone, subscriptions) and income tax
+        -- under ordinary taxation. Entered once; due every 1, 3 or 12 months from
+        -- start_month (YYYY-MM) until end_month. A new amount from a month ends the old row
+        -- the month before and starts a new one, so past months keep their amounts.
+        CREATE TABLE fixed_costs (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            kind TEXT NOT NULL CHECK (kind IN ('spending', 'tax')),
+            amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+            frequency TEXT NOT NULL CHECK (frequency IN ('monthly', 'quarterly', 'yearly')),
+            start_month TEXT NOT NULL,
+            end_month TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (end_month IS NULL OR end_month >= start_month)
+        );
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

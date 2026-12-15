@@ -44,15 +44,24 @@ money-man-import-investments    # preview the Investments sheet's positions (--a
 money-man-import-equity         # preview ..\Net Worth Data\PortfolioDetails.csv (--commit)
 money-man-import-equity-sale    # preview the Equatex sale confirmations (PDF) in ..\Net Worth Data (--commit)
 money-man-import-real-estate    # preview the SCPI holding and its loan from the workbook (--commit)
+money-man-fetch-prices          # preview the latest prices from Yahoo Finance in CHF (--commit)
+money-man-import-payslip FILE.pdf ...  # preview UBS payslips (--commit)
+money-man-import-scpi-income    # preview the workbook's SCPI distributions in CHF (--commit)
+                                # prices only come from Yahoo; positions change with Buy/Sell
 ```
 
 The app has ten screens: **Overview** (net worth, quarterly change, key ratios, and the structure of the
 balance sheet: owned and owed, yearly change, liquidity, allocation), **Balance sheet** ("Monthly
 update": every account in one form on one date, pre-filled where the app can compute the
-value; update one balance with the pencil icon; manage accounts with the settings icon), **Budget** (a month's
-income, spending, saving rate, budget versus actual), **Transactions** (import a Swisscard,
+value; update one balance with the pencil icon; manage accounts with the settings icon), **Budget** (a cash flow statement
+for the month and the year to date: salary from the payslips down to net pay, SCPI
+distributions, spending, what was saved and invested, saving rate; then budget versus
+actual by category), **Transactions** (import a Swisscard,
 UBS card, or Revolut statement; categorize; mark transfers), **Investments** (positions,
-allocation versus target, prices, reconciliation with the balance sheet), **Equity plan**
+allocation versus target, prices fetched from Yahoo with their quote currency, Buy and Sell,
+reconciliation with the balance sheet, the quarterly change of the account split into money
+in or out and value change once trades are recorded, the trades, and today's units at past
+month-end prices), **Equity plan**
 (UBS Equity Plus: return per plan year, sales, vesting calendar, amount at risk,
 concentration), **Real estate** (SCPI value after haircut, its loan's schedule and cost,
 equity in the operation),
@@ -74,4 +83,8 @@ migrations run on start; an existing database is backed up to `backups\` first.
 - Recorded transactions and snapshot-derived estimates remain separate.
 - Synthetic fixtures only; personal data, databases, and backups are never committed.
 
-See [docs/data_dictionary.md](docs/data_dictionary.md) and [docs/privacy.md](docs/privacy.md).
+- Every buy and sale of an investment is recorded in the app (Buy and Sell), with its cash:
+  it splits an investment account's change into money in or out and value change.
+
+See [docs/monthly_routine.md](docs/monthly_routine.md) for keeping the balance sheet up to
+date, [docs/data_dictionary.md](docs/data_dictionary.md) and [docs/privacy.md](docs/privacy.md).

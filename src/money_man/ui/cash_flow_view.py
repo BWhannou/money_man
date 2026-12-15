@@ -1,0 +1,271 @@
+"""Budget screen: the month's cash flow statement (earned, spent, saved) and its imports."""
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import flet as ft
+
+from ..cli import format_payslip_preview, payslip_replacements
+from ..config import default_workbook_path
+from ..data.income_import import SCPI, stage_receipt
+from ..data.market_prices import FetchHistory, yahoo_history
+from ..data.payslip_import import Payslip, read_payslip
+from ..engine.cash_flow_statement import Line, Statement
+from ..services import CashFlowView
+from .charts import section
+from .forms import parse_amount, parse_date
+from .overview import GRID, TEXT_SECONDARY
+from .overview_model import format_chf
+from .shell import AppContext, money_cell, note, text_field
+
+SECTIONS = (("income", "Income"), ("spending", "Spending"), ("saved", "Saved and invested"))
+
+
+def _row(label: str, cells: list[str], bold: bool = False, muted: bool = False) -> ft.Control:
+    return ft.Row(
+        [
+            ft.Text(
+                label,
+                width=300,
+                size=13,
+                weight=ft.FontWeight.W_600 if bold else None,
+                color=TEXT_SECONDARY if muted else None,
+            )
+        ]
+        + [money_cell(text, 140, bold=bold, muted=muted) for text in cells],
+        spacing=8,
+    )
+
+
+def _amount(line: Line) -> str:
+    return "-" if line.amount_minor == 0 and not line.total else format_chf(line.amount_minor)
+
+
+def statement_table(
+    month: Statement, year: Statement, month_label: str, year_label: str
+) -> list[ft.Control]:
+    """Two columns; the year's lines include every line of the month (the year covers it)."""
+    controls: list[ft.Control] = [_row("", [month_label, year_label], bold=True)]
+    in_month = {line.label: line for line in month.lines}
+    for key, title in SECTIONS:
+        controls.append(ft.Divider(color=GRID, height=8))
+        controls.append(ft.Text(title, size=14, weight=ft.FontWeight.W_600))
+        for line in (line for line in year.lines if line.section == key):
+            other = in_month.get(line.label)
+            controls.append(
+                _row(
+                    ("    " if line.detail else "") + line.label,
+                    [_amount(other) if other else "-", _amount(line)],
+                    bold=line.total,
+                    muted=line.detail,
+                )
+            )
+    rates = [month.saving_rate, year.saving_rate]
+    controls.append(ft.Divider(color=GRID, height=8))
+    controls.append(
+        _row(
+            "Saving rate (saved / after-tax income)",
+            ["-" if r is None else f"{r:.1%}" for r in rates],
+            bold=True,
+        )
+    )
+    return controls
+
+
+def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
+    controls = section(
+        "Cash flow statement",
+        "What was earned, spent and saved. Pension and equity-plan contributions are "
+        "deducted from salary but saved, so they count in the saving rate.",
+    )
+    controls.append(
+        ft.Row(
+            [
+                ft.OutlinedButton(
+                    content="Import payslips",
+                    icon=ft.Icons.RECEIPT_LONG,
+                    on_click=lambda _: ctx.page.run_task(pick_payslips, ctx),
+                ),
+                ft.OutlinedButton(
+                    content="Add SCPI income",
+                    icon=ft.Icons.ADD,
+                    on_click=lambda _: scpi_dialog(ctx),
+                ),
+            ],
+            spacing=12,
+        )
+    )
+    controls += statement_table(
+        view.month_statement,
+        view.year_statement,
+        view.month,
+        f"{view.month[:4]} to date",
+    )
+    gaps = []
+    if view.month_inputs.payslip_count == 0:
+        gaps.append(f"no payslip for {view.month}")
+    if view.year_inputs.payslip_count < view.year_months:
+        gaps.append(
+            f"{view.year_inputs.payslip_count} payslip(s) for {view.year_months} month(s) this year"
+        )
+    if gaps:
+        controls.append(note("Missing: " + "; ".join(gaps) + "."))
+    unclassified = view.month_inputs.uncategorized_inflow_minor
+    if unclassified:
+        controls.append(
+            note(
+                f"Not counted: {format_chf(unclassified)} of money in without a category this "
+                "month. Put it in an income category if it is income."
+            )
+        )
+    controls.append(
+        note(
+            "Inputs: the payslips, the SCPI distributions entered here, the SC card's "
+            "statements (discretionary spending; money into the card is ignored) and the "
+            "fixed costs below (rent, bills, subscriptions, income tax). The SCPI loan comes from "
+            "its schedule at the latest EUR/CHF rate, investment buys and sales from the "
+            "trades recorded on Investments."
+        )
+    )
+    return controls
+
+
+async def pick_payslips(ctx: AppContext) -> None:
+    picker = ft.FilePicker()
+    ctx.page.services.append(picker)
+    try:
+        files = await picker.pick_files(
+            dialog_title="UBS payslips (PDF)",
+            initial_directory=str(default_workbook_path().parent),
+            allowed_extensions=["pdf"],
+            allow_multiple=True,
+        )
+    finally:
+        ctx.page.services.remove(picker)
+    paths = [Path(f.path) for f in files or [] if f.path]
+    if paths:
+        payslips_dialog(ctx, paths)
+
+
+def payslips_dialog(ctx: AppContext, paths: list[Path], reader=read_payslip) -> None:
+    slips: list[Payslip] = []
+    problems: list[str] = []
+    for path in paths:
+        try:
+            slips.append(reader(path))
+        except (OSError, ValueError) as error:
+            problems.append(f"{path.name}: {error}")
+    good = [s for s in slips if not s.errors]
+    known = {s.month for s in ctx.read(lambda r: r.payslips())}
+
+    def save() -> bool:
+        if not good:
+            raise ValueError("No payslip can be imported.")
+        return (
+            ctx.change(
+                lambda r: r.commit_payslips(good),
+                lambda result: (
+                    f"{result[0]} payslip(s) imported." + "".join(f" {n}." for n in notes)
+                ),
+            )
+            is not None
+        )
+
+    notes = payslip_replacements(good, known)
+    form = ctx.form(
+        "Import payslips",
+        [
+            ft.Text(
+                format_payslip_preview(slips), font_family="Consolas", size=11, selectable=True
+            ),
+            *(note(p) for p in problems),
+            note(
+                "Only the pay lines are read: the name, address, personnel number and bank "
+                "account are never stored. A backup is made first."
+                + "".join(f" {n}." for n in notes)
+            ),
+        ],
+        save,
+    )
+    if isinstance(form.content, ft.Column):
+        form.content.width = 760
+
+
+def _plain(amount: Decimal) -> str:
+    return f"{amount:,.2f}".replace(",", "'")
+
+
+def scpi_dialog(ctx: AppContext, fetch: FetchHistory = yahoo_history) -> None:
+    """Enter one SCPI distribution as received: date and amount in the SCPI's currency
+    (EUR), valued in CHF at the month's Yahoo close unless a rate is typed."""
+    holdings = ctx.read(lambda r: r.real_estate_holdings())
+    currency = holdings[0].currency if holdings else "EUR"
+    fallback, recent = ctx.read(lambda r: (r.fx_rate(currency), r.income_receipts(SCPI)[-6:]))
+    day = text_field("Date received", date.today().isoformat(), width=200)
+    amount = text_field(f"Amount ({currency})", width=200)
+    rate = text_field(f"{currency}/CHF rate (blank: Yahoo, month close)", width=320)
+
+    def save() -> bool:
+        typed = (rate.value or "").strip().replace(",", ".")
+        staged = stage_receipt(
+            parse_date(day.value or ""),
+            Decimal(parse_amount(amount.value or "", allow_negative=False)) / 100,
+            currency,
+            Decimal(typed) if typed else None,
+            fetch,
+            fallback,
+        )
+        receipt = staged.receipts[0]
+        warning = "".join(f" {m}" for severity, m in staged.issues if severity == "warning")
+        shown = "" if receipt.fx_rate is None else f" at {receipt.fx_rate:.4f}"
+        return (
+            ctx.change(
+                lambda r: r.commit_income_receipts(staged.receipts),
+                lambda added: (
+                    f"SCPI income of {currency} {_plain(receipt.amount)} on "
+                    f"{receipt.receipt_date}: {format_chf(receipt.chf_minor)}{shown}.{warning}"
+                    if added
+                    else "This distribution is already stored."
+                ),
+            )
+            is not None
+        )
+
+    def remove(receipt_id: str) -> None:
+        ctx.close(form)
+        ctx.change(lambda r: r.delete_income_receipt(receipt_id), "Distribution deleted.")
+
+    fields: list[ft.Control] = [
+        day,
+        amount,
+        rate,
+        note(
+            "As received from the SCPI. Only distributions entered here (or imported "
+            "earlier) count as SCPI income."
+        ),
+    ]
+    if recent:
+        fields.append(ft.Text("Latest distributions", size=13, weight=ft.FontWeight.W_600))
+        for r in reversed(recent):
+            fields.append(
+                ft.Row(
+                    [
+                        ft.Text(
+                            f"{r.receipt_date}   {r.currency} {_plain(r.amount)}",
+                            width=220,
+                            size=12,
+                        ),
+                        ft.Text(format_chf(r.chf_minor), width=120, size=12),
+                        ft.IconButton(
+                            icon=ft.Icons.DELETE_OUTLINE,
+                            tooltip="Delete",
+                            on_click=lambda _, rid=r.id: remove(rid),
+                        ),
+                    ],
+                    spacing=8,
+                )
+            )
+    form = ctx.form("Add SCPI income", fields, save)
+    if isinstance(form.content, ft.Column):
+        form.content.width = 480

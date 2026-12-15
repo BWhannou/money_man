@@ -332,7 +332,8 @@ def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) ->
             lambda r: r.commit_statement(chosen, statement),
             lambda res: (
                 f"{res.inserted} new, {res.duplicates} already there, "
-                f"{res.categorized} categorized, {res.linked} linked to transfers."
+                f"{res.categorized} categorized, {res.linked} linked to transfers, "
+                f"{res.ignored} card credit(s) ignored (not income)."
             ),
         )
         return result is not None

@@ -6,14 +6,16 @@ from typing import Any
 
 import flet as ft
 
-from ..cli import format_investments_preview
+from ..cli import format_investments_preview, format_price_fetch
 from ..config import default_workbook_path
 from ..data.investments_import import read_investments
+from ..data.market_prices import Fetch, stage_prices, yahoo_quote
 from ..engine.portfolio import AccountPortfolio, PositionRow
 from ..services import account_portfolios
 from .forms import parse_amount, parse_date
 from .overview import GRID, SERIES, TEXT_SECONDARY, tile
 from .overview_model import format_chf
+from .portfolio_charts import portfolio_charts
 from .shell import AppContext, dropdown, heading, money_cell, note, subheading, text_field
 
 WARN = "#b3261e"
@@ -38,7 +40,7 @@ def investments_page(ctx: AppContext) -> list[ft.Control]:
         heading("Investments"),
         note(
             "Positions valued at their latest price in CHF. The total is compared with the "
-            "account's balance on the balance sheet; update prices, then set the balance."
+            "account's balance on the balance sheet; fetch prices, then set the balance."
         ),
         ft.Row(
             [
@@ -46,6 +48,11 @@ def investments_page(ctx: AppContext) -> list[ft.Control]:
                     content="Import from workbook",
                     icon=ft.Icons.UPLOAD_FILE,
                     on_click=lambda _: import_dialog(ctx),
+                ),
+                ft.FilledButton(
+                    content="Fetch prices (Yahoo)",
+                    icon=ft.Icons.CLOUD_DOWNLOAD,
+                    on_click=lambda _: fetch_prices_dialog(ctx),
                 ),
                 ft.OutlinedButton(
                     content="Add position",
@@ -103,13 +110,7 @@ def _portfolio(
             wrap=True,
         ),
     ]
-    actions: list[ft.Control] = [
-        ft.OutlinedButton(
-            content="Update prices",
-            icon=ft.Icons.PRICE_CHANGE,
-            on_click=lambda _: prices_dialog(ctx, portfolio),
-        )
-    ]
+    actions: list[ft.Control] = []
     if not portfolio.reconciled:
         day = date.today()
         actions.append(
@@ -127,6 +128,7 @@ def _portfolio(
     if portfolio.missing_prices:
         controls.append(note(f"No price yet for {', '.join(portfolio.missing_prices)}."))
     controls.append(ft.Row(actions, spacing=12))
+    controls.extend(portfolio_charts(ctx, portfolio))
 
     controls.append(ft.Text("Allocation", weight=ft.FontWeight.W_600))
     controls.append(
@@ -175,9 +177,10 @@ def _portfolio(
                 ft.Text("Ticker", width=80, weight=ft.FontWeight.W_600),
                 ft.Text("Name", width=250, weight=ft.FontWeight.W_600),
                 money_cell("Units", 80, bold=True),
-                money_cell("Price", 100, bold=True),
-                money_cell("Value", 120, bold=True),
-                money_cell("Gain", 120, bold=True),
+                money_cell("Price (quoted)", 120, bold=True),
+                money_cell("Price (CHF)", 100, bold=True),
+                money_cell("Value (CHF)", 120, bold=True),
+                money_cell("Gain (CHF)", 120, bold=True),
                 money_cell("Target", 70, bold=True),
             ]
         )
@@ -187,12 +190,28 @@ def _portfolio(
     return controls
 
 
+def quoted_price(p: PositionRow) -> str:
+    """The price as quoted, with its currency (CHF when only the CHF price is known)."""
+    if p.quote_price is not None and p.quote_currency:
+        return f"{p.quote_price:,.2f} {p.quote_currency}".replace(",", "'")
+    return "-" if p.price is None else f"{p.price:,.2f} CHF".replace(",", "'")
+
+
 def _position(ctx: AppContext, p: PositionRow, accounts: list) -> ft.Control:
     return ft.Row(
         [
             ft.Text(p.instrument_id, width=80, size=13),
             ft.Text(p.name, width=250, size=12, no_wrap=True, tooltip=p.name),
             money_cell(f"{p.quantity.normalize():f}", 80),
+            ft.Container(
+                ft.Text(
+                    quoted_price(p),
+                    text_align=ft.TextAlign.RIGHT,
+                    tooltip=f"close of {p.price_date}" if p.price_date else None,
+                ),
+                width=120,
+                alignment=ft.Alignment.CENTER_RIGHT,
+            ),
             money_cell(
                 "-" if p.price is None else f"{p.price:.2f}",
                 100,
@@ -201,6 +220,10 @@ def _position(ctx: AppContext, p: PositionRow, accounts: list) -> ft.Control:
             money_cell(format_chf(p.value_minor), 120),
             money_cell(format_chf(p.gain_minor, signed=True), 120, muted=True),
             money_cell(_pct(p.target_weight, 0) if p.target_weight else "", 70, muted=True),
+            ft.TextButton(content="Buy", on_click=lambda _: buy_dialog(ctx, p)),
+            ft.TextButton(
+                content="Sell", on_click=lambda _: sell_dialog(ctx, p), disabled=not p.quantity
+            ),
             ft.IconButton(
                 icon=ft.Icons.EDIT,
                 tooltip="Edit position",
@@ -208,6 +231,109 @@ def _position(ctx: AppContext, p: PositionRow, accounts: list) -> ft.Control:
             ),
         ],
         spacing=8,
+    )
+
+
+NO_TRANSFER = "none"
+
+
+def _other_account(ctx: AppContext, p: PositionRow, label: str) -> ft.Dropdown:
+    """The account the money came from or went to; its transfer is recorded with the trade,
+    so the flows screen does not count the money as spending or income."""
+    accounts = [
+        a for a in ctx.read(lambda r: r.list_accounts()) if a.active and a.id != p.account_id
+    ]
+    options = [(a.id, a.name) for a in accounts if a.side.value == "asset"]
+    return dropdown(label, [(NO_TRANSFER, "Not from or to my accounts"), *options], NO_TRANSFER)
+
+
+def _chosen(field: ft.Dropdown) -> str | None:
+    return None if (field.value or NO_TRANSFER) == NO_TRANSFER else field.value
+
+
+def buy_dialog(ctx: AppContext, p: PositionRow) -> None:
+    day = text_field("Trade date", date.today().isoformat(), helper="YYYY-MM-DD")
+    source = _other_account(ctx, p, "Paid from")
+    units = text_field("Units bought", autofocus=True)
+    cost = text_field(
+        "Cost (CHF, fees included)",
+        helper="The money put in: added to the cost basis and recorded as money in",
+    )
+    hint = (
+        f"Latest price: {quoted_price(p)} = CHF {p.price:.2f} per unit (close of {p.price_date})."
+        if p.price is not None
+        else "No price yet."
+    )
+
+    def save() -> bool:
+        when = parse_date(day.value or "")
+        bought = parse_decimal(units.value or "", "number of units")
+        cost_minor = parse_amount(cost.value or "", allow_negative=False)
+        return (
+            ctx.change(
+                lambda r: r.buy_units(p.id, bought, cost_minor, when, _chosen(source)) or True,
+                f"Bought {bought.normalize():f} {p.instrument_id} for "
+                f"{format_chf(cost_minor)} on {when}. Then set the balance.",
+            )
+            is not None
+        )
+
+    ctx.form(
+        f"Buy {p.instrument_id}",
+        [
+            note(f"{p.name}: {p.quantity.normalize():f} units held. {hint}"),
+            day,
+            units,
+            cost,
+            source,
+            note("The transfer from the paying account is recorded with the buy."),
+        ],
+        save,
+    )
+
+
+def sell_dialog(ctx: AppContext, p: PositionRow) -> None:
+    day = text_field("Trade date", date.today().isoformat(), helper="YYYY-MM-DD")
+    target = _other_account(ctx, p, "Proceeds paid into")
+    units = text_field("Units sold", autofocus=True)
+    proceeds = text_field(
+        "Proceeds (CHF, after fees)",
+        helper="The money taken out: recorded as money out of the account",
+    )
+
+    def save() -> bool:
+        when = parse_date(day.value or "")
+        sold = parse_decimal(units.value or "", "number of units")
+        received = parse_amount(proceeds.value or "", allow_negative=False)
+
+        def message(removed: int) -> str:
+            gain = format_chf(received - removed, signed=True)
+            return (
+                f"Sold {sold.normalize():f} {p.instrument_id} for {format_chf(received)} on "
+                f"{when}: cost basis {format_chf(removed)} removed, realized {gain}. Then set "
+                "the balance."
+            )
+
+        def apply(r) -> int:
+            return r.sell_units(p.id, sold, received, when, _chosen(target))
+
+        return ctx.change(apply, message) is not None
+
+    ctx.form(
+        f"Sell {p.instrument_id}",
+        [
+            note(
+                f"{p.name}: {p.quantity.normalize():f} units held, cost basis "
+                f"{format_chf(p.cost_basis_minor)}. The cost basis falls in proportion "
+                "(average cost)."
+            ),
+            day,
+            units,
+            proceeds,
+            target,
+            note("The transfer into the receiving account is recorded with the sale."),
+        ],
+        save,
     )
 
 
@@ -230,7 +356,6 @@ def position_dialog(ctx: AppContext, position: PositionRow | None, accounts: lis
         f"{position.target_weight * 100:.1f}" if position and position.target_weight else "",
         helper="Share of this account's portfolio; empty for none",
     )
-    price = text_field("Price today (CHF, optional)")
 
     def save() -> bool:
         units = parse_decimal(quantity.value or "0", "number of units")
@@ -240,7 +365,6 @@ def position_dialog(ctx: AppContext, position: PositionRow | None, accounts: lis
             if (target.value or "").strip()
             else None
         )
-        quote = parse_decimal(price.value or "", "price") if (price.value or "").strip() else None
         symbol = (ticker.value or "").strip().upper()
 
         def apply(r) -> bool:
@@ -253,8 +377,6 @@ def position_dialog(ctx: AppContext, position: PositionRow | None, accounts: lis
                 weight,
                 name.value or None,
             )
-            if quote is not None:
-                r.set_price(symbol, date.today(), quote)
             return True
 
         return ctx.change(apply, f"{symbol} saved.") is not None
@@ -276,45 +398,81 @@ def position_dialog(ctx: AppContext, position: PositionRow | None, accounts: lis
     opened.append(
         ctx.form(
             "Position" if position else "New position",
-            [account, ticker, name, asset_class, quantity, cost, target, price],
+            [
+                account,
+                ticker,
+                name,
+                asset_class,
+                quantity,
+                cost,
+                target,
+                note("The price comes from Yahoo: fetch prices after adding a position."),
+            ],
             save,
             extra,
         )
     )
 
 
-def prices_dialog(ctx: AppContext, portfolio: AccountPortfolio) -> None:
-    day = text_field("Date", date.today().isoformat(), helper="YYYY-MM-DD")
-    fields: dict[str, ft.TextField] = {}
-    rows: list[ft.Control] = [day, note("Prices in CHF per unit. Leave a field to keep it.")]
-    for p in portfolio.positions:
-        field = text_field(
-            f"{p.instrument_id} (last {p.price:.2f} on {p.price_date})"
-            if p.price is not None
-            else f"{p.instrument_id} (no price)",
-            width=320,
-        )
-        fields[p.instrument_id] = field
-        rows.append(field)
+def fetch_prices_dialog(ctx: AppContext, fetch: Fetch = yahoo_quote) -> None:
+    """Fetch the latest prices, preview them in CHF, save on confirmation."""
+    instruments = ctx.read(lambda r: r.price_instruments())
+    if not instruments:
+        ctx.notify("No instrument to price: add positions first.", error=True)
+        return
+    ctx.notify(f"Fetching {len(instruments)} prices from Yahoo Finance...")
+    fetched = stage_prices(instruments, fetch)
+    if not fetched.updates:
+        ctx.notify("No price found: check the internet connection.", error=True)
+        return
+    corrections = text_field(
+        "Symbol corrections (optional)",
+        helper="ID=SYMBOL, comma-separated, e.g. NUCL=NUCL.SW; saved, then fetched again",
+    )
 
-    def save() -> bool:
-        when = parse_date(day.value or "")
-        quotes = {
-            symbol: parse_decimal(field.value or "", f"price for {symbol}")
-            for symbol, field in fields.items()
-            if (field.value or "").strip()
-        }
-        if not quotes:
-            raise ValueError("Enter at least one price.")
+    def refetch(_: Any) -> None:
+        pairs = [part.partition("=") for part in (corrections.value or "").split(",")]
+        pairs = [(i.strip().upper(), sym.strip()) for i, _, sym in pairs if i.strip()]
+        if not pairs or any(not sym for _, sym in pairs):
+            ctx.notify("Enter corrections as ID=SYMBOL.", error=True)
+            return
 
         def apply(r) -> bool:
-            for symbol, quote in quotes.items():
-                r.set_price(symbol, when, quote)
+            for instrument_id, symbol in pairs:
+                r.set_quote_symbol(instrument_id, symbol)
             return True
 
-        return ctx.change(apply, f"{len(quotes)} price(s) saved for {when}.") is not None
+        ctx.close(form)
+        if ctx.change(apply) is not None:
+            fetch_prices_dialog(ctx, fetch)
 
-    ctx.form("Update prices", rows, save)
+    def save() -> bool:
+        return (
+            ctx.change(
+                lambda r: r.commit_prices(fetched.updates),
+                lambda n: (
+                    f"{n} price(s) saved. Set the balances on the Balance sheet "
+                    "(Monthly update) or below."
+                ),
+            )
+            is not None
+        )
+
+    form = ctx.form(
+        "Prices from Yahoo Finance",
+        [
+            ft.Text(format_price_fetch(fetched), font_family="Consolas", size=11, selectable=True),
+            note(
+                "Only the ticker symbols are sent to Yahoo. Prices are the latest close, "
+                "converted to CHF at Yahoo's rate; check the names before saving."
+            ),
+            corrections,
+        ],
+        save,
+        [ft.TextButton(content="Fetch again", icon=ft.Icons.REFRESH, on_click=refetch)],
+    )
+    if isinstance(form.content, ft.Column):
+        form.content.width = 900
 
 
 def import_dialog(ctx: AppContext) -> None:

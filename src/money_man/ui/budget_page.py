@@ -7,7 +7,9 @@ import flet as ft
 
 from ..data.ledger import CategoryRecord
 from ..engine.budget import CategoryLine, MonthSummary
-from ..services import month_summary
+from ..services import cash_flow_months, cash_flow_view, month_summary
+from .cash_flow_view import cash_flow_section
+from .fixed_costs_view import fixed_costs_section
 from .forms import parse_amount
 from .overview import GRID, SERIES, TEXT_SECONDARY, tile
 from .overview_model import format_chf
@@ -22,7 +24,7 @@ def _percent(rate) -> str:
 
 
 def _months(ctx: AppContext) -> list[str]:
-    months = set(ctx.read(lambda r: r.transaction_months()))
+    months = set(ctx.read(cash_flow_months))
     months.add(date.today().isoformat()[:7])
     return sorted(months, reverse=True)
 
@@ -72,6 +74,11 @@ def budget_page(ctx: AppContext) -> list[ft.Control]:
             spacing=12,
         ),
     ]
+    controls += cash_flow_section(ctx, ctx.read(lambda r: cash_flow_view(r, month)))
+    controls.append(ft.Divider(color=GRID))
+    controls += fixed_costs_section(ctx, month)
+    controls.append(ft.Divider(color=GRID))
+    controls.append(subheading("Budget versus actual (statements)"))
     controls.append(_tiles(summary))
 
     if summary.uncategorized:
