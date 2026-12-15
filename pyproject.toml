@@ -36,6 +36,7 @@ money-man-import-budget = "money_man.cli:import_budget"
 money-man-import-investments = "money_man.cli:import_investments"
 money-man-import-equity = "money_man.cli:import_equity"
 money-man-import-equity-sale = "money_man.cli:import_equity_sale"
+money-man-import-real-estate = "money_man.cli:import_real_estate"
 
 [tool.setuptools.packages.find]
 where = ["src"]

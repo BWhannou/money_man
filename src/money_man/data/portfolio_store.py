@@ -8,6 +8,7 @@ import sqlite3
 import uuid
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from typing import TYPE_CHECKING
 
 from ..engine.portfolio import PositionRow
 from ..models.equity_plan import (
@@ -40,6 +41,12 @@ def _decimal(text: str | None) -> Decimal | None:
 class PortfolioMixin:
     database: Database
     connection: sqlite3.Connection
+
+    if TYPE_CHECKING:  # provided by Repository
+
+        def set_balance(
+            self, day: date, account_id: str, amount_minor: int, note: str | None = None
+        ) -> None: ...
 
     # --- Settings ------------------------------------------------------------------------
 
@@ -287,8 +294,13 @@ class PortfolioMixin:
         ]
         return purchases, awards
 
-    def commit_equity_plan(self, account_id: str, staged: EquityImport) -> str:
+    def commit_equity_plan(
+        self, account_id: str, staged: EquityImport, balance_day: date | None = None
+    ) -> str:
         """Replace the equity plan with the export (the export is the full history).
+
+        With ``balance_day``, also record the value of the shares held (outstanding plus
+        available shares at the export's market price) as the account's balance on that day.
         Returns the backup path."""
         if staged.errors:
             raise RefusedChangeError(
@@ -361,6 +373,15 @@ class PortfolioMixin:
         if staged.market_price is not None:
             self.set_price(
                 INSTRUMENT_ID, staged.export_date or date.today(), staged.market_price, "portal"
+            )
+        value = staged.held_value_minor
+        if balance_day is not None and value is not None:
+            self.set_balance(
+                balance_day,
+                account_id,
+                value,
+                f"Portal export of {staged.export_date}: {staged.held_shares.normalize():f} "
+                f"shares at CHF {staged.market_price}",
             )
         return backup
 

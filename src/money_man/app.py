@@ -5,7 +5,7 @@ import flet as ft
 from .config import database_path
 from .data.database import Database
 from .data.repository import Repository
-from .services import refresh_estimated_flows
+from .services import refresh_estimated_flows, structure_summary
 from .ui.balance_page import balance_page
 from .ui.budget_page import budget_page
 from .ui.data_page import data_page
@@ -14,7 +14,9 @@ from .ui.flows_page import flows_page
 from .ui.investments_page import investments_page
 from .ui.overview import SURFACE, TEXT_PRIMARY, TEXT_SECONDARY, overview_view
 from .ui.overview_model import build_overview
+from .ui.real_estate_page import real_estate_page
 from .ui.shell import AppContext
+from .ui.structure_view import structure_view
 from .ui.transactions_page import transactions_page
 from .ui.transfers_page import transfers_page
 
@@ -32,7 +34,13 @@ def overview_page(ctx: AppContext) -> list[ft.Control]:
                 selectable=True,
             ),
         ]
-    return overview_view(model)
+    controls = overview_view(model)
+    structure = ctx.read(structure_summary)
+    if structure is not None:
+        # The structure charts go between the history chart and the balance-sheet table.
+        table_at = next(i for i, c in enumerate(controls) if isinstance(c, ft.Divider))
+        controls[table_at:table_at] = structure_view(structure)
+    return controls
 
 
 PAGES = [
@@ -42,6 +50,7 @@ PAGES = [
     ("Transactions", ft.Icons.RECEIPT_LONG, transactions_page),
     ("Investments", ft.Icons.SHOW_CHART, investments_page),
     ("Equity plan", ft.Icons.WORK_OUTLINE, equity_page),
+    ("Real estate", ft.Icons.HOME_WORK, real_estate_page),
     ("Transfers", ft.Icons.SWAP_HORIZ, transfers_page),
     ("Flows", ft.Icons.INSIGHTS, flows_page),
     ("Data", ft.Icons.BACKUP, data_page),

@@ -1,0 +1,300 @@
+"""The structure of the balance sheet, for the Overview charts.
+
+Accounts are grouped into categories by account type (fixed order, so a category keeps its
+colour). From the balance snapshots:
+
+- composition: per snapshot, the CHF total of each asset and liability category;
+- yearly changes: per calendar year, how much each category added to (or took from) net
+  worth, from the last snapshot of the previous year (or the first snapshot) to the last
+  snapshot of the year. A liability that grows reduces net worth;
+- liquidity: how soon the assets could be used;
+- allocation: what the assets are invested in, looking through investment positions;
+- ratios.
+
+Amounts are integer centimes. Without valuation models (Phase 5) a change cannot be split
+into saving and market movement; the yearly change shows where it happened.
+"""
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import ROUND_HALF_EVEN, Decimal
+
+from ..data.repository import EntryRow
+from ..models.account import AccountSide
+
+ASSET_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("cash", "Cash"),
+    ("savings", "Savings"),
+    ("investment", "Investments"),
+    ("employee_equity", "Employer shares"),
+    ("retirement", "Pension"),
+    ("real_estate", "Real estate"),
+    ("other_asset", "Other assets"),
+)
+LIABILITY_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("loans", "Loans"),
+    ("credit_card", "Credit cards"),
+    ("other_debt", "Other debts"),
+)
+LABELS: dict[str, str] = dict(ASSET_CATEGORIES + LIABILITY_CATEGORIES)
+_ASSET_TYPES = {
+    "cash": "cash",
+    "savings": "savings",
+    "investment": "investment",
+    "brokerage": "investment",
+    "employee_equity": "employee_equity",
+    "retirement": "retirement",
+    "real_estate": "real_estate",
+}
+_LIABILITY_TYPES = {"mortgage": "loans", "loan": "loans", "credit_card": "credit_card"}
+_RATIO = Decimal("0.0001")
+
+
+def category(side: AccountSide, account_type: str) -> str:
+    if side == AccountSide.ASSET:
+        return _ASSET_TYPES.get(account_type, "other_asset")
+    return _LIABILITY_TYPES.get(account_type, "other_debt")
+
+
+def ratio(part: int, whole: int) -> Decimal | None:
+    if whole <= 0:
+        return None
+    return (Decimal(part) / Decimal(whole)).quantize(_RATIO, ROUND_HALF_EVEN)
+
+
+@dataclass(frozen=True)
+class Composition:
+    snapshot_date: date
+    assets: dict[str, int]  # category -> centimes (only categories with a balance)
+    liabilities: dict[str, int]
+
+    @property
+    def assets_minor(self) -> int:
+        return sum(self.assets.values())
+
+    @property
+    def liabilities_minor(self) -> int:
+        return sum(self.liabilities.values())
+
+    @property
+    def net_worth_minor(self) -> int:
+        return self.assets_minor - self.liabilities_minor
+
+    def amount(self, key: str) -> int:
+        return self.assets.get(key, self.liabilities.get(key, 0))
+
+
+def composition_history(rows: Iterable[EntryRow]) -> list[Composition]:
+    by_date: dict[date, tuple[dict[str, int], dict[str, int]]] = {}
+    for row in rows:
+        assets, liabilities = by_date.setdefault(row.snapshot_date, ({}, {}))
+        key = category(row.side, row.account_type)
+        target = assets if row.side == AccountSide.ASSET else liabilities
+        target[key] = target.get(key, 0) + row.amount_minor
+    return [
+        Composition(day, _nonzero(assets), _nonzero(liabilities))
+        for day, (assets, liabilities) in sorted(by_date.items())
+    ]
+
+
+def _nonzero(values: dict[str, int]) -> dict[str, int]:
+    return {k: v for k, v in values.items() if v}
+
+
+@dataclass(frozen=True)
+class YearChange:
+    year: int
+    start: date
+    end: date
+    changes: dict[str, int]  # category -> effect on net worth (liabilities: minus their change)
+
+    @property
+    def net_minor(self) -> int:
+        return sum(self.changes.values())
+
+    @property
+    def partial(self) -> bool:
+        """The year starts at its first snapshot (no snapshot before it)."""
+        return self.start.year == self.year
+
+
+def yearly_changes(history: Sequence[Composition]) -> list[YearChange]:
+    if len(history) < 2:
+        return []
+    results = []
+    for year in sorted({c.snapshot_date.year for c in history}):
+        before = [c for c in history if c.snapshot_date.year < year]
+        within = [c for c in history if c.snapshot_date.year == year]
+        start = before[-1] if before else within[0]
+        end = within[-1]
+        if end.snapshot_date == start.snapshot_date:
+            continue
+        keys = set(start.assets) | set(end.assets) | set(start.liabilities) | set(end.liabilities)
+        changes = {}
+        for key in keys:
+            delta = end.amount(key) - start.amount(key)
+            if key in dict(LIABILITY_CATEGORIES):
+                delta = -delta
+            if delta:
+                changes[key] = delta
+        results.append(YearChange(year, start.snapshot_date, end.snapshot_date, changes))
+    return results
+
+
+@dataclass(frozen=True)
+class Bucket:
+    key: str
+    label: str
+    amount_minor: int
+    detail: str
+    parts: tuple[tuple[str, int], ...] = ()
+
+
+def liquidity(
+    latest: Composition,
+    restricted: Sequence[tuple[date, int]] = (),
+) -> list[Bucket]:
+    """Assets by how soon they could be used.
+
+    ``restricted``: employer shares that cannot be sold yet, (release date, CHF value); they
+    are taken out of the employer-shares balance, up to that balance. The rest of that
+    balance counts as released shares, sellable within days.
+    """
+    a = latest.assets
+    employer = a.get("employee_equity", 0)
+    wanted = sum(value for _, value in restricted)
+    # The restricted shares are valued at the plan's latest price, the balance at its own
+    # date: within 5 % (or above), the whole balance is restricted, split pro rata.
+    scale = Decimal(1)
+    if wanted > 0 and wanted * 100 >= employer * 95:
+        scale = Decimal(employer) / Decimal(wanted)
+    locked: list[tuple[str, int]] = []
+    remaining = employer
+    for day, value in sorted(restricted):
+        part = min(int(Decimal(value) * scale), remaining)
+        if part > 0:
+            locked.append((f"until {day}", part))
+            remaining -= part
+    if locked and scale != 1 and remaining < len(locked):  # rounding: give it to the last
+        locked[-1] = (locked[-1][0], locked[-1][1] + remaining)
+        remaining = 0
+    locked_total = employer - remaining
+    now = a.get("cash", 0) + a.get("savings", 0)
+    days = a.get("investment", 0) + remaining
+    illiquid = a.get("real_estate", 0) + a.get("other_asset", 0)
+    buckets = [
+        Bucket("now", "Available now", now, "cash and savings accounts"),
+        Bucket(
+            "days",
+            "Sellable within days",
+            days,
+            "investment accounts" + (" and released employer shares" if remaining else ""),
+        ),
+        Bucket(
+            "restricted",
+            "Restricted until a date",
+            locked_total,
+            "employer shares still restricted",
+            tuple(locked),
+        ),
+        Bucket("pension", "Pension", a.get("retirement", 0), "locked until retirement"),
+        Bucket("illiquid", "Illiquid", illiquid, "real estate: selling takes months"),
+    ]
+    return buckets
+
+
+@dataclass(frozen=True)
+class AllocationLine:
+    label: str
+    amount_minor: int
+    detail: str = ""
+
+
+def allocation(
+    account_types: Mapping[str, tuple[AccountSide, str]],
+    balances: Mapping[str, int],
+    positions: Mapping[str, Sequence[tuple[str, int]]],
+) -> list[AllocationLine]:
+    """Assets by what they hold, largest first; the lines add up to the assets.
+
+    ``balances``: each account's amount in the latest snapshot. ``positions``: per investment
+    account, (asset class, CHF value) of its positions. Those accounts are split by asset
+    class (scaled down to the balance if the prices are newer; any rest stays "not
+    itemised"); other investment accounts are "not itemised".
+    """
+    totals: dict[str, int] = {}
+    details: dict[str, str] = {}
+
+    def add(label: str, amount: int, detail: str = "") -> None:
+        if amount:
+            totals[label] = totals.get(label, 0) + amount
+            if detail:
+                details.setdefault(label, detail)
+
+    for account_id, amount in balances.items():
+        side, account_type = account_types[account_id]
+        if side != AccountSide.ASSET or not amount:
+            continue
+        key = category(side, account_type)
+        if key in ("cash", "savings"):
+            add("Cash and savings", amount, "bank accounts")
+        elif key == "investment":
+            held = [(c, v) for c, v in positions.get(account_id, ()) if v > 0]
+            total = sum(v for _, v in held)
+            if total > amount:  # prices newer than the balance: scale to the balance
+                held = [(c, v * amount // total) for c, v in held]
+                held[0] = (held[0][0], held[0][1] + amount - sum(v for _, v in held))
+            for asset_class, value in held:
+                label = "Real estate funds" if asset_class.lower() == "real estate" else asset_class
+                add(label, value, "investment positions")
+            rest = amount - sum(v for _, v in held)
+            add("Investments not itemised", rest, "accounts without positions")
+        elif key == "employee_equity":
+            add("Employer shares", amount, "a single stock")
+        elif key == "retirement":
+            add("Pension funds", amount, "pillar 2 and 3a: mix not known")
+        elif key == "real_estate":
+            add("Real estate (direct)", amount, "SCPI and crowdfunding")
+        else:
+            add("Other assets", amount)
+    return sorted(
+        (AllocationLine(label, amount, details.get(label, "")) for label, amount in totals.items()),
+        key=lambda line: -line.amount_minor,
+    )
+
+
+@dataclass(frozen=True)
+class Ratios:
+    debt_to_assets: Decimal | None
+    loan_to_value: Decimal | None  # loans / real estate
+    liquid_months: Decimal | None  # (cash + savings - credit cards) / monthly spending
+    spending_months: int  # months of statements behind the average
+    employer_share: Decimal | None  # employer shares / net worth
+    liquid_share: Decimal | None  # available now or within days / assets
+    notes: list[str] = field(default_factory=list)
+
+
+def ratios(
+    latest: Composition,
+    buckets: Sequence[Bucket],
+    monthly_spending: Sequence[int],
+) -> Ratios:
+    a, liab = latest.assets, latest.liabilities
+    liquid = sum(b.amount_minor for b in buckets if b.key in ("now", "days"))
+    spending = [m for m in monthly_spending if m > 0]
+    months = None
+    if spending:
+        average = Decimal(sum(spending)) / len(spending)
+        reserve = a.get("cash", 0) + a.get("savings", 0) - liab.get("credit_card", 0)
+        months = (Decimal(reserve) / average).quantize(Decimal("0.1"), ROUND_HALF_EVEN)
+    return Ratios(
+        debt_to_assets=ratio(latest.liabilities_minor, latest.assets_minor),
+        loan_to_value=ratio(liab.get("loans", 0), a.get("real_estate", 0))
+        if liab.get("loans")
+        else None,
+        liquid_months=months,
+        spending_months=len(spending),
+        employer_share=ratio(a.get("employee_equity", 0), latest.net_worth_minor),
+        liquid_share=ratio(liquid, latest.assets_minor),
+    )

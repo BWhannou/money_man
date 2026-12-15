@@ -21,7 +21,7 @@ The app does not execute Excel macros or VBA. It reproduces the workbook's accou
 | **Stage 1 (v1)** | Desktop (Flet, Windows) | SQLite file in the local PC folder | Workbook replaced for day-to-day use |
 | **Stage 2** | Desktop + Android (Flet) | PostgreSQL hosted by Supabase | Same data on phone and PC |
 
-v1 is complete at the end of Phase 5. Stage 2 starts only after v1 is in regular use.
+v1 is complete at the end of Phase 5; Phase 6 (stochastic forecasting) closes Stage 1. Stage 2 starts only after v1 is in regular use.
 
 ### Simplifying assumptions
 
@@ -90,7 +90,7 @@ money_man/
       workbook_import.py
       csv_import.py
     engine/          balance_sheet, cash_flow, forecast, allocation, equity_plan
-    valuation/       base, deterministic, (stochastic in Stage 2)
+    valuation/       base, deterministic, stochastic (Phase 6)
     ui/              pages/, components/, theme.py
   tests/
     fixtures/
@@ -348,13 +348,13 @@ apply fees or taxes
 return closing value and audit breakdown
 ```
 
-### Stochastic valuation (Stage 2)
+### Stochastic valuation (Phase 6)
 
 After deterministic forecasting is stable: Monte Carlo on asset-class aggregates with log-normal returns, volatility, correlation, rebalancing, and seeded reproducible runs. Output: median path, percentile bands, probability of reaching a goal or ending below a floor, and drawdown summaries, alongside the deterministic baseline.
 
 ## 9. Screens
 
-1. **Overview:** current net worth, month and year changes, asset/liability totals, net-worth history chart, saving rate, as-of date, goal progress.
+1. **Overview:** current net worth, month and year changes, asset/liability totals, quarterly relative change in net worth, balance-sheet structure charts and key ratios, saving rate, as-of date, goal progress.
 2. **Balance Sheet:** grouped assets and liabilities, snapshot changes, quick single-account update, record transfers, inferred flows for review, account management.
 3. **Cash Flow:** monthly income and expenses, exact versus estimated versus transfer flows, budget versus actual, saving and investment rate, transaction list, import status.
 4. **Investments:** positions, cost basis, allocation versus target, unrealized gain/loss, manual prices.
@@ -453,6 +453,23 @@ screen lists them).
 
 **Exit criteria:** portfolio total reconciles to the investment accounts on the balance sheet; equity-plan returns per cycle match a hand-calculated fixture.
 
+#### Phase 4b - Balance-sheet structure and real estate (done)
+
+- [x] Overview: the net-worth history line replaced by the quarterly relative change (bars,
+  the quarter in progress lighter, average compounded growth); key ratios (debt to assets, loan to value, cash reserve in months of
+  spending, employer shares, liquid assets); what is owned and owed (assets against debts
+  plus net worth); change in
+  net worth per year by category; liquidity buckets (now, days, restricted until a date,
+  pension, illiquid); allocation looking through investment positions;
+- [x] Real estate screen: the SCPI valued as units x withdrawal value less a liquidity haircut,
+  in EUR converted at a stored EUR/CHF rate; the financing loan from its terms (deferral with
+  capitalized interest, annuity, insurance), its balance, cost, yearly schedule and
+  break-even against today's value; check and update of both balance-sheet lines; import
+  from the workbook's Amortization and Balance sheet sheets (schema 008).
+
+Limit: the yearly change shows where net worth changed, not how much was saving versus market
+movement: that split needs the valuation models of Phase 5.
+
 #### Phase 5 - Deterministic forecasting and goals (completes v1)
 
 - valuation interface and deterministic implementations;
@@ -462,9 +479,19 @@ screen lists them).
 
 **Exit criteria:** formula-level tests for each valuation method; scenario changes produce auditable account-level results.
 
+#### Phase 6 - Stochastic forecasting
+
+Moved from Stage 2: it needs the Phase 5 engine, not the cloud or the phone.
+
+- Monte Carlo engine (§8) on asset-class aggregates, with percentile bands, goal
+  probabilities, and drawdowns; return, volatility, and correlation per asset class are
+  editable long-run assumptions (the history is too short to estimate them).
+
+**Exit criteria:** seeded runs are reproducible; percentile and drawdown calculations are tested.
+
 ### Stage 2 - Cloud and Android
 
-#### Phase 6 - Supabase backend
+#### Phase 7 - Supabase backend
 
 - PostgreSQL schema with `user_id` and RLS;
 - Supabase repository implementation and authentication;
@@ -473,19 +500,13 @@ screen lists them).
 
 **Exit criteria:** the desktop app runs against Supabase with identical totals to the SQLite version for every snapshot.
 
-#### Phase 7 - Android client
+#### Phase 8 - Android client
 
 - start with a packaging spike: a signed APK that authenticates, reads from Supabase, and draws one chart;
 - adapt layouts for narrow screens; offline read cache if needed;
 - test cold start, rotation, large history, and low memory.
 
 **Exit criteria:** a signed APK installs, signs in, and shows the same Overview as the desktop app.
-
-#### Phase 8 - Stochastic forecasting
-
-- Monte Carlo engine (§8) with percentile bands and goal probabilities.
-
-**Exit criteria:** seeded runs are reproducible; percentile and drawdown calculations are tested.
 
 ## 11. Verification
 
@@ -526,7 +547,7 @@ Reconciliation against the workbook is exact to the centime unless a test docume
 | Employer-stock concentration underestimated | Concentration metric on Overview and Equity Plan screens |
 | SQLite → PostgreSQL drift | Portability rules (§6); parity tests in Stage 2 |
 | Forecast false precision | Show assumptions and ranges; label projections |
-| Android packaging instability | Packaging spike at the start of Phase 7; pinned Flet version |
+| Android packaging instability | Packaging spike at the start of Phase 8; pinned Flet version |
 | Personal data leakage | Synthetic fixtures; secret scanning; RLS in Stage 2 |
 
 ## 14. Next Step

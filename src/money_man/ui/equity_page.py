@@ -6,7 +6,12 @@ from pathlib import Path
 
 import flet as ft
 
-from ..cli import format_equity_preview, format_sale_preview
+from ..cli import (
+    format_equity_preview,
+    format_sale_preview,
+    format_shares_balance,
+    shares_balance_plan,
+)
 from ..config import default_workbook_path
 from ..data.equity_import import INSTRUMENT_ID, read_portfolio_details
 from ..data.equity_sale_import import SaleConfirmation, allocate_lots, read_sale_confirmation
@@ -394,15 +399,38 @@ def export_dialog(ctx: AppContext, path: Path) -> None:
         ctx.notify("Add an account first.", error=True)
         return
     guess = next((a.id for a in accounts if a.account_type == "employee_equity"), accounts[0].id)
-    account = dropdown("Purchased shares are in", [(a.id, a.name) for a in accounts], guess)
+    names = {a.id: a.name for a in accounts}
+    account = dropdown("Purchased shares are in", list(names.items()), guess)
+    balance = ft.Checkbox(value=True)
+
+    def plan():
+        chosen = account.value or ""
+        return ctx.read(lambda r: shares_balance_plan(r, staged, chosen)) if chosen else None
+
+    def show_plan() -> None:
+        found = plan()
+        balance.visible = found is not None
+        if found is not None:
+            balance.label = "Set the balance: " + format_shares_balance(
+                staged, names.get(account.value or "", ""), *found
+            )
+
+    def select(_) -> None:
+        show_plan()
+        balance.update()
+
+    show_plan()
+    account.on_select = select
 
     def save() -> bool:
         if staged.errors:
             raise ValueError("The export has errors; nothing can be imported.")
         chosen = account.value or ""
+        found = plan()
+        day = found[0] if found is not None and balance.value else None
         return (
             ctx.change(
-                lambda r: r.commit_equity_plan(chosen, staged),
+                lambda r: r.commit_equity_plan(chosen, staged, day),
                 f"Plan imported: {len(staged.purchases)} purchases, {len(staged.awards)} awards.",
             )
             is not None
@@ -415,6 +443,7 @@ def export_dialog(ctx: AppContext, path: Path) -> None:
                 format_equity_preview(staged), font_family="Consolas", size=11, selectable=True
             ),
             account,
+            balance,
             note(
                 "Replaces the plan with this export (it holds the full history). The name "
                 "and user ID at the top of the file are never read. A backup is made first."

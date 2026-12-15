@@ -13,6 +13,10 @@ Row classification (ROADMAP.md section 5):
 
 An award with nothing outstanding is vested if its vesting date has passed on the export
 date, forfeited otherwise.
+
+The shares held on the export date are the outstanding plus available quantities of the
+``shares`` rows (purchases and deliveries; restricted stock units are not shares yet): their
+value at the market price is the balance of the shares account.
 """
 
 import csv
@@ -25,6 +29,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from ..models.equity_plan import AwardKind, AwardStatus, matching_quantity
+from ..models.money import round_to_minor
 
 HEADER_FIRST = "Participation / Performance year"
 INSTRUMENT_ID = "UBSG"
@@ -64,6 +69,14 @@ class EquityImport:
     purchases: list[StagedPurchase] = field(default_factory=list)
     awards: list[StagedAward] = field(default_factory=list)
     issues: list[tuple[str, str]] = field(default_factory=list)  # (severity, message)
+    held_shares: Decimal = Decimal(0)
+
+    @property
+    def held_value_minor(self) -> int | None:
+        """Value of the shares held at the export's market price, in centimes."""
+        if self.market_price is None:
+            return None
+        return round_to_minor(self.held_shares * self.market_price)[0]
 
     @property
     def errors(self) -> list[str]:
@@ -112,6 +125,7 @@ def parse_portfolio_details(text: str, source_file: str = "") -> EquityImport:
             vest = _date(row["Vesting date"])
             allocated = _decimal(row["Allocated quantity"])
             outstanding = _decimal(row["Outstanding quantity"])
+            available = _decimal(row.get("Available quantity") or "0")
             market = row.get("Market price") or ""
             if market.strip() and staged.market_price is None:
                 staged.market_price = _decimal(market)
@@ -120,6 +134,8 @@ def parse_portfolio_details(text: str, source_file: str = "") -> EquityImport:
             continue
         kind = (row.get("Instrument type") or "").strip().lower()
         contribution = (row.get("Contribution type") or "").strip().lower()
+        if kind == "shares":
+            staged.held_shares += outstanding + available
         if kind == "shares" and contribution == "purchase":
             try:
                 price = _decimal(row["Strike price / Cost basis"])

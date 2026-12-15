@@ -16,6 +16,7 @@ from .database import Database
 from .errors import RefusedChangeError
 from .ledger import LedgerMixin
 from .portfolio_store import PortfolioMixin
+from .real_estate_store import RealEstateMixin
 from .workbook_import import ImportedAccount, WorkbookImport
 
 # Stable IDs for imported records, so that a re-import updates the same rows.
@@ -111,7 +112,7 @@ CARRIED = "carried"
 MANUAL = "manual"
 
 
-class Repository(LedgerMixin, PortfolioMixin):
+class Repository(LedgerMixin, PortfolioMixin, RealEstateMixin):
     def __init__(self, database: Database) -> None:
         self.database = database
         self.connection = database.connection
@@ -412,6 +413,18 @@ class Repository(LedgerMixin, PortfolioMixin):
             "SELECT id, snapshot_date, source, note FROM balance_snapshots ORDER BY snapshot_date"
         ).fetchall()
         return [SnapshotRecord(r[0], date.fromisoformat(r[1]), r[2], r[3]) for r in rows]
+
+    def month_snapshot_day(self, day: date) -> date:
+        """The day of the month's update: the latest snapshot in ``day``'s month, else ``day``.
+
+        Keeping all of a month's balances on one date keeps the net worth of that date whole.
+        """
+        row = self.connection.execute(
+            "SELECT MAX(snapshot_date) FROM balance_snapshots "
+            "WHERE substr(snapshot_date, 1, 7) = ?",
+            (day.isoformat()[:7],),
+        ).fetchone()
+        return date.fromisoformat(row[0]) if row and row[0] else day
 
     def ensure_snapshot(self, day: date) -> str:
         """Return the snapshot on ``day``, creating it if needed.

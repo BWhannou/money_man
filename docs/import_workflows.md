@@ -71,6 +71,14 @@ vested if the vesting date has passed, forfeited otherwise. The preview shows, p
 shares bought and still restricted, matched, dividend equivalents, delivered, and the
 measured withholding. The commit replaces the plan, after a backup.
 
+The export also gives the employer-shares balance: the outstanding plus available quantities
+of the `shares` rows (purchases and delivered shares; RSUs are not counted, as they are not
+shares yet) times the export's market price. The preview shows that value next to the
+balance-sheet amount, and the commit records it as the account's balance on the day of the
+export month's update: the latest snapshot in that month, or the export date if the month
+has none. So a fresh export each month updates the new month's balance sheet.
+`--keep-balance` (or unticking the box on the screen) leaves the balance alone.
+
 ## Equity sale import (`money-man-import-equity-sale`, Equity plan screen)
 
 Reads Equatex "Confirmation of sale" PDFs (default: every PDF in the workbook folder). Only
@@ -92,6 +100,16 @@ keeps values in USD; they are converted with the Balance sheet's linked USD/CHF 
 employer share (UBSG) is left to the equity plan; rows without units and without target are
 skipped. The preview compares the total with the chosen account's balance; `--account` and
 `--as-of` (price date) apply on `--commit`, which replaces that account's positions.
+
+## Real-estate import (`money-man-import-real-estate`, Real estate screen)
+
+Reads the workbook's Amortization sheet (loan amount, annual rate, total term, deferral, monthly
+insurance, and the first schedule date) and, on the Balance sheet, the values next to
+"Haircut" (the multiplier 0.945 means a 5.5 % haircut), "Valeur de retrait" and "Number of
+shares", the row whose loan cell refers to the Amortization sheet (asset name in column A,
+loan name left of the loan cell), and the linked EUR/CHF rate. The preview compares the
+computed CHF values with the balance sheet's. The commit stores the holding, the loan terms,
+and the rate, after a backup; the accounts are matched by name.
 
 ## Snapshots
 

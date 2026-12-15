@@ -8,6 +8,7 @@ import flet as ft
 from ..data.repository import CARRIED, AccountRecord, EntryRow
 from ..models.account import AccountSide
 from .forms import parse_amount, parse_date
+from .monthly_update import monthly_update_dialog
 from .overview import GRID, TEXT_SECONDARY
 from .overview_model import format_chf
 from .shell import (
@@ -45,6 +46,11 @@ def balance_page(ctx: AppContext) -> list[ft.Control]:
 
     toolbar: list[ft.Control] = [
         ft.FilledButton(
+            content="Monthly update",
+            icon=ft.Icons.EDIT_CALENDAR,
+            on_click=lambda _: monthly_update_dialog(ctx),
+        ),
+        ft.OutlinedButton(
             content="Update a balance",
             icon=ft.Icons.EDIT,
             on_click=lambda _: update_balance_dialog(ctx, accounts, None),

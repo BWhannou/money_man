@@ -449,6 +449,42 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         CREATE INDEX idx_equity_plan_sale_lots_year ON equity_plan_sale_lots(plan_year);
         """,
     ),
+    (
+        "008_real_estate_and_loans",
+        """
+        -- A real-estate holding valued from units x unit value less a liquidity haircut (SCPI
+        -- shares: the withdrawal value). Decimals as text; amounts in ``currency``, converted
+        -- to CHF with the latest price of the instrument '<currency>CHF' (CHF per unit).
+        CREATE TABLE real_estate_holdings (
+            account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            units TEXT NOT NULL,
+            unit_value TEXT NOT NULL,
+            currency TEXT NOT NULL DEFAULT 'CHF',
+            haircut TEXT NOT NULL DEFAULT '0',
+            value_date TEXT,
+            purchase_unit_price TEXT,
+            purchase_date TEXT,
+            loan_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- Terms of an amortizing loan (deferral months capitalize interest); the schedule is
+        -- computed, not stored.
+        CREATE TABLE loans (
+            account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+            currency TEXT NOT NULL DEFAULT 'CHF',
+            principal TEXT NOT NULL,
+            annual_rate TEXT NOT NULL,
+            term_months INTEGER NOT NULL CHECK (term_months > 0),
+            deferral_months INTEGER NOT NULL DEFAULT 0
+                CHECK (deferral_months >= 0 AND deferral_months < term_months),
+            start_date TEXT NOT NULL,
+            monthly_insurance TEXT NOT NULL DEFAULT '0',
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

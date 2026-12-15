@@ -13,9 +13,12 @@ from .data.database import Database
 from .data.equity_import import EquityImport, read_portfolio_details
 from .data.equity_sale_import import SaleConfirmation, allocate_lots, read_sale_confirmation
 from .data.investments_import import InvestmentsImport, read_investments
+from .data.real_estate_import import RealEstateImport, read_real_estate
 from .data.repository import Repository
 from .data.statement_import import Statement, UnknownStatementError, read_statement
 from .data.workbook_import import WorkbookImport, read_workbook
+from .engine.loan import status as loan_status
+from .engine.real_estate import Holding, Loan
 from .services import refresh_estimated_flows
 
 
@@ -397,6 +400,38 @@ def format_equity_preview(staged: EquityImport) -> str:
     return "\n".join(lines)
 
 
+def shares_balance_plan(
+    repository: Repository, staged: EquityImport, account_id: str
+) -> tuple[date, int | None] | None:
+    """Where the export's share value would go: the day of the export month's update, and
+    the account's balance-sheet amount on or before that day. None without a value."""
+    if staged.held_value_minor is None:
+        return None
+    day = repository.month_snapshot_day(staged.export_date or date.today())
+    current = None
+    for row in repository.entry_rows():
+        if row.account_id == account_id and row.snapshot_date <= day:
+            current = row.amount_minor
+    return day, current
+
+
+def format_shares_balance(
+    staged: EquityImport, account_name: str, day: date, current: int | None
+) -> str:
+    value = staged.held_value_minor
+    assert value is not None
+    line = (
+        f"{account_name} on {day}: {staged.held_shares.normalize():f} shares held at "
+        f"CHF {staged.market_price} = CHF {_chf(value).strip()}"
+    )
+    if current is None:
+        return line + " (not on the balance sheet yet)"
+    if current == value:
+        return line + " (the balance sheet already shows it)"
+    change = f"{(value - current) / 100:+,.2f}".replace(",", "'")
+    return line + f" (balance sheet: CHF {_chf(current).strip()}, {change})"
+
+
 def import_equity(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="money-man-import-equity",
@@ -412,6 +447,11 @@ def import_equity(argv: Sequence[str] | None = None) -> int:
         "--account",
         help="account of the purchased shares (default: the only employee-equity account)",
     )
+    parser.add_argument(
+        "--keep-balance",
+        action="store_true",
+        help="do not set the account's balance to the value of the shares held",
+    )
     parser.add_argument("--commit", action="store_true", help="write it (default: preview)")
     _database_argument(parser)
     args = parser.parse_args(argv)
@@ -423,23 +463,31 @@ def import_equity(argv: Sequence[str] | None = None) -> int:
     if staged.errors:
         print(f"\n{len(staged.errors)} error(s): nothing can be imported.", file=sys.stderr)
         return 1
-    if not args.commit:
-        print("\nPreview only. Run again with --commit to write it.")
-        return 0
     path = args.database or database_path()
     with Database(path) as database:
         database.migrate()
         repository = Repository(database)
         account = _find_account(repository, args.account, "employee_equity")
+        plan = None if account is None else shares_balance_plan(repository, staged, account.id)
+        if account is not None and plan is not None:
+            keep = " (kept: --keep-balance)" if args.keep_balance else ""
+            print("\n" + format_shares_balance(staged, account.name, *plan) + keep)
+        if not args.commit:
+            print("\nPreview only. Run again with --commit to write it.")
+            return 0
         if account is None:
             print("Give the account with --account. Accounts:", file=sys.stderr)
             print(_account_names(repository), file=sys.stderr)
             return 2
-        backup = repository.commit_equity_plan(account.id, staged)
+        day = None if args.keep_balance or plan is None else plan[0]
+        backup = repository.commit_equity_plan(account.id, staged, day)
     print(
         f"\nEquity plan written to {account.name}: {len(staged.purchases)} purchases, "
         f"{len(staged.awards)} awards."
     )
+    if day is not None:
+        value = _chf(staged.held_value_minor or 0).strip()
+        print(f"Balance of {account.name} on {day} set to CHF {value}.")
     print(f"Backup: {backup}")
     return 0
 
@@ -534,6 +582,90 @@ def import_equity_sale(argv: Sequence[str] | None = None) -> int:
     else:
         print(f"\n{written} sale(s) written.")
     return 1 if failed else 0
+
+
+def _amount(value: Decimal) -> str:
+    return f"{value:,.2f}".replace(",", "'")
+
+
+def format_real_estate_preview(staged: RealEstateImport, on: date) -> str:
+    cur = staged.currency
+    lines = [f"Real estate in {staged.source_file}"]
+    if staged.value is not None:
+        lines.append(
+            f"  {staged.asset_name}: {staged.units} units x {cur} {staged.unit_value} "
+            f"less {staged.haircut:.1%} haircut = {cur} {_amount(staged.value)}"
+        )
+    if staged.terms is not None:
+        t = staged.terms
+        state = loan_status(t, on)
+        lines.append(
+            f"  {staged.loan_name}: {cur} {_amount(t.principal)} at {t.annual_rate:.2%} from "
+            f"{t.start_date}; {t.term_months} months, {t.deferral_months} deferred; "
+            f"insurance {cur} {_amount(t.monthly_insurance)} a month"
+        )
+        lines.append(
+            f"  balance in {on:%b %Y}: {cur} {_amount(state.balance)}; payment "
+            f"{cur} {_amount(state.monthly_payment)} a month; paid off {state.payoff_date}"
+        )
+    if staged.rate is not None:
+        lines.append(f"  {cur}/CHF {staged.rate}")
+        if staged.value is not None:
+            lines.append(f"  asset CHF {_amount(staged.value * staged.rate)}")
+    lines.extend(f"  [error] {e}" for e in staged.errors)
+    lines.extend(f"  [warning] {w}" for w in staged.warnings)
+    return "\n".join(lines)
+
+
+def import_real_estate(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="money-man-import-real-estate",
+        description="Preview, then commit, the SCPI holding and its loan from the workbook.",
+    )
+    parser.add_argument("workbook", nargs="?", type=Path, default=default_workbook_path())
+    parser.add_argument("--commit", action="store_true", help="write it (default: preview)")
+    _database_argument(parser)
+    args = parser.parse_args(argv)
+    if not args.workbook.is_file():
+        print(f"Workbook not found: {args.workbook}", file=sys.stderr)
+        return 2
+    today = date.today()
+    staged = read_real_estate(args.workbook, today)
+    print(format_real_estate_preview(staged, today))
+    if staged.errors or staged.terms is None or staged.value is None:
+        print("\nNothing can be imported.", file=sys.stderr)
+        return 1
+    if not args.commit:
+        print("\nPreview only. Run again with --commit to write it.")
+        return 0
+    with Database(args.database or database_path()) as database:
+        database.migrate()
+        repository = Repository(database)
+        asset = _find_account(repository, staged.asset_name)
+        loan_account = _find_account(repository, staged.loan_name)
+        if asset is None or loan_account is None:
+            print(
+                f"Accounts {staged.asset_name!r} and {staged.loan_name!r} are needed. Accounts:",
+                file=sys.stderr,
+            )
+            print(_account_names(repository), file=sys.stderr)
+            return 2
+        backup = repository.commit_real_estate(
+            Holding(
+                account_id=asset.id,
+                name=staged.asset_name,
+                units=staged.units,  # type: ignore[arg-type]
+                unit_value=staged.unit_value,  # type: ignore[arg-type]
+                currency=staged.currency,
+                haircut=staged.haircut,  # type: ignore[arg-type]
+                value_date=today,
+                loan_account_id=loan_account.id,
+            ),
+            Loan(loan_account.id, staged.currency, staged.terms),
+            (today, staged.rate) if staged.rate is not None else None,
+        )
+    print(f"\nWritten: {asset.name} and {loan_account.name}. Backup: {backup}")
+    return 0
 
 
 if __name__ == "__main__":

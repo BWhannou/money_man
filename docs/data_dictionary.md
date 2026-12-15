@@ -1,6 +1,6 @@
 # Data Dictionary
 
-Schema version `007_equity_plan_sales`. Update this file with every
+Schema version `008_real_estate_and_loans`. Update this file with every
 migration.
 
 ## Conventions
@@ -138,6 +138,19 @@ Mirrors the portal export `PortfolioDetails.csv`; see ROADMAP.md section 5.
   date = the delivery date). `net_minor` is the lot's share of the net proceeds, fees split by
   quantity; the lots add up to the sale. Sold shares count at these net proceeds in the
   per-plan-year return; a re-import of the plan export keeps the sales.
+
+## Real estate and loans (schema 008)
+
+- `real_estate_holdings`: one per asset account. Value = `units` x `unit_value` x
+  (1 - `haircut`) in `currency` (SCPI: the withdrawal value, "valeur de retrait"); optional
+  `purchase_unit_price` and `purchase_date`; `loan_account_id` links the financing loan.
+- `loans`: terms of an amortizing loan per liability account: `principal`, `annual_rate`
+  (0.024 = 2.4 %), `term_months` (deferral included), `deferral_months` (no payment, interest
+  capitalized monthly), `start_date` (month 1), `monthly_insurance`, `currency`. The
+  schedule is computed (engine/loan.py), not stored; the balance on a day is the opening
+  balance of that calendar month's instalment, as in the workbook.
+- Exchange rates are prices of the instrument `<CUR>CHF` (e.g. `EURCHF`, CHF per EUR) in
+  `prices`. All balance-sheet amounts stay in CHF.
 
 ## Goals
 

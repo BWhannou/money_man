@@ -122,6 +122,38 @@ def test_update_balance_dialog_saves(app) -> None:
     assert page.open_alerts == []  # the form closed, not just the snackbar
 
 
+def test_monthly_update_form(app) -> None:
+    from money_man.ui.monthly_update import monthly_update_dialog
+
+    context, page, ids = app
+    day = context.read(lambda r: r.month_snapshot_day(date.today()))
+    monthly_update_dialog(context)
+    fields = {c.data: c for c in walk(page.open_alert) if isinstance(c, ft.TextField) and c.data}
+    assert set(fields) == {ids["cash"], ids["fund"]}
+    assert fields[ids["cash"]].value == ""  # nothing computed for a bank account
+
+    fields[ids["cash"]].value = "abc"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert "Cash: " in page.last_message and len(page.open_alerts) == 1
+
+    fields[ids["cash"]].value = "1'800"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message == f"1 balance(s) saved on {day}. 1 account(s) left as before."
+    rows = context.read(lambda r: r.entry_rows())
+    on_day = {r.account_name: (r.amount_minor, r.source) for r in rows if r.snapshot_date == day}
+    assert on_day == {"Cash": (1800_00, "manual"), "Fund": (5000_00, "carried")}
+    assert page.open_alerts == []
+
+    # Reopened: the entered balance is shown, "same as before" copies the previous value.
+    monthly_update_dialog(context)
+    fields = {c.data: c for c in walk(page.open_alert) if isinstance(c, ft.TextField) and c.data}
+    assert fields[ids["cash"]].value == "1800.00"
+    buttons = [c for c in walk(page.open_alert) if isinstance(c, ft.IconButton)]
+    fields[ids["fund"]].update = lambda: None  # not attached to a real page
+    press(buttons[1])
+    assert fields[ids["fund"]].value == "5000.00"
+
+
 def test_invalid_amount_keeps_the_dialog_open(app) -> None:
     context, page, ids = app
     accounts = context.read(lambda r: r.list_accounts())
@@ -313,8 +345,14 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
     path.write_text(export_text(), encoding="utf-8")
     export_dialog(context, path)
     assert find(page.open_alert, ft.Dropdown, "Purchased shares are in").value == shares
+    box = next(c for c in walk(page.open_alert) if isinstance(c, ft.Checkbox))
+    assert box.value and "20 shares held at CHF 30.00 = CHF 600.00" in str(box.label)
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert page.last_message.startswith("Plan imported: 3 purchases, 6 awards")
+    held = context.read(
+        lambda r: [e.amount_minor for e in r.entry_rows() if e.account_id == shares]
+    )
+    assert held == [600_00]
 
     summary = context.read(lambda r: equity_summary(r, date(2026, 12, 14)))
     withholding_dialog(context, summary)
@@ -349,3 +387,98 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
     texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
     assert "2026-08-10" in texts
     assert any(t.startswith("Plan year 2023: 27 released shares") for t in texts)
+
+
+def test_overview_structure_charts(app) -> None:
+    import flet_charts as fc
+
+    context, _, _ = app
+    context.show(view("Overview"))
+    controls = list(walk(context.body.content))
+    texts = [str(c.value) for c in controls if isinstance(c, ft.Text)]
+    for title in (
+        "Quarterly change in net worth",
+        "Key ratios",
+        "What you own and what you owe on 2026-11-30",
+        "Where the change in net worth came from, per year",
+        "How soon could you use it?",
+        "What your assets are invested in",
+    ):
+        assert title in texts
+    assert "Debt to assets" in texts and "Available now" in texts
+    # quarterly change, yearly change
+    assert sum(isinstance(c, fc.BarChart) for c in controls) == 2
+    assert "Composition over time" not in texts
+    # Every bar segment carries its figures in a tooltip, so colour is never the only key.
+    segments = [c for c in controls if isinstance(c, ft.Container) and c.tooltip]
+    assert any("Cash: CHF 1'500.00" in str(c.tooltip) for c in segments)
+
+
+def test_real_estate_screen(app) -> None:
+    from decimal import Decimal
+
+    import flet_charts as fc
+
+    from money_man.engine.loan import status
+    from money_man.ui.real_estate_page import holding_dialog, loan_dialog, rate_dialog
+
+    context, page, _ = app
+    context.show(view("Real estate"))  # empty state
+    asset = context.read(
+        lambda r: r.create_account("Fund shares", AccountSide.ASSET, "real_estate", "X")
+    )
+    debt = context.read(
+        lambda r: r.create_account("Fund loan", AccountSide.LIABILITY, "mortgage", "X")
+    )
+
+    holding_dialog(context, None)
+    form = page.open_alert
+    find(form, ft.Dropdown, "Account").value = asset
+    find(form, ft.TextField, "Name").value = "Fund"
+    find(form, ft.TextField, "Units").value = "500"
+    find(form, ft.TextField, "Unit value (withdrawal value)").value = "200"
+    find(form, ft.TextField, "Haircut (%)").value = "5"
+    find(form, ft.Dropdown, "Financed by").value = debt
+    press(find(form, ft.FilledButton, "Save"))
+    assert page.last_message == "Fund saved."
+
+    [holding] = context.read(lambda r: r.real_estate_holdings())
+    loan_dialog(context, holding, None)
+    form = page.open_alert
+    find(form, ft.TextField, "Loan amount").value = "100000"
+    find(form, ft.TextField, "Annual rate (%)").value = "3"
+    find(form, ft.TextField, "Term (months, deferral included)").value = "120"
+    find(form, ft.TextField, "Deferral (months)").value = "6"
+    find(form, ft.TextField, "First month").value = "2020-01-31"
+    find(form, ft.TextField, "Monthly insurance").value = "10"
+    press(find(form, ft.FilledButton, "Save"))
+    assert page.last_message == "Loan saved."
+
+    rate_dialog(context, "EUR", None)
+    find(page.open_alert, ft.TextField, "CHF per 1 EUR").value = "0.95"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+
+    context.show(view("Real estate"))
+    controls = list(walk(context.body.content))
+    texts = [str(c.value) for c in controls if isinstance(c, ft.Text)]
+    assert "CHF 90'250.00" in texts  # 500 x 200 x 0.95 EUR x 0.95
+    assert sum(isinstance(c, fc.LineChart) for c in controls) == 1
+    assert sum(isinstance(c, fc.BarChart) for c in controls) == 1
+    sync = next(
+        c
+        for c in controls
+        if isinstance(c, ft.TextButton) and str(c.content).startswith("Set the balances")
+    )
+    press(sync)
+    [loan] = context.read(lambda r: r.loans())
+    expected = status(loan.terms, date.today()).balance * Decimal("0.95")
+    rows = {
+        r.account_name: r.amount_minor
+        for r in context.read(lambda r: r.entry_rows())
+        if r.snapshot_date == date.today()
+    }
+    assert rows["Fund shares"] == 90_250_00
+    assert abs(rows["Fund loan"] - expected * 100) <= 1
+    context.show(view("Real estate"))
+    texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
+    assert "The balance sheet matches these values." in texts
