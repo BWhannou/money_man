@@ -533,6 +533,20 @@ Specification: `docs/forecast.md` (schema 017).
 
 **Exit criteria:** formula-level tests for each valuation method; scenario changes produce auditable account-level results.
 
+#### Phase 5b - Monthly routine and goals
+
+- [x] This month screen: the routine of `docs/monthly_routine.md` as a checklist, each step's
+  status found from the data (portal export, prices, balance sheet, payslip, SCPI
+  distribution, card statement, cash projection) or ticked by hand (setting
+  `checklist.YYYY-MM`; no schema change);
+- [ ] Goals screen (specification: `docs/goals.md`, schema 018): yearly goals with quarterly
+  and monthly milestones from a plan frozen at the start of the year, effort goals (invested,
+  saved, saving rate, spending cap, money given), the saved/market split, the landing at
+  year end, the monthly action linked to the cash projection;
+- [ ] forecast trust: planned one-off flows and the employer pension contribution in the
+  forecast, a monthly audit, a stored forecast run per monthly update and the forecast check
+  (expected against actual, split into saving and market).
+
 #### Phase 6 - Stochastic forecasting
 
 Moved from Stage 2: it needs the Phase 5 engine, not the cloud or the phone.

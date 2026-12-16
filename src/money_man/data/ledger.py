@@ -181,6 +181,17 @@ class LedgerMixin:
             for r in rows
         ]
 
+    def import_days(self, source_format: str) -> list[date]:
+        """The days (UTC) on which files of this format were imported, newest first."""
+        return [
+            date.fromisoformat(r[0])
+            for r in self.connection.execute(
+                "SELECT DISTINCT substr(imported_at, 1, 10) FROM import_batches "
+                "WHERE source_format = ? ORDER BY 1 DESC",
+                (source_format,),
+            )
+        ]
+
     def statement_coverage(self) -> dict[str, list[tuple[date, date]]]:
         """Per account, the date ranges covered by imported statements."""
         coverage: dict[str, list[tuple[date, date]]] = {}

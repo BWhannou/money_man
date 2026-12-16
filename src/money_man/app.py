@@ -9,6 +9,7 @@ from .services import refresh_estimated_flows, structure_summary
 from .ui.balance_page import balance_page
 from .ui.cash_flow_page import cash_flow_page
 from .ui.cash_projection_page import cash_projection_page
+from .ui.checklist_page import checklist_page
 from .ui.data_page import data_page
 from .ui.equity_page import equity_page
 from .ui.flows_page import flows_page
@@ -47,6 +48,7 @@ def overview_page(ctx: AppContext) -> list[ft.Control]:
 
 PAGES = [
     ("Overview", ft.Icons.DASHBOARD, overview_page),
+    ("This month", ft.Icons.CHECKLIST, checklist_page),
     ("Balance sheet", ft.Icons.ACCOUNT_BALANCE, balance_page),
     ("Cash flow", ft.Icons.PIE_CHART_OUTLINE, cash_flow_page),
     ("Cash projection", ft.Icons.TIMELINE, cash_projection_page),

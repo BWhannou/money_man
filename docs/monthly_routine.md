@@ -20,6 +20,15 @@ edited in the app).
 
 ## Each month
 
+The **This month** screen follows these steps. For each one it shows what the app sees
+(Done, To do, Not due yet), or a box to tick when the app cannot see it (transfers, fixed
+costs, the review), and a button to the screen where it is done. Ticks are kept per month.
+The app sees: the portal export imported this month; every price fetched since the month
+began; every account of the month's balance sheet updated; the month's payslip (Not due yet
+before the usual payday); an SCPI distribution three months after the last; the card
+statement up to the end of the previous month; a buy recorded, or the cash projection's
+transfer or top-up.
+
 1. **UBS shares.** Download `PortfolioDetails.csv` from the UBS equity portal; on Equity plan,
    "Import portal export". The import fetches the UBS share price from Yahoo and sets the
    UBS shares balance (shares held x that price).
