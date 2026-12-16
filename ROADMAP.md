@@ -551,7 +551,10 @@ Specification: `docs/forecast.md` (schema 017).
 - [x] forecast runs (schema 018): the baseline forecast from each monthly update's balance
   sheet, 24 months, frozen once a newer balance sheet exists;
 - [ ] forecast trust, next: the forecast check (expected against actual, split into saving
-  and market), once three months of runs exist; the "not explained" check.
+  and market), once three months of runs exist.
+- [x] the "not explained" check (`docs/cash_flow.md`): the cash flow statement's saving
+  against the change of the cash and savings accounts less the cards on the balance sheets,
+  month and year to date.
 
 #### Phase 6 - Stochastic forecasting
 

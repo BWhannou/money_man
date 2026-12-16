@@ -75,6 +75,51 @@ def statement_table(
     return controls
 
 
+def _check_rows(view: CashFlowView) -> list[ft.Control]:
+    """The statement's saving against the balance sheets, and what is not explained."""
+    checks = [view.month_check, view.year_check]
+    if all(c is None for c in checks):
+        return []
+
+    def cells(value) -> list[str]:
+        return ["-" if c is None else format_chf(value(c)) for c in checks]
+
+    controls: list[ft.Control] = [
+        ft.Divider(color=GRID, height=8),
+        ft.Text("Check against the balance sheets", size=14, weight=ft.FontWeight.W_600),
+        _row("Saving in the statement", cells(lambda c: c.saving_minor)),
+        _row("Kept in cash and savings, less the cards", cells(lambda c: c.kept_minor)),
+        _row("Not explained", cells(lambda c: c.not_explained_minor), bold=True),
+    ]
+    windows = [
+        f"{label}: balance sheets of {c.start} and {c.end}"
+        for label, c in (("month", view.month_check), ("year", view.year_check))
+        if c is not None
+    ]
+    controls.append(
+        note(
+            "; ".join(windows) + ". Not explained above 0: money left cash and savings "
+            "without being recorded: a transfer to an investment account not entered as a "
+            "trade or a standing order, or spending the app does not see (another card, a "
+            "current account, cash). Below 0: money came in without being recorded. The "
+            "balance sheets are taken mid-month, so one month is off by a few days of flows; "
+            "read the year."
+        )
+    )
+    year = view.year_check
+    income = view.year_statement.after_tax_income_minor
+    if year is not None and income > 0 and abs(year.not_explained_minor) > 0.05 * income:
+        controls.append(
+            note(
+                f"The year's gap is {abs(year.not_explained_minor) / income:.0%} of after-tax "
+                "income: the split between saving and investment is not reliable until the "
+                "missing transfers are recorded (Investments: trades; Cash flow: standing "
+                "orders)."
+            )
+        )
+    return controls
+
+
 def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
     controls = section(
         "Cash flow statement",
@@ -106,6 +151,7 @@ def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
         view.month,
         f"{view.month[:4]} to date",
     )
+    controls += _check_rows(view)
     granted = [g for g in (view.granted_month, view.granted_year) if g is not None]
     if any(g.quantity for g in granted):
         controls.append(ft.Divider(color=GRID, height=8))

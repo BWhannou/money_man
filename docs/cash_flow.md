@@ -64,3 +64,47 @@ the target, `spending_rate` at most.
   against "market and other".
 - **Forecast:** a month's saving is the change of the cash and savings accounts without
   their interest; its investment is income - spending - saving.
+
+## Check against the balance sheets ("not explained")
+
+Saving is a remainder, so anything the app does not see lands in it. Under the shares, the
+screen compares the statement's saving with what the balance sheets show was kept: the
+cash and savings accounts less the credit cards (a card purchase is spending before the
+bill is paid), between two balance sheets:
+
+- the month: the latest balance sheet of the month before and the latest of the month
+  (none when either is missing);
+- the year to date: the latest balance sheet before 1 January and the latest of the month.
+
+Not explained = the statement's saving - the change on the balance sheets.
+
+- **Above 0:** money left cash and savings without being recorded: a transfer to an
+  investment account not entered as a trade or a standing order, or spending the app does
+  not see (another card, a current account, cash).
+- **Below 0:** money came in without being recorded.
+
+The balance sheets are taken mid-month and the statement runs by calendar month, so one
+month is off by a few days of flows; read the year. A note warns when the year's gap is
+above 5 % of after-tax income: the split between saving and investment is then not
+reliable until the missing transfers are recorded. Code: `services.saving_check`.
+
+On 2026-12-16 the year to November showed about CHF 29,300 not explained: no trade was
+recorded in 2026, so the transfers to the investment accounts stayed in saving.
+
+The goals spec planned to add the 12-month average of the gap to the forecast as
+spending. Not done: the gap is mostly unrecorded transfers, not spending.
+
+## Known limits (reviewed 2026-12-16)
+
+- **Accounts for planned purchases** ("Investment for Clothes", Travel, Honeymoon and the
+  like) count as investment because of their type, though their money is meant to be
+  spent; the purchase later shows as spending. Kept on purpose.
+- **A month without its payslip** shows its costs without its income, so its saving is
+  negative (December before the payslip). Read it once the payslip is in.
+- **The employer's pension contribution** is one amount from one pension certificate: a
+  raise or a new contribution rate needs the setting updated (Forecast screen).
+- **Exchange rates and prices:** the SCPI loan's interest and principal use the latest
+  EUR/CHF rate, not the rate of the payment day; a vesting is valued at the latest stored
+  share price on or before the vesting day, which may be some weeks old.
+- **Tax is outside the three shares:** "spending 40 %" is of after-tax income; the income
+  tax is not in it.

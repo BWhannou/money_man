@@ -244,3 +244,24 @@ def test_goals_on_the_shares_of_after_tax_income(repo) -> None:
     assert lines[spend].months[0] == ("2026-01", 2985)
     assert lines[invest].status == "reached" and lines[spend].status == "reached"
     assert lines[spend].goal.reached(2985) and not lines[spend].goal.reached(9500)
+
+
+def test_saving_is_checked_against_the_balance_sheets(repo) -> None:
+    from money_man.services import cash_flow_view
+
+    repository, ids = repo
+    card = repository.create_account("Card", AccountSide.LIABILITY, "credit_card", "Cards")
+    repository.set_balance(date(2026, 10, 31), ids["cash"], 7000_00)
+    repository.set_balance(date(2026, 11, 30), card, 500_00)
+    view = cash_flow_view(repository, "2026-11")
+    year = view.year_check
+    assert year is not None and (year.start, year.end) == (date(2025, 12, 31), date(2026, 11, 30))
+    # Saving Jan-Nov: net pay 69'000 - rent 22'000 - pillar 3a 6'600; kept: cash +3'000 less
+    # the card's 500.
+    assert (year.saving_minor, year.kept_minor) == (40400_00, 2500_00)
+    assert year.not_explained_minor == 37900_00
+    month = view.month_check
+    assert month is not None and month.start == date(2026, 10, 31)
+    assert month.kept_minor == 1000_00 - 500_00
+    # No balance sheet in the month before: no month check.
+    assert cash_flow_view(repository, "2026-10").month_check is None

@@ -1,7 +1,7 @@
 # Goals
 
 Built on 2026-12-16 (schema 019), except the per-goal chart of the Year view, the forecast
-check and the "not explained" check: see "Delivery order". Code: `engine/goals.py`,
+check: see "Delivery order". Code: `engine/goals.py`,
 `engine/goal_plan.py`, `goal_board.py`, `ui/goals_page.py`, `data/forecast_store.py`.
 
 ## As built: where it differs from the first draft
@@ -321,7 +321,8 @@ Schema 018 (`forecast_runs`) is built; see "Track the forecast against what happ
 5. Effort/market split; Quarter and Month views; the monthly action and its link to the
    checklist. Done.
 6. The forecast check, once three months of runs exist.
-7. The "not explained" check, and its average as a forecast spending line.
+7. The "not explained" check: built on the Cash flow screen (docs/cash_flow.md). Its
+   average as a forecast spending line was dropped: the gap is mostly unrecorded transfers.
 8. Phase 6: probability per goal.
 
 **Exit criteria:** formula tests for the spread (shape, fallback, level goals), the status at a

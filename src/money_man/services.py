@@ -429,6 +429,23 @@ def month_inputs(repository: Repository, month: str) -> PeriodInputs:
 
 
 @dataclass(frozen=True)
+class SavingCheck:
+    """The statement's saving against what the balance sheets show was kept: the cash and
+    savings accounts less the credit cards, from ``start`` to ``end``."""
+
+    start: date
+    end: date
+    kept_minor: int  # the change on the balance sheets
+    saving_minor: int  # the statement's saving over the months checked
+
+    @property
+    def not_explained_minor(self) -> int:
+        """> 0: money left cash and savings without being recorded (a transfer to an
+        investment not entered, spending the app does not see); < 0: money came in."""
+        return self.saving_minor - self.kept_minor
+
+
+@dataclass(frozen=True)
 class CashFlowView:
     month: str
     month_inputs: PeriodInputs
@@ -437,6 +454,8 @@ class CashFlowView:
     unvested: Unvested | None = None  # at the month's end: contingent, not counted
     granted_month: Granted | None = None  # matching shares granted: contingent, not counted
     granted_year: Granted | None = None
+    month_check: SavingCheck | None = None  # the statement's saving against the balance sheets
+    year_check: SavingCheck | None = None
 
     @property
     def month_statement(self) -> Statement:
@@ -445,6 +464,31 @@ class CashFlowView:
     @property
     def year_statement(self) -> Statement:
         return statement(self.year_inputs)
+
+
+def saving_check(
+    repository: Repository, months: list[str], saving_minor: int, whole_start: bool = False
+) -> SavingCheck | None:
+    """Check ``saving_minor``, the statement's saving over ``months`` (consecutive YYYY-MM),
+    against the balance sheets: the latest one of the last month, and the latest one before
+    the first month (``whole_start``: any; else it must be in the month before). None when
+    either is missing."""
+    saving_ids = saving_accounts(repository)
+    cards = {a.id for a in repository.list_accounts() if a.account_type == "credit_card"}
+    first = date.fromisoformat(months[0] + "-01")
+    before = add_months(first, -1)
+    starts = [s for s in _snapshot_values(repository) if s[0] < first]
+    ends = [s for s in _snapshot_values(repository) if s[0].isoformat()[:7] == months[-1]]
+    if not starts or not ends or (not whole_start and starts[-1][0] < before):
+        return None
+
+    def kept(balances: dict[str, int]) -> int:
+        return sum(v for k, v in balances.items() if k in saving_ids) - sum(
+            v for k, v in balances.items() if k in cards
+        )
+
+    start, end = starts[-1], ends[-1]
+    return SavingCheck(start[0], end[0], kept(end[1]) - kept(start[1]), saving_minor)
 
 
 def cash_flow_view(repository: Repository, month: str) -> CashFlowView:
@@ -461,6 +505,8 @@ def cash_flow_view(repository: Repository, month: str) -> CashFlowView:
         unvested,
         granted_shares(repository, [month]),
         granted_shares(repository, months),
+        saving_check(repository, [month], statement(inputs[-1]).saving_minor),
+        saving_check(repository, months, statement(add(inputs)).saving_minor, whole_start=True),
     )
 
 
