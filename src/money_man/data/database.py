@@ -704,6 +704,25 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         );
         """,
     ),
+    (
+        "018_forecast_runs",
+        """
+        -- The baseline forecast as made on each monthly update (docs/goals.md, "Trusting the
+        -- forecast"): one per balance-sheet date, remade while that balance sheet is the
+        -- latest, then frozen. assumptions: JSON as the setting forecast.assumptions.
+        -- months: JSON {"opening_net_worth": n, "months": [[YYYY-MM, net worth, income,
+        -- spending, valuation change], ...]}, amounts in centimes, 24 months.
+        CREATE TABLE forecast_runs (
+            id TEXT PRIMARY KEY,
+            snapshot_date TEXT NOT NULL UNIQUE,
+            made_on TEXT NOT NULL,
+            assumptions TEXT NOT NULL,
+            months TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

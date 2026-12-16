@@ -7,6 +7,7 @@ import flet as ft
 
 from ..data.repository import CARRIED, AccountRecord, EntryRow
 from ..models.account import AccountSide
+from ..services import record_forecast_run
 from .forms import parse_amount, parse_date
 from .monthly_update import monthly_update_dialog
 from .overview import GRID, TEXT_SECONDARY
@@ -245,10 +246,13 @@ def update_balance_dialog(
         chosen = account_field.value or ""
         shown_before = ctx.state.snapshot
         ctx.state.snapshot = day  # show the updated snapshot after saving
-        saved = ctx.change(
-            lambda r: r.set_balance(day, chosen, minor, note_field.value or None) or True,
-            "Balance saved.",
-        )
+
+        def write(r) -> bool:
+            r.set_balance(day, chosen, minor, note_field.value or None)
+            record_forecast_run(r, only_existing=True)  # keep the month's run in step
+            return True
+
+        saved = ctx.change(write, "Balance saved.")
         if saved is None:
             ctx.state.snapshot = shown_before
             return False

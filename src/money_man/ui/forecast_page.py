@@ -22,8 +22,15 @@ from ..engine.forecast import (
     default_method,
     rate_for,
 )
+from ..engine.forecast_runs import ForecastRun
 from ..engine.goals import METRICS, NEEDS_ACCOUNT, NEEDS_START, Goal
-from ..services import GoalView, forecast_inputs, forecast_scenarios, goal_views
+from ..services import (
+    EMPLOYER_PENSION_KEY,
+    GoalView,
+    forecast_inputs,
+    forecast_scenarios,
+    goal_views,
+)
 from .charts import CATEGORICAL, legend, line_chart, section
 from .forms import parse_amount, parse_date
 from .overview import GRID, TEXT_SECONDARY, tile
@@ -99,6 +106,8 @@ def forecast_page(ctx: AppContext) -> list[ft.Control]:
     controls.append(ft.Divider(color=GRID))
     controls += _audit(ctx, inputs, results)
     controls.append(ft.Divider(color=GRID))
+    controls += _employer_pension(ctx, inputs)
+    controls.append(note(_runs_note(ctx.read(lambda r: r.forecast_runs()))))
     controls.append(note(_inputs_note(inputs)))
     return controls
 
@@ -794,6 +803,77 @@ def _audit(
     return controls
 
 
+def _employer_pension(ctx: AppContext, inputs: ForecastInputs) -> list[ft.Control]:
+    amount = inputs.employer_pension_minor
+    text = (
+        f"Employer's pension contribution: {format_chf(amount)} a month into "
+        + ("pillar 2" if inputs.pension_account_id else "no account (no Pillar 2 account found)")
+        + ", growing with the salary. From the pension fund's insurance certificate "
+        "(monthly old-age credit less your own contribution); it is not on the payslip."
+        if amount
+        else "Employer's pension contribution: not set, so pillar 2 grows only by your own "
+        "contribution. Enter it from the pension fund's insurance certificate."
+    )
+    return [
+        ft.Row(
+            [
+                ft.Text(text, size=13, width=700),
+                ft.TextButton(
+                    content="Edit",
+                    icon=ft.Icons.EDIT,
+                    on_click=lambda _: employer_dialog(ctx, amount),
+                ),
+            ],
+            spacing=8,
+        )
+    ]
+
+
+def employer_dialog(ctx: AppContext, amount_minor: int) -> None:
+    field = text_field(
+        "Employer's contribution (CHF a month)",
+        f"{amount_minor / 100:.2f}" if amount_minor else "",
+        width=280,
+    )
+
+    def save() -> bool:
+        raw = (field.value or "").strip()
+        value = parse_amount(raw) if raw else 0
+        if value < 0:
+            raise ValueError("The contribution cannot be negative.")
+        ctx.change(
+            lambda r: r.set_setting(EMPLOYER_PENSION_KEY, str(value) if value else None),
+            "Employer's pension contribution saved.",
+        )
+        return True
+
+    ctx.form(
+        "Employer's pension contribution",
+        [
+            field,
+            note(
+                "Insurance certificate of the pension fund: monthly old-age credit less your "
+                "own monthly contribution. Empty or 0: left out."
+            ),
+        ],
+        save,
+    )
+
+
+def _runs_note(runs: list[ForecastRun]) -> str:
+    if not runs:
+        return (
+            "Forecast runs kept: none yet. Each Monthly update stores the baseline forecast "
+            "from its balance sheet (24 months), to compare later with what happened."
+        )
+    last = runs[-1]
+    return (
+        f"Forecast runs kept: {len(runs)}, from {runs[0].snapshot_date} to "
+        f"{last.snapshot_date}. The latest expects {format_chf(last.months[-1].net_worth_minor)} "
+        f"in {last.months[-1].month}. Each Monthly update stores one; earlier ones stay as made."
+    )
+
+
 def _inputs_note(inputs: ForecastInputs) -> str:
     parts = [
         f"Monthly net pay {format_chf(inputs.salary_minor)} (latest payslip)",
@@ -803,7 +883,9 @@ def _inputs_note(inputs: ForecastInputs) -> str:
     parts += [
         f"pension contribution {format_chf(inputs.pension_minor)} and equity-plan "
         f"contribution {format_chf(inputs.equity_minor)} a month (median of the last 12 "
-        "payslips; the employer's pension share is not on the payslip and is left out)",
+        "payslips)",
+        f"the employer's pension contribution {format_chf(inputs.employer_pension_minor)} a "
+        "month (pension fund certificate)",
         f"card spending {format_chf(inputs.card_minor)} a month (last 3 complete months)",
         f"SCPI distributions {format_chf(inputs.scpi_monthly_minor)} a month (last 12 months)",
         "fixed costs as entered on the Cash flow screen",

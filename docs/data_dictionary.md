@@ -177,6 +177,8 @@ SCPI loan, projected for its top-ups (none: the loan is left out).
 assumption; absent means "use the rate measured on past deliveries"), and
 `investments.trades_tracked_from` (the day migration 011 ran: buys and sales are recorded
 from then on, so only later quarters are split into money in or out and value change).
+Also: `forecast.employer_pension_minor` (the employer's monthly pillar 2 contribution in
+centimes, from the pension fund's certificate; the forecast adds it to pillar 2).
 
 ## Equity plan (UBS Equity Plus)
 
@@ -241,6 +243,15 @@ Mirrors the portal export `PortfolioDetails.csv`; see ROADMAP.md section 5.
 - Setting `forecast.assumptions`: the baseline as JSON: `returns` (per method),
   `interest_shift`, `salary_growth`, `spending_growth`, `allocation` (account id -> weight),
   `horizon_years`.
+
+## Forecast runs (schema 018)
+
+`forecast_runs`: the baseline forecast as made on a monthly update (docs/goals.md), one per
+balance sheet: `snapshot_date` (unique; the balance sheet it starts from), `made_on`,
+`assumptions` (JSON as `forecast.assumptions`, horizon 2 years), `months` (JSON:
+`{"opening_net_worth": n, "months": [[YYYY-MM, net worth, income, spending, valuation
+change], ...]}`, 24 months, centimes; per month the net worth changes by income - spending +
+valuation change). Remade while its balance sheet is the latest, then left as made.
 
 ## Import batches
 

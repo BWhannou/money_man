@@ -120,6 +120,7 @@ def test_update_balance_dialog_saves(app) -> None:
     latest = {r.account_name: (r.amount_minor, r.source) for r in rows if r.snapshot_date.day == 14}
     assert latest == {"Cash": (1750_20, "manual"), "Fund": (5000_00, "carried")}
     assert page.open_alerts == []  # the form closed, not just the snackbar
+    assert context.read(lambda r: r.forecast_runs()) == []  # only a monthly update starts one
 
 
 def test_monthly_update_form(app) -> None:
@@ -143,6 +144,8 @@ def test_monthly_update_form(app) -> None:
     on_day = {r.account_name: (r.amount_minor, r.source) for r in rows if r.snapshot_date == day}
     assert on_day == {"Cash": (1800_00, "manual"), "Fund": (5000_00, "carried")}
     assert page.open_alerts == []
+    runs = context.read(lambda r: r.forecast_runs())
+    assert [r.snapshot_date for r in runs] == [day] and len(runs[0].months) == 24
 
     # Reopened: the entered balance is shown, "same as before" copies the previous value.
     monthly_update_dialog(context)

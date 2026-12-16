@@ -5,8 +5,8 @@ For each account and month, kept separate and auditable:
     closing = opening + income + transfers in - transfers out - spending + valuation change
 
 - income: money from outside (salary into the cash account; the payslip's pension and
-  equity-plan contributions into their accounts; SCPI distributions; matching shares as
-  they vest);
+  equity-plan contributions and the employer's pension contribution into their accounts;
+  SCPI distributions; matching shares as they vest);
 - transfers: between own accounts (standing orders to pots and pillar 3a, the investment of
   the cash surplus, the loan principal);
 - spending: money leaving (fixed costs, income tax, card spending, loan interest and
@@ -16,14 +16,16 @@ For each account and month, kept separate and auditable:
 
 Sequence of one month m (the first is the month after the latest snapshot):
 1. valuation change on every asset (loans follow their schedule instead);
-2. salary (x salary factor), the bonus in its month, pension and equity contributions;
+2. salary (x salary factor), the bonus in its month, pension and equity contributions, the
+   employer's pension contribution;
 3. fixed costs due that month and the card average (x spending factor); Saving fixed costs
    are transfers to their account (or to the allocation when they have none);
 4. the SCPI loan: distributions in, interest and insurance out, principal from the cash
    account to the loan (its balance falls by the schedule's principal);
+4b. one-off planned flows of the cash projection, in their month;
 5. matching shares vesting this month, at today's price grown at the employer-shares rate;
-6. the cash surplus: above ``CEILING_FACTOR`` x one month of outflows, invested across the
-   allocation weights.
+6. the cash surplus: above ``CEILING_FACTOR`` x one month of outflows, plus the one-off
+   payments of the next 12 months, invested across the allocation weights.
 
 Growth factors step once a year: factor = (1 + growth) ** (whole years since the start).
 """
@@ -187,6 +189,7 @@ class ForecastInputs:
     salary_minor: int = 0  # monthly net pay
     bonus: tuple[int, int] | None = None  # (month number, extra net pay)
     pension_minor: int = 0  # monthly employee pension contribution
+    employer_pension_minor: int = 0  # monthly employer pension contribution (not on payslip)
     pension_account_id: str | None = None
     equity_minor: int = 0  # monthly equity-plan contribution
     equity_account_id: str | None = None
@@ -197,6 +200,7 @@ class ForecastInputs:
     # YYYY-MM -> (interest and insurance, principal, closing balance), in CHF
     scpi_monthly_minor: int = 0
     vesting: Sequence[tuple[date, int]] = ()  # (vest date, value at today's price)
+    planned: Sequence[tuple[date, int]] = ()  # one-off flows of the cash account (signed)
 
 
 @dataclass
@@ -234,6 +238,33 @@ class ForecastResult:
     audit: Mapping[tuple[int, str], Audit]  # (year, account id) -> that year's movements
     invested: tuple[int, ...]  # surplus invested each month
     negative_cash_months: tuple[str, ...]
+    monthly_audit: Mapping[tuple[str, str], Audit] = field(default_factory=dict)
+    # (YYYY-MM, account id) -> that month's movements
+    vesting_income: tuple[int, ...] = ()  # per month: matching shares vested
+    outside_income: tuple[int, ...] = ()  # per month: employer pension and vesting, income
+    # that the cash flow statement does not count as saved
+
+    def saved(self, index: int) -> int:
+        """Month ``index``'s saving as the cash flow statement counts it: income - spending,
+        without the employer's pension contribution and the vesting shares."""
+        totals = self.month_totals(self.months[index])
+        return totals.income - totals.spending - self.outside_income[index]
+
+    def month_totals(self, month: str) -> Audit:
+        """The month's movements of all accounts together, in net-worth terms: transfers
+        between own accounts cancel out, so the change in net worth is income - spending +
+        valuation change."""
+        total = Audit()
+        for (m, _), e in self.monthly_audit.items():
+            if m == month:
+                total.opening += e.opening
+                total.income += e.income
+                total.transfers_in += e.transfers_in
+                total.transfers_out += e.transfers_out
+                total.spending += e.spending
+                total.valuation += e.valuation
+                total.closing += e.closing
+        return total
 
     def year_end(self, year: int) -> int | None:
         """Net worth at the last forecast month of ``year``."""
@@ -267,13 +298,23 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
     weights = {k: w for k, w in a.allocation.items() if k in accounts and w > 0 and k != cash}
     total_weight = sum(weights.values())
     n_months = a.horizon_years * 12
+    # One-off flows by month; those still to come in the start month fall in the first month.
+    first_month = add_months(inputs.start.replace(day=1), 1).isoformat()[:7]
+    planned = [
+        (max(flow_date.isoformat()[:7], first_month), amount)
+        for flow_date, amount in inputs.planned
+        if flow_date > inputs.start
+    ]
 
     months: list[str] = []
     balances: list[dict[str, int]] = []
     net_worth: list[int] = []
     invested: list[int] = []
+    outside: list[int] = []
+    vested: list[int] = []
     negative: list[str] = []
     audit: dict[tuple[int, str], Audit] = {}
+    monthly: dict[tuple[str, str], Audit] = {}
 
     def entry(year: int, account_id: str) -> Audit:
         if (year, account_id) not in audit:
@@ -300,22 +341,25 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
         spend = (1 + a.spending_growth) ** years
         for account_id in balance:
             entry(year, account_id)
+            monthly[(month, account_id)] = Audit(opening=balance[account_id] * sign[account_id])
 
-        def move(account_id: str | None, amount: int, kind: str, year: int = year) -> None:
+        def move(
+            account_id: str | None, amount: int, kind: str, year: int = year, month: str = month
+        ) -> None:
             if account_id is None or account_id not in balance or amount == 0:
                 return
-            e = audit[(year, account_id)]
             balance[account_id] += amount * sign[account_id]
-            if kind == "income":
-                e.income += amount
-            elif kind == "spending":
-                e.spending -= amount
-            elif kind == "valuation":
-                e.valuation += amount
-            elif amount > 0:
-                e.transfers_in += amount
-            else:
-                e.transfers_out -= amount
+            for e in (audit[(year, account_id)], monthly[(month, account_id)]):
+                if kind == "income":
+                    e.income += amount
+                elif kind == "spending":
+                    e.spending -= amount
+                elif kind == "valuation":
+                    e.valuation += amount
+                elif amount > 0:
+                    e.transfers_in += amount
+                else:
+                    e.transfers_out -= amount
 
         # 1. Valuation change.
         for account_id, acc in accounts.items():
@@ -326,6 +370,10 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
         if inputs.bonus and day.month == inputs.bonus[0]:
             move(cash, round(inputs.bonus[1] * salary_factor), "income")
         move(inputs.pension_account_id, round(inputs.pension_minor * salary_factor), "income")
+        employer = round(inputs.employer_pension_minor * salary_factor)
+        move(inputs.pension_account_id, employer, "income")
+        from_outside = employer if inputs.pension_account_id in balance else 0
+        vested_now = 0
         move(inputs.equity_account_id, round(inputs.equity_minor * salary_factor), "income")
         # 3. Fixed costs and card spending.
         for cost in inputs.fixed_costs:
@@ -354,6 +402,10 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
             move(loan, balance[loan] - closing, "valuation")
         elif inputs.scpi_monthly_minor:
             move(cash, inputs.scpi_monthly_minor, "income")
+        # 4b. One-off planned flows (the cash projection's: a tax bill, a refund).
+        for flow_month, amount in planned:
+            if flow_month == month:
+                move(cash, amount, "income" if amount > 0 else "spending")
         # 5. Vesting.
         for vest_date, value in inputs.vesting:
             if vest_date.isoformat()[:7] == month:
@@ -361,12 +413,21 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
                     (vest_date - inputs.start).days / 365.25
                 )
                 move(inputs.equity_account_id, round(grown), "income")
+                if inputs.equity_account_id in balance:
+                    from_outside += round(grown)
+                    vested_now += round(grown)
         # 6. Surplus above the ceiling, invested.
         surplus = 0
         if cash is not None and total_weight:
             ahead = [outflow_of(add_months(day, k).isoformat()[:7], spend) for k in range(12)]
             ceiling = round(CEILING_FACTOR * max(sum(ahead) / 12, 0))
-            surplus = max(balance[cash] - ceiling, 0)
+            horizon_end = add_months(day, 12).isoformat()[:7]
+            kept = -sum(  # one-off payments of the next 12 months stay in cash
+                amount
+                for flow_month, amount in planned
+                if amount < 0 and month < flow_month <= horizon_end
+            )
+            surplus = max(balance[cash] - ceiling - kept, 0)
             if surplus:
                 _invest(surplus, cash, weights, total_weight, move)
         if cash is not None and balance[cash] < 0:
@@ -374,10 +435,13 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
 
         for account_id in balance:
             audit[(year, account_id)].closing = balance[account_id] * sign[account_id]
+            monthly[(month, account_id)].closing = balance[account_id] * sign[account_id]
         months.append(month)
         balances.append(dict(balance))
         net_worth.append(sum(balance[k] * sign[k] for k in balance))
         invested.append(surplus)
+        outside.append(from_outside)
+        vested.append(vested_now)
 
     opening_nw = sum(acc.opening_minor * sign[acc.id] for acc in inputs.accounts)
     return ForecastResult(
@@ -390,6 +454,9 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
         audit,
         tuple(invested),
         tuple(negative),
+        monthly,
+        tuple(vested),
+        tuple(outside),
     )
 
 

@@ -44,6 +44,7 @@ from .engine.forecast import (
     forecast,
     scenario,
 )
+from .engine.forecast_runs import make_run
 from .engine.goals import NEEDS_START, GoalStatus, projected_month, value_of
 from .engine.loan import schedule
 from .engine.portfolio import AccountPortfolio, portfolios
@@ -545,6 +546,16 @@ def _median(values: list[int]) -> int:
     return round(statistics.median(values)) if values else 0
 
 
+EMPLOYER_PENSION_KEY = "forecast.employer_pension_minor"  # CHF centimes a month
+
+
+def employer_pension_minor(repository: Repository) -> int:
+    """The employer's monthly pillar 2 contribution, from the pension fund's certificate
+    (not on the payslip); 0 when not set."""
+    stored = repository.get_setting(EMPLOYER_PENSION_KEY)
+    return int(stored) if stored else 0
+
+
 def forecast_inputs(repository: Repository, today: date | None = None) -> ForecastInputs | None:
     """What the forecast starts from: the latest balance sheet, the payslips, the fixed costs,
     the card spending, the SCPI loan and the matching shares still to vest. None without a
@@ -624,6 +635,7 @@ def forecast_inputs(repository: Repository, today: date | None = None) -> Foreca
         salary_minor=salary,
         bonus=(bonus.month_number, bonus.extra_minor) if bonus else None,
         pension_minor=_median([s.pension_minor for s in recent]),
+        employer_pension_minor=employer_pension_minor(repository),
         pension_account_id=pension_account,
         equity_minor=_median([s.equity_minor for s in recent]),
         equity_account_id=equity_account if equity_account in known else None,
@@ -633,6 +645,9 @@ def forecast_inputs(repository: Repository, today: date | None = None) -> Foreca
         loan_months=loan_months,
         scpi_monthly_minor=round(scpi / 12),
         vesting=vesting,
+        planned=[
+            (f.flow_date, f.signed_minor) for f in repository.planned_flows() if f.flow_date > start
+        ],
     )
 
 
@@ -648,6 +663,27 @@ def forecast_scenarios(
     results = [forecast(inputs, scenario(base, n), n) for n in (PESSIMISTIC, BASELINE, OPTIMISTIC)]
     results += [forecast(inputs, a, name) for _, name, a in repository.saved_scenarios()]
     return results
+
+
+def record_forecast_run(
+    repository: Repository, today: date | None = None, only_existing: bool = False
+) -> date | None:
+    """Store the baseline forecast from the latest balance sheet (docs/goals.md). Call after
+    a change to the balance sheet: only the latest one has its run (re)made, so the runs of
+    earlier balance sheets stay as they were made. ``only_existing``: remake the latest
+    balance sheet's run if it has one, never start a new one (a single balance edited between
+    monthly updates). Returns the date of the run written, else None."""
+    inputs = forecast_inputs(repository, today)
+    if inputs is None:
+        return None
+    snapshots = repository.list_snapshots()
+    if snapshots and snapshots[-1].snapshot_date > inputs.start:
+        return None  # a later balance sheet without entries: nothing to start from
+    if only_existing and inputs.start not in {r.snapshot_date for r in repository.forecast_runs()}:
+        return None
+    base = scenario(repository.forecast_assumptions(), BASELINE)
+    repository.save_forecast_run(make_run(inputs, base, today or date.today()))
+    return inputs.start
 
 
 @dataclass(frozen=True)

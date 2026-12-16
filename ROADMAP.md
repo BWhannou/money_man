@@ -539,13 +539,17 @@ Specification: `docs/forecast.md` (schema 017).
   status found from the data (portal export, prices, balance sheet, payslip, SCPI
   distribution, card statement, cash projection) or ticked by hand (setting
   `checklist.YYYY-MM`; no schema change);
-- [ ] Goals screen (specification: `docs/goals.md`, schema 018): yearly goals with quarterly
+- [ ] Goals screen (specification: `docs/goals.md`, schema 019): yearly goals with quarterly
   and monthly milestones from a plan frozen at the start of the year, effort goals (invested,
   saved, saving rate, spending cap, money given), the saved/market split, the landing at
   year end, the monthly action linked to the cash projection;
-- [ ] forecast trust: planned one-off flows and the employer pension contribution in the
-  forecast, a monthly audit, a stored forecast run per monthly update and the forecast check
-  (expected against actual, split into saving and market).
+- [x] forecast trust, step 1: the one-off flows of the cash projection and the employer's
+  pension contribution (pension fund certificate, a setting) in the forecast; the audit kept
+  per month;
+- [x] forecast runs (schema 018): the baseline forecast from each monthly update's balance
+  sheet, 24 months, frozen once a newer balance sheet exists;
+- [ ] forecast trust, next: the forecast check (expected against actual, split into saving
+  and market), once three months of runs exist; the "not explained" check.
 
 #### Phase 6 - Stochastic forecasting
 

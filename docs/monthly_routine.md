@@ -38,7 +38,10 @@ transfer or top-up.
    it changed. The EUR/CHF rate comes with the price fetch; the loan follows its schedule.
 4. **Monthly update.** On Balance sheet, "Monthly update": type each bank, card and pension
    balance; check the pre-filled lines (investments at their prices, SCPI, loan, UBS shares);
-   save. An empty field keeps the previous value, marked "not updated".
+   save. An empty field keeps the previous value, marked "not updated". Saving also stores
+   the forecast made from this balance sheet (Forecast screen, "Forecast runs kept"), to be
+   compared later with what happens. The forecast uses the payslips, fixed costs and planned
+   payments known at that moment.
 5. **Other money moved between your own accounts** (e.g. savings to current account, a card
    repayment): record it on Transfers. Otherwise the Flows screen counts it as saving or
    spending.

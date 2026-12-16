@@ -7,6 +7,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from ..engine.forecast import METHODS, Assumptions
+from ..engine.forecast_runs import ForecastRun
 from ..engine.goals import METRICS, NEEDS_ACCOUNT, NEEDS_START, Goal
 from .database import Database
 from .errors import RefusedChangeError
@@ -97,6 +98,37 @@ class ForecastMixin:
     def delete_scenario(self, scenario_id: str) -> None:
         with self.connection:
             self.connection.execute("DELETE FROM scenarios WHERE id = ?", (scenario_id,))
+
+    # --- Goals ---------------------------------------------------------------------------------
+
+    # --- Forecast runs -------------------------------------------------------------------------
+
+    def forecast_runs(self) -> list[ForecastRun]:
+        """Every stored run, oldest balance sheet first."""
+        return [
+            ForecastRun.from_stored(date.fromisoformat(r[0]), date.fromisoformat(r[1]), r[2], r[3])
+            for r in self.connection.execute(
+                "SELECT snapshot_date, made_on, assumptions, months FROM forecast_runs "
+                "ORDER BY snapshot_date"
+            )
+        ]
+
+    def save_forecast_run(self, run: ForecastRun) -> None:
+        """Store the run of its balance sheet, replacing one made earlier from it."""
+        with self.connection:
+            self.connection.execute(
+                "INSERT INTO forecast_runs(id, snapshot_date, made_on, assumptions, months) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(snapshot_date) DO UPDATE SET "
+                "made_on = excluded.made_on, assumptions = excluded.assumptions, "
+                "months = excluded.months, updated_at = CURRENT_TIMESTAMP",
+                (
+                    str(uuid.uuid4()),
+                    run.snapshot_date.isoformat(),
+                    run.made_on.isoformat(),
+                    run.assumptions.to_json(),
+                    run.months_json(),
+                ),
+            )
 
     # --- Goals ---------------------------------------------------------------------------------
 
