@@ -607,3 +607,21 @@ def test_budget_cash_flow_statement(app, tmp_path: Path) -> None:
     assert "CHF 3'316.00" in texts  # net pay
     assert "CHF 900.00" in texts  # SCPI distribution at 0.90
     assert any(t.startswith("Missing: 1 payslip(s) for 6 month(s)") for t in texts)
+
+
+def test_balance_sheet_screen(app) -> None:
+    context, _, _ = app
+    context.show(view("Balance sheet"))
+    texts = [c.value for c in walk(context.body) if isinstance(c, ft.Text)]
+    assert "Net worth on 2026-11-30" in texts
+    assert "+CHF 500.00 since 2026-10-31" in texts
+    assert "1 of 2 accounts updated since 2026-10-31" in texts  # the fund was carried over
+    assert texts.count("not updated") == 1
+    menu = next(c for c in walk(context.body) if isinstance(c, ft.PopupMenuButton))
+    labels = [item.content for item in menu.items if item.content]
+    assert labels == [
+        "Update a balance",
+        "Add account",
+        "Show archived accounts",
+        "Delete this snapshot",
+    ]

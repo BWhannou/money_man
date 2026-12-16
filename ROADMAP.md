@@ -557,6 +557,10 @@ Specification: `docs/forecast.md` (schema 017).
   month and year to date.
 - [x] Overview: the balance sheet table removed; the account detail is on the Balance sheet
   screen.
+- [x] Balance sheet screen restyled: net worth, assets and liabilities tiles; how many accounts
+  were updated since the previous snapshot; groups shaded with their share of the side;
+  changes in green or red by their effect on net worth; "not updated" as a badge; zero
+  balances greyed; the less used actions in a "More" menu.
 
 #### Phase 6 - Stochastic forecasting
 
