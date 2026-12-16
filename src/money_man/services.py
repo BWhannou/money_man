@@ -449,13 +449,19 @@ class SavingCheck:
 class CashFlowView:
     month: str
     month_inputs: PeriodInputs
-    year_inputs: PeriodInputs  # January to ``month``
+    year_inputs: PeriodInputs  # January to ``year_to``
     year_months: int
     unvested: Unvested | None = None  # at the month's end: contingent, not counted
     granted_month: Granted | None = None  # matching shares granted: contingent, not counted
     granted_year: Granted | None = None
     month_check: SavingCheck | None = None  # the statement's saving against the balance sheets
     year_check: SavingCheck | None = None
+    year_to: str = ""  # the year column's last month: ``month``, or the last with a payslip
+
+    @property
+    def incomplete(self) -> bool:
+        """The month has no payslip yet: its costs are in, its income is not."""
+        return self.month_inputs.payslip_count == 0
 
     @property
     def month_statement(self) -> Statement:
@@ -495,18 +501,27 @@ def cash_flow_view(repository: Repository, month: str) -> CashFlowView:
     year, number = month[:4], int(month[5:7])
     months = [f"{year}-{m:02d}" for m in range(1, number + 1)]
     inputs = [month_inputs(repository, m) for m in months]
+    # The year column stops at the last month with a payslip: a month whose payslip is not
+    # in yet has its costs without its income.
+    k = len(months)
+    if any(i.payslip_count for i in inputs):
+        while k > 1 and inputs[k - 1].payslip_count == 0:
+            k -= 1
+    year_inputs = add(inputs[:k])
     last = monthrange(int(year), number)[1]
     unvested = unvested_shares(repository, date(int(year), number, last))
+    month_saving = statement(inputs[-1]).saving_minor
     return CashFlowView(
         month,
         inputs[-1],
-        add(inputs),
-        len(months),
+        year_inputs,
+        k,
         unvested,
         granted_shares(repository, [month]),
-        granted_shares(repository, months),
-        saving_check(repository, [month], statement(inputs[-1]).saving_minor),
-        saving_check(repository, months, statement(add(inputs)).saving_minor, whole_start=True),
+        granted_shares(repository, months[:k]),
+        saving_check(repository, [month], month_saving) if inputs[-1].payslip_count else None,
+        saving_check(repository, months[:k], statement(year_inputs).saving_minor, whole_start=True),
+        months[k - 1],
     )
 
 

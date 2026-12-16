@@ -1,5 +1,6 @@
 """Cash flow screen: the month's cash flow statement (earned, spent, saved) and its imports."""
 
+import calendar
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -28,7 +29,14 @@ SECTIONS = (
 ROLES = (("spending", "Spending"), ("saving", "Saving"), ("investment", "Investment"))
 
 
-def _row(label: str, cells: list[str], bold: bool = False, muted: bool = False) -> ft.Control:
+def _row(
+    label: str,
+    cells: list[str],
+    bold: bool = False,
+    muted: bool = False,
+    muted_cells: tuple[bool, ...] = (),
+) -> ft.Control:
+    greyed = [muted or (i < len(muted_cells) and muted_cells[i]) for i in range(len(cells))]
     return ft.Row(
         [
             ft.Text(
@@ -39,7 +47,9 @@ def _row(label: str, cells: list[str], bold: bool = False, muted: bool = False) 
                 color=TEXT_SECONDARY if muted else None,
             )
         ]
-        + [money_cell(text, 140, bold=bold, muted=muted) for text in cells],
+        + [
+            money_cell(text, 140, bold=bold, muted=g) for text, g in zip(cells, greyed, strict=True)
+        ],
         spacing=8,
     )
 
@@ -49,10 +59,17 @@ def _amount(line: Line) -> str:
 
 
 def statement_table(
-    month: Statement, year: Statement, month_label: str, year_label: str
+    month: Statement,
+    year: Statement,
+    month_label: str,
+    year_label: str,
+    month_incomplete: bool = False,
 ) -> list[ft.Control]:
-    """Two columns; the year's lines include every line of the month (the year covers it)."""
-    controls: list[ft.Control] = [_row("", [month_label, year_label], bold=True)]
+    """Two columns; the year's lines include every line of the month (the year covers it),
+    unless the month is incomplete (no payslip yet): then its column is greyed, without
+    shares, and the year stops before it."""
+    grey = (month_incomplete, False)
+    controls: list[ft.Control] = [_row("", [month_label, year_label], bold=True, muted_cells=grey)]
     in_month = {(line.label, line.group): line for line in month.lines}
     for key, title in SECTIONS:
         controls.append(ft.Divider(color=GRID, height=8))
@@ -65,12 +82,13 @@ def statement_table(
                     [_amount(other) if other else "-", _amount(line)],
                     bold=line.total,
                     muted=line.detail,
+                    muted_cells=grey,
                 )
             )
     controls.append(ft.Divider(color=GRID, height=8))
     controls.append(ft.Text("Share of after-tax income", size=14, weight=ft.FontWeight.W_600))
     for role, label in ROLES:
-        rates = [month.rate(role), year.rate(role)]
+        rates = [None if month_incomplete else month.rate(role), year.rate(role)]
         controls.append(_row(label, ["-" if r is None else f"{r:.1%}" for r in rates]))
     return controls
 
@@ -145,12 +163,29 @@ def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
             spacing=12,
         )
     )
+    year = view.month[:4]
+    year_label = f"{year} to date"
+    if view.year_to != view.month:
+        year_label = f"Jan to {calendar.month_abbr[int(view.year_to[5:7])]} {year}"
     controls += statement_table(
         view.month_statement,
         view.year_statement,
-        view.month,
-        f"{view.month[:4]} to date",
+        view.month + (" (incomplete)" if view.incomplete else ""),
+        year_label,
+        view.incomplete,
     )
+    if view.incomplete:
+        controls.append(
+            note(
+                f"{view.month} has no payslip yet: its column (greyed) shows its costs without "
+                "its income, so its saving is not meaningful"
+                + (
+                    f"; the year column stops at {view.year_to}."
+                    if view.year_to != view.month
+                    else "."
+                )
+            )
+        )
     controls += _check_rows(view)
     granted = [g for g in (view.granted_month, view.granted_year) if g is not None]
     if any(g.quantity for g in granted):
@@ -178,8 +213,6 @@ def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
                 )
             )
     gaps = []
-    if view.month_inputs.payslip_count == 0:
-        gaps.append(f"no payslip for {view.month}")
     if view.year_inputs.payslip_count < view.year_months:
         gaps.append(
             f"{view.year_inputs.payslip_count} payslip(s) for {view.year_months} month(s) this year"

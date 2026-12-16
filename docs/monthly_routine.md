@@ -99,7 +99,9 @@ month and for the year to date:
   (docs/cash_flow.md). A note gives the unvested matching shares: contingent, not counted
   until they vest.
 
-A month without a payslip, and a year missing some, are reported under the statement.
+A month without its payslip yet is marked "(incomplete)": its column is greyed, and the year
+column stops at the last month with a payslip. A year missing payslips is reported under
+the statement.
 
 ## Investment accounts: money in and out versus value change
 

@@ -265,3 +265,27 @@ def test_saving_is_checked_against_the_balance_sheets(repo) -> None:
     assert month.kept_minor == 1000_00 - 500_00
     # No balance sheet in the month before: no month check.
     assert cash_flow_view(repository, "2026-10").month_check is None
+
+
+def test_a_month_without_its_payslip_is_incomplete(repo) -> None:
+    import flet as ft
+
+    from money_man.services import cash_flow_view
+    from money_man.ui.cash_flow_view import statement_table
+
+    repository, _ = repo
+    view = cash_flow_view(repository, "2026-12")  # payslips run to November
+    assert view.incomplete and view.year_to == "2026-11" and view.year_months == 11
+    assert view.month_check is None and view.year_check is not None
+    # The year column leaves December's costs out: the same as November's year to date.
+    assert view.year_inputs == cash_flow_view(repository, "2026-11").year_inputs
+    assert not cash_flow_view(repository, "2026-11").incomplete
+
+    rows = statement_table(view.month_statement, view.year_statement, "m", "y", True)
+
+    def share(label: str) -> list[str]:  # the last row of that label: its share
+        row = [r for r in rows if isinstance(r, ft.Row) and r.controls[0].value == label][-1]
+        return [cell.content.value for cell in row.controls[1:]]
+
+    for role in ("Spending", "Saving", "Investment"):
+        assert share(role)[0] == "-" and share(role)[1].endswith("%")

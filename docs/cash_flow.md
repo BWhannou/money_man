@@ -99,8 +99,9 @@ spending. Not done: the gap is mostly unrecorded transfers, not spending.
 - **Accounts for planned purchases** ("Investment for Clothes", Travel, Honeymoon and the
   like) count as investment because of their type, though their money is meant to be
   spent; the purchase later shows as spending. Kept on purpose.
-- **A month without its payslip** shows its costs without its income, so its saving is
-  negative (December before the payslip). Read it once the payslip is in.
+- **A month without its payslip** has its costs without its income. The screen marks it
+  "(incomplete)": its column is greyed, without shares or check, and the year column stops
+  at the last month with a payslip ("Jan to Nov 2026").
 - **The employer's pension contribution** is one amount from one pension certificate: a
   raise or a new contribution rate needs the setting updated (Forecast screen).
 - **Exchange rates and prices:** the SCPI loan's interest and principal use the latest
