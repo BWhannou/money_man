@@ -68,8 +68,10 @@ transfer or top-up.
 11. **Cash projection.** After the balance-sheet update: on payday, make the planned
    transfer to investments (the excess over the ceiling, 1.1 x one month of outflows, at
    the month's low point), or top up before the date shown. Record the buy on Investments. Add known one-off payments (the final tax bill) when they are known.
-12. **Forecast.** Look at the goals and the projected months; once a year, review the
-   assumptions and the allocation weights, and import the new year's objectives sheet.
+12. **Goals.** Look at where each goal stands against its plan and what this month needs
+   (Goals screen; the invested goal's monthly need is also in the checklist's cash step).
+   In December, enter next year's goals and "Make the plan" before 1 January. Once a year,
+   review the forecast's assumptions and allocation weights.
 
 ## The cash flow statement (Cash flow screen)
 

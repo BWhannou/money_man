@@ -171,13 +171,17 @@ def test_forecast_screen(app) -> None:  # noqa: F811
     assert page.last_message == "Allocation saved." and not page.open_alerts
     assert context.read(lambda r: r.forecast_assumptions().allocation) == {ids["fund"]: 100.0}
 
+    # Goals moved to the Goals screen; the Forecast screen points to it.
+    press(find(context.body.content, ft.OutlinedButton, "Open Goals"))
+    assert context.state.view == view("Goals")
     press(find(context.body.content, ft.OutlinedButton, "Add goal"))
     find(page.open_alert, ft.TextField, "Name").value = "Half a million"
-    find(page.open_alert, ft.TextField, "Target (CHF)").value = "500'000"
+    find(page.open_alert, ft.TextField, "Target (CHF; saving rate: %)").value = "500'000"
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert page.last_message == "Half a million saved."
     texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
     assert "Half a million" in texts
+    context.show(view("Forecast"))
 
     press(find(context.body.content, ft.OutlinedButton, "Save as a scenario"))
     find(page.open_alert, ft.TextField, "Scenario name").value = "Lean"

@@ -1,6 +1,7 @@
-"""Goals: progress from the balance sheet, and the month the forecast reaches them.
+"""Goals: what each one measures, progress from the balance sheet, and the month the forecast
+reaches a long-term goal (docs/goals.md).
 
-Metrics:
+Outcome metrics (from the balance sheets):
 - ``net_worth``: net worth >= target;
 - ``net_worth_increase``: net worth - net worth at ``period_start`` >= target;
 - ``account_balance``: the account's balance >= target;
@@ -8,7 +9,23 @@ Metrics:
   (market change and money put in both count);
 - ``debt_balance``: the debt's balance <= target.
 
-The value at ``period_start`` is the latest snapshot on or before it (else the first one).
+Effort metrics (yearly goals only, from what was recorded):
+- ``invested``: money put in since 1 January >= target. Without an account: investment buys
+  less sales, plus fixed saving into investment and pillar 3a accounts. With an account: the
+  buys less sales in it, the fixed saving paid into it, and for the employee-equity account
+  the payslip's equity-plan contributions;
+- ``saved``: the cash flow statement's "saved" since 1 January >= target;
+- ``saving_rate``: the cash flow statement's saving rate, each month >= target;
+- ``spending_cap``: spending of a category (or all spending), each month <= target;
+- ``money_given``: spending of a category since 1 January >= target.
+
+A yearly goal has a ``year``: it runs from 1 January to 31 December, and its milestones come
+from the year's plan (engine/goal_plan.py). A goal without a year is long-term: judged on its
+deadline and the forecast only. The value at ``period_start`` is the latest snapshot on or
+before it (else the first one).
+
+``target_minor`` is in centimes, except for ``saving_rate``: hundredths of a percent
+(35 % = 3500).
 """
 
 from collections.abc import Mapping
@@ -23,9 +40,28 @@ METRICS = {
     "account_balance": "Account balance",
     "account_growth": "Account growth",
     "debt_balance": "Debt balance (at most)",
+    "invested": "Money invested",
+    "saved": "Money saved",
+    "saving_rate": "Saving rate (each month)",
+    "spending_cap": "Spending cap (each month)",
+    "money_given": "Money given (a category)",
 }
 NEEDS_ACCOUNT = ("account_balance", "account_growth", "debt_balance")
+OPTIONAL_ACCOUNT = ("invested",)
 NEEDS_START = ("net_worth_increase", "account_growth")
+SNAPSHOT_METRICS = (
+    "net_worth",
+    "net_worth_increase",
+    "account_balance",
+    "account_growth",
+    "debt_balance",
+)
+FLOW_METRICS = ("invested", "saved", "money_given")  # add up from 1 January
+MONTHLY_METRICS = ("saving_rate", "spending_cap")  # judged month by month
+YEARLY_ONLY = FLOW_METRICS + MONTHLY_METRICS
+NEEDS_CATEGORY = ("money_given",)  # spending_cap: a category, or all spending
+AT_MOST = ("debt_balance", "spending_cap")
+RATE_METRICS = ("saving_rate",)
 
 
 @dataclass(frozen=True)
@@ -39,10 +75,43 @@ class Goal:
     period_start: date | None = None
     deadline: date | None = None
     note: str | None = None
+    year: int | None = None  # a yearly goal (1 January - 31 December); None: long-term
+    category: str | None = None  # spending_cap, money_given
 
     def reached(self, value: int, target: int | None = None) -> bool:
         goal = self.target_minor if target is None else target
-        return value <= goal if self.metric == "debt_balance" else value >= goal
+        return value <= goal if self.metric in AT_MOST else value >= goal
+
+    @property
+    def yearly(self) -> bool:
+        return self.year is not None
+
+
+def yearly_goal(
+    goal_id: str,
+    name: str,
+    metric: str,
+    year: int,
+    target_minor: int,
+    stretch_minor: int | None = None,
+    account_id: str | None = None,
+    category: str | None = None,
+    note: str | None = None,
+) -> Goal:
+    """A goal of the calendar year: start 1 January, deadline 31 December."""
+    return Goal(
+        goal_id,
+        name,
+        metric,
+        account_id,
+        target_minor,
+        stretch_minor,
+        date(year, 1, 1) if metric in NEEDS_START else None,
+        date(year, 12, 31),
+        note,
+        year,
+        category,
+    )
 
 
 @dataclass(frozen=True)
@@ -55,13 +124,13 @@ class GoalStatus:
     @property
     def progress(self) -> float | None:
         """Share of the target reached (debts: not computed)."""
-        if self.goal.metric == "debt_balance" or self.goal.target_minor <= 0:
+        if self.goal.metric in AT_MOST or self.goal.target_minor <= 0:
             return None
         return self.current_minor / self.goal.target_minor
 
 
 def value_of(goal: Goal, balances: Mapping[str, int], net_worth: int, baseline: int) -> int:
-    """The goal's metric from balances (as stored) and net worth."""
+    """A balance-sheet goal's metric from balances (as stored) and net worth."""
     if goal.metric == "net_worth":
         return net_worth
     if goal.metric == "net_worth_increase":
@@ -75,7 +144,10 @@ def value_of(goal: Goal, balances: Mapping[str, int], net_worth: int, baseline: 
 def projected_month(
     goal: Goal, result: ForecastResult, baseline: int, target: int | None = None
 ) -> str | None:
-    """The first forecast month (YYYY-MM) at which the goal is reached; None if never."""
+    """The first forecast month (YYYY-MM) at which a balance-sheet goal is reached; None if
+    never."""
+    if goal.metric not in SNAPSHOT_METRICS:
+        return None
     for month, balances, nw in zip(result.months, result.balances, result.net_worth, strict=True):
         if goal.reached(value_of(goal, balances, nw, baseline), target):
             return month

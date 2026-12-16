@@ -8,8 +8,6 @@ from typing import Any
 
 import flet as ft
 
-from ..config import default_workbook_path
-from ..data.goals_import import read_workbook_goals
 from ..engine.forecast import (
     BASELINE,
     METHOD_LABELS,
@@ -23,16 +21,13 @@ from ..engine.forecast import (
     rate_for,
 )
 from ..engine.forecast_runs import ForecastRun
-from ..engine.goals import METRICS, NEEDS_ACCOUNT, NEEDS_START, Goal
 from ..services import (
     EMPLOYER_PENSION_KEY,
-    GoalView,
     forecast_inputs,
     forecast_scenarios,
-    goal_views,
 )
 from .charts import CATEGORICAL, legend, line_chart, section
-from .forms import parse_amount, parse_date
+from .forms import parse_amount
 from .overview import GRID, TEXT_SECONDARY, tile
 from .overview_model import format_chf
 from .shell import AppContext, dropdown, heading, money_cell, note, text_field
@@ -66,7 +61,6 @@ def forecast_page(ctx: AppContext) -> list[ft.Control]:
         return controls
     base = ctx.read(lambda r: r.forecast_assumptions())
     results = ctx.read(lambda r: forecast_scenarios(r, inputs))
-    goals = ctx.read(lambda r: goal_views(r, results))
 
     horizon = dropdown(
         "Horizon", [(str(h), f"{h} years") for h in HORIZONS], str(base.horizon_years), 160
@@ -96,7 +90,7 @@ def forecast_page(ctx: AppContext) -> list[ft.Control]:
     controls += _chart(results)
     controls += _table(results)
     controls.append(ft.Divider(color=GRID))
-    controls += _goals(ctx, goals, inputs)
+    controls += _goals_pointer(ctx)
     controls.append(ft.Divider(color=GRID))
     controls += _assumptions(ctx, base)
     controls.append(ft.Divider(color=GRID))
@@ -214,236 +208,23 @@ def _table(results: list[ForecastResult]) -> list[ft.Control]:
 # --- Goals ---------------------------------------------------------------------------------
 
 
-def _goal_value(view: GoalView) -> str:
-    goal = view.status.goal
-    text = f"{format_chf(view.status.current_minor)} of {format_chf(goal.target_minor)}"
-    if goal.stretch_minor is not None:
-        text += f" (stretch {format_chf(goal.stretch_minor)})"
-    return text
-
-
-def _when(view: GoalView, inputs: ForecastInputs, results_order: list[str]) -> str:
-    goal = view.status.goal
-    if view.reached_now:
-        stretch = goal.stretch_minor is not None and goal.reached(
-            view.status.current_minor, goal.stretch_minor
-        )
-        return "Reached" + (" (stretch too)" if stretch else "") + f" on {view.status.as_of}."
-    if goal.deadline is not None and goal.deadline.isoformat()[:7] <= inputs.start.isoformat()[:7]:
-        return (
-            f"Not reached on {view.status.as_of}; its deadline {goal.deadline} comes before the "
-            "forecast's first month."
-        )
-    if not view.target_month:
-        return ""
-    parts = [
-        f"{name}: {view.target_month.get(name) or 'not within the horizon'}"
-        for name in results_order
-    ]
-    text = "Reached in " + "; ".join(parts) + "."
-    if view.stretch_month:
-        text += (
-            " Stretch: "
-            + "; ".join(f"{name} {view.stretch_month.get(name) or '-'}" for name in results_order)
-            + "."
-        )
-    if goal.deadline is not None:
-        base = view.target_month.get(BASELINE)
-        late = base is None or base > goal.deadline.isoformat()[:7]
-        text += f" Deadline {goal.deadline}" + (" (missed in the baseline)." if late else ".")
-    return text
-
-
-def _goals(ctx: AppContext, goals: list[GoalView], inputs: ForecastInputs) -> list[ft.Control]:
-    names = ctx.read(lambda r: {a.id: a.name for a in r.list_accounts()})
-    order = ["Pessimistic", BASELINE, "Optimistic"]
+def _goals_pointer(ctx: AppContext) -> list[ft.Control]:
+    labels = [p[0] for p in ctx.pages]
     controls = section(
         "Goals",
-        "Progress on the latest balance sheet, and the month each scenario reaches the goal. "
-        "A growth or an increase counts from the balance sheet on or before its start.",
+        "The year's goals, their plan and where they stand, and the long-term goals with the "
+        "month each scenario reaches them, are on the Goals screen.",
     )
-    controls.append(
-        ft.Row(
-            [
-                ft.OutlinedButton(
-                    content="Add goal", icon=ft.Icons.ADD, on_click=lambda _: goal_dialog(ctx)
-                ),
-                ft.OutlinedButton(
-                    content="Import goals from the workbook",
-                    icon=ft.Icons.UPLOAD_FILE,
-                    on_click=lambda _: import_goals(ctx),
-                ),
-            ],
-            spacing=12,
-        )
-    )
-    if not goals:
-        controls.append(note("No goal yet."))
-    for view in goals:
-        goal = view.status.goal
-        what = METRICS[goal.metric]
-        if goal.account_id:
-            what += f": {names.get(goal.account_id, '?')}"
-        if goal.period_start:
-            what += f" since {goal.period_start}"
-        progress = view.status.progress
+    if "Goals" in labels:
+        index = labels.index("Goals")
         controls.append(
-            ft.Row(
-                [
-                    ft.Column(
-                        [
-                            ft.Text(goal.name, size=14, weight=ft.FontWeight.W_600),
-                            ft.Text(what, size=12, color=TEXT_SECONDARY),
-                        ],
-                        spacing=2,
-                        width=260,
-                    ),
-                    ft.Column(
-                        [
-                            ft.Text(_goal_value(view), size=13),
-                            ft.ProgressBar(
-                                value=max(0.0, min(progress, 1.0)) if progress is not None else 0,
-                                width=240,
-                                color=CATEGORICAL[0],
-                                bgcolor=GRID,
-                            ),
-                        ],
-                        spacing=4,
-                        width=260,
-                    ),
-                    ft.Text(_when(view, inputs, order), size=12, width=420),
-                    ft.IconButton(
-                        icon=ft.Icons.EDIT_OUTLINED,
-                        tooltip="Edit",
-                        on_click=lambda _, g=goal: goal_dialog(ctx, g),
-                    ),
-                    ft.IconButton(
-                        icon=ft.Icons.DELETE_OUTLINE,
-                        tooltip="Delete",
-                        on_click=lambda _, g=goal: ctx.confirm(
-                            "Delete goal",
-                            f"Delete the goal {g.name}?",
-                            lambda: ctx.change(lambda r: r.delete_goal(g.id), "Deleted."),
-                            "Delete",
-                        ),
-                    ),
-                ],
-                spacing=12,
-                vertical_alignment=ft.CrossAxisAlignment.START,
+            ft.OutlinedButton(
+                content="Open Goals",
+                icon=ft.Icons.FLAG_OUTLINED,
+                on_click=lambda _: ctx.show(index),
             )
         )
     return controls
-
-
-def goal_dialog(ctx: AppContext, goal: Goal | None = None) -> None:
-    accounts = ctx.read(lambda r: r.list_accounts(include_archived=False))
-    name = text_field("Name", goal.name if goal else "")
-    metric = dropdown("Measure", list(METRICS.items()), goal.metric if goal else "net_worth", 320)
-    account = dropdown(
-        "Account (balance, growth or debt)",
-        [(a.id, a.name) for a in accounts],
-        goal.account_id if goal else None,
-        380,
-    )
-    target = text_field("Target (CHF)", f"{goal.target_minor / 100:.2f}" if goal else "", width=200)
-    stretch = text_field(
-        "Stretch target (CHF, optional)",
-        f"{goal.stretch_minor / 100:.2f}" if goal and goal.stretch_minor is not None else "",
-        width=260,
-    )
-    start = text_field(
-        "Start of the period (YYYY-MM-DD; increase, growth)",
-        goal.period_start.isoformat() if goal and goal.period_start else "",
-        width=380,
-    )
-    deadline = text_field(
-        "Deadline (YYYY-MM-DD, optional)",
-        goal.deadline.isoformat() if goal and goal.deadline else "",
-        width=260,
-    )
-
-    def save() -> bool:
-        stretch_text = (stretch.value or "").strip()
-        start_text = (start.value or "").strip()
-        deadline_text = (deadline.value or "").strip()
-        new = Goal(
-            goal.id if goal else "",
-            name.value or "",
-            metric.value or "net_worth",
-            account.value,
-            parse_amount(target.value or ""),
-            parse_amount(stretch_text) if stretch_text else None,
-            parse_date(start_text) if start_text else None,
-            parse_date(deadline_text) if deadline_text else None,
-            goal.note if goal else None,
-        )
-        return ctx.change(lambda r: r.save_goal(new), f"{new.name.strip()} saved.") is not None
-
-    ctx.form(
-        "Edit goal" if goal else "Add goal",
-        [
-            name,
-            metric,
-            account,
-            target,
-            stretch,
-            start,
-            deadline,
-            note(
-                f"The account is used by: {', '.join(METRICS[m] for m in NEEDS_ACCOUNT)}. The "
-                f"start, by: {', '.join(METRICS[m] for m in NEEDS_START)}. A debt goal is "
-                "reached when the debt is at most the target."
-            ),
-        ],
-        save,
-    )
-
-
-def import_goals(ctx: AppContext) -> None:
-    path = default_workbook_path()
-    if not path.exists():
-        ctx.notify(f"Workbook not found: {path}", error=True)
-        return
-    accounts = ctx.read(lambda r: [(a.id, a.name) for a in r.list_accounts(include_archived=False)])
-    names = dict(accounts)
-    try:
-        staged = read_workbook_goals(path, accounts)
-    except (OSError, ValueError) as error:
-        ctx.notify(f"Could not read the workbook: {error}", error=True)
-        return
-    if staged is None or not staged.goals:
-        ctx.notify("No 'YYYY Objectives' sheet with goals in the workbook.", error=True)
-        return
-    lines: list[ft.Control] = []
-    for g in staged.goals:
-        text = f"{g.name}: {METRICS[g.metric]}"
-        if g.account_id:
-            text += f" of {names.get(g.account_id, '?')}"
-        if g.period_start:
-            text += f" since {g.period_start}"
-        text += f", target {format_chf(g.target_minor)}"
-        if g.stretch_minor is not None:
-            text += f", stretch {format_chf(g.stretch_minor)}"
-        text += f", by {g.deadline}."
-        lines.append(ft.Text(text, size=13))
-    if staged.skipped:
-        lines.append(
-            note("Skipped (no measure or account found): " + "; ".join(staged.skipped) + ".")
-        )
-    lines.append(note("Importing again updates the same goals. A backup is made first."))
-    ctx.form(
-        f"Goals of {staged.year}",
-        lines,
-        lambda: (
-            ctx.change(
-                lambda r: r.commit_goals(staged.goals), f"{len(staged.goals)} goal(s) imported."
-            )
-            is not None
-        ),
-    )
-
-
-# --- Assumptions and scenarios ---------------------------------------------------------------
 
 
 def _assumptions(ctx: AppContext, base: Assumptions) -> list[ft.Control]:

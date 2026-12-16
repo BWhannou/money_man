@@ -14,6 +14,7 @@ from .ui.data_page import data_page
 from .ui.equity_page import equity_page
 from .ui.flows_page import flows_page
 from .ui.forecast_page import forecast_page
+from .ui.goals_page import goals_page
 from .ui.investments_page import investments_page
 from .ui.overview import SURFACE, TEXT_PRIMARY, TEXT_SECONDARY, overview_view
 from .ui.overview_model import build_overview
@@ -49,6 +50,7 @@ def overview_page(ctx: AppContext) -> list[ft.Control]:
 PAGES = [
     ("Overview", ft.Icons.DASHBOARD, overview_page),
     ("This month", ft.Icons.CHECKLIST, checklist_page),
+    ("Goals", ft.Icons.FLAG_OUTLINED, goals_page),
     ("Balance sheet", ft.Icons.ACCOUNT_BALANCE, balance_page),
     ("Cash flow", ft.Icons.PIE_CHART_OUTLINE, cash_flow_page),
     ("Cash projection", ft.Icons.TIMELINE, cash_projection_page),

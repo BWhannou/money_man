@@ -1,4 +1,44 @@
-# Goals (specification, not built yet)
+# Goals
+
+Built on 2026-12-16 (schema 019), except the per-goal chart of the Year view, the forecast
+check and the "not explained" check: see "Delivery order". Code: `engine/goals.py`,
+`engine/goal_plan.py`, `goal_board.py`, `ui/goals_page.py`, `data/forecast_store.py`.
+
+## As built: where it differs from the first draft
+
+- **A plan stores a shape, not amounts.** Each yearly goal has its own plan (a goal added in
+  June is planned from June): the share of the way expected at each month-end, the change
+  already made when the plan was made, and the forecast's saving path. The amounts follow
+  the target, so editing a target moves the milestones but not their timing. A re-plan
+  keeps the earlier plan, inactive, with its reason.
+- **Saved and market:** the saved part is the cash flow statement's "saved" (payslips,
+  card, fixed costs) since 1 January, months with a payslip only; the rest of the change is
+  shown as "market and other" (market, vesting, the employer's pension contribution, and
+  any spending the app does not see). The Flows screen's estimates were not used: for an
+  account without recorded trades they count market moves as saving. The plan's saving
+  comes from the forecast, without the employer's contribution and the vesting, so both
+  sides count the same thing.
+- **Tolerance:** 2 % of the year's target *change* (for a level goal such as a net worth of
+  500k: of the rise the year asks for, not of 500k).
+- **Spending cap:** on all spending, one category, or the card's total (all its
+  categories). A saving-rate target is stored in hundredths of a percent (35 % = 3500).
+- **Money invested into one account** (optional): the buys less sales in it, the fixed
+  saving paid into it, and for the employee-equity account the payslip's equity-plan
+  contributions (not the vesting shares); its plan follows that account's forecast (the
+  allocation's surplus and the standing orders into it). Without an account: all investment
+  and pillar 3a accounts together.
+- **Before 1 January the plan is updated, not re-planned:** "Update the plan" remakes it from
+  the latest balance sheet without a reason, and it does not count as a re-plan. From
+  1 January, a change needs "Re-plan" with a reason. A first plan made during the year is
+  not a re-plan either.
+- **Long-term goals** are on the Goals screen too, with the month each scenario reaches
+  them; the Forecast screen only links to the Goals screen.
+- **The year's actual values:** balance-sheet goals on the latest balance sheet; money
+  invested up to today (recorded trades, and fixed saving into investment and pillar 3a
+  accounts on their pay day); the cash flow goals from each complete month, and the running
+  month once its payslip is in.
+- **Landing:** money given lands at its run rate (so far / months done x 12); the others at
+  the actual change plus the forecast (pessimistic, baseline, optimistic) to 31 December.
 
 A **Goals** screen that answers three questions each month:
 
@@ -9,7 +49,17 @@ A **Goals** screen that answers three questions each month:
 Goals move out of the Forecast screen. The Forecast screen keeps the long-term picture; the
 Goals screen judges the current year against a plan fixed at its start. Code to come:
 `engine/goals.py` (extended), `engine/goal_plan.py`, `services.goal_board`,
-`ui/goals_page.py`; schema 018.
+`ui/goals_page.py`; schema 019 (018 holds the forecast runs, built).
+
+## Decisions (2026-12-16)
+
+| Topic | Decision |
+|---|---|
+| Goal year | The calendar year, 1 January to 31 December |
+| When the plan is made | In December, before 1 January, for the coming year |
+| Tolerance | 2 % of the year's target (on track within ± 2 %) |
+| Bonus | The plan includes it, from last year's bonus month and amount |
+| Unvested matching shares | Count in net-worth goals only once vested, at their delivered value |
 
 ## Principles
 
@@ -53,12 +103,19 @@ forecast only (no milestones) and shown in its own section, "Long-term goals".
 
 ### When the plan is made
 
-On the first visit to the Goals screen in a year (or when a goal is added during the year), the
-app offers to **make the plan**: it runs the baseline forecast from the latest balance sheet of
-the previous year (31 December or the closest snapshot before 1 January) and stores, for each
-goal, the expected value at each month-end of the year (table `goal_plan_months`). A goal added
-in the year is planned from the latest balance sheet, and its milestones before that date are
-the actual values.
+The plan of year Y is made **in December of Y - 1**, once the next year's goals are entered.
+From 1 December the Goals screen offers "Plan next year" (and the This month checklist adds
+the step in December). The app runs the baseline forecast from the latest balance sheet
+(December's monthly update) through 31 December of Y and stores, for each goal, the expected
+value at each month-end of Y (table `goal_plan_months`). The forecast's months of December
+Y - 1 are only the run-up: the milestones start from its value at 31 December Y - 1.
+
+- The actual starting point of the year is the latest balance sheet on or before 1 January
+  (the December update); an increase or a growth is measured from it.
+- Not planned by 1 January: the screen asks for the plan at its first visit in January, made
+  from the latest balance sheet in the same way, and shows the plan's date.
+- A goal added during the year is planned from the latest balance sheet; its milestones before
+  that date are the actual values.
 
 **Re-planning** is explicit: a button, a required reason ("salary changed", "moved house"),
 and the old plan kept in the history. The screen shows the date of the plan in use and how
@@ -125,7 +182,8 @@ saved   = the external flows of the Flows screen over the year (money that enter
           your accounts from outside: salary kept, spending), net of transfers
 market  = the valuation changes (investment accounts from the recorded trades, the employer
           shares, the SCPI value, interest)
-vesting = matching shares vested (an income, but not cash saved)
+vesting = matching shares vested, at their delivered value (an income, but not cash
+          saved); unvested ones count nowhere until they vest
 other   = what the snapshots cannot split (low-confidence flows), shown as is
 ```
 
@@ -168,9 +226,15 @@ From `docs/forecast.md`, "Limits", the forecast is biased in known directions:
 
 ### 2. Track the forecast against what happened
 
-Each month, when the balance sheet is saved, the app stores the baseline forecast it would
-make from that date (table `forecast_runs`: date, assumptions, the monthly net worth and the
-monthly audit totals for 24 months). Later, the Goals screen shows a **Forecast check**:
+**Built (schema 018):** saving the Monthly update stores the baseline forecast made from that
+balance sheet (table `forecast_runs`: the balance sheet's date, the day made, the
+assumptions, and for 24 months the net worth, income, spending and valuation change;
+`engine/forecast_runs.py`, `services.record_forecast_run`). A balance edited with the pencil
+remakes the run of the latest balance sheet if it has one, and never starts one. Once a
+newer balance sheet exists the run is frozen, so later knowledge (a payslip, a new fixed
+cost) never leaks into it. The Forecast screen says how many runs are kept.
+
+Later, the Goals screen shows a **Forecast check**:
 
 | Made on | Horizon | Expected net worth | Actual | Gap | Saving gap | Market gap |
 |---|---|---|---|---|---|---|
@@ -195,7 +259,7 @@ market only; saving stays deterministic, checked by the forecast check above.
 ## Screen
 
 ```text
-GOALS 2026                Plan of 2026-01-01 (re-planned once: salary change, 2026-04-01)
+GOALS 2026                Plan of 2025-12-20 (re-planned once: salary change, 2026-04-01)
                           Balance sheet of 2026-12-14          [Year | Quarter | Month]
 
 Net worth +40k     ████████████████░░  +36.2k  plan +38.5k   Behind 2.3k
@@ -220,10 +284,13 @@ Forecast check     made 2026-06-30: expected 412k, actual 405k (-1.7 %: saving -
   past quarters of the year as ✓ or the gap.
 - **Month** view: this month's expected change per goal and what has happened so far; the
   monthly action.
-- Goals are added, edited and imported (the `YYYY Objectives` sheet) here; the Forecast screen
-  keeps a link to the Goals screen and the projected month per scenario for long-term goals.
+- Goals are added, edited and imported (the `YYYY Objectives` sheet) here, and the long-term
+  goals are listed with the month each scenario reaches them; the Forecast screen links here.
 
-## Schema 018
+## Schema 019
+
+Schema 018 (`forecast_runs`) is built; see "Track the forecast against what happened" and
+`docs/data_dictionary.md`.
 
 - `goals`: rebuilt (a new metric list cannot be added to the CHECK in SQLite) with columns
   `year INTEGER` (null for a long-term goal), `category_id` (for the spending and giving
@@ -232,18 +299,20 @@ Forecast check     made 2026-06-30: expected 412k, actual 405k (-1.7 %: saving -
   `reason`, `superseded_by`.
 - `goal_plan_months`: `plan_id`, `goal_id`, `month` (YYYY-MM), `expected_minor`,
   `expected_saved_minor`, `expected_market_minor`.
-- `forecast_runs`: `id`, `made_on`, `snapshot_date` (unique), `assumptions` (JSON),
-  `months` (JSON: month, net worth, saved, market for 24 months).
 - `docs/data_dictionary.md` updated.
 
 ## Delivery order
 
 1. Forecast: planned flows, employer pension contribution, monthly audit (trust, step 1).
-2. Store a `forecast_runs` row with each monthly update.
-3. New metrics (`invested`, `saved`, `saving_rate`, `spending_cap`, `money_given`), schema 018.
-4. Plans and milestones, status, landing; the Goals screen with the Year view.
+   Done.
+2. Store a `forecast_runs` row with each monthly update. Done (schema 018).
+3. New metrics (`invested`, `saved`, `saving_rate`, `spending_cap`, `money_given`), schema 019.
+   Done.
+4. Plans and milestones, status, landing; the Goals screen with the Year view; "Plan next
+   year" from 1 December, and the matching December step in the This month checklist.
+   Done, except the small chart per goal in the Year view (not built).
 5. Effort/market split; Quarter and Month views; the monthly action and its link to the
-   checklist.
+   checklist. Done.
 6. The forecast check, once three months of runs exist.
 7. The "not explained" check, and its average as a forecast spending line.
 8. Phase 6: probability per goal.
@@ -252,12 +321,4 @@ Forecast check     made 2026-06-30: expected 412k, actual 405k (-1.7 %: saving -
 mid-month date, the landing, the saved/market split (adds up to the change), and the needed
 monthly amount; a re-plan keeps the old plan; a goal added in June is planned from June.
 
-## Open questions
-
-- **When the plan is made:** on 1 January from the December balance sheet (proposed), or on a
-  date you choose (for example after the January payslip, which gives the year's salary).
-- **Tolerance:** 2 % of the year's target, or a fixed amount (CHF 1'000)?
-- **Bonus:** the plan assumes last year's bonus. Plan with it (proposed), or plan without it and
-  count it as a surplus when it comes?
-- **Unvested matching shares:** count in net-worth goals at vesting only (proposed, as today),
-  or at their value after withholding from the grant?
+The questions of the first draft are answered under "Decisions".

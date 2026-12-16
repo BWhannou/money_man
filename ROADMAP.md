@@ -539,10 +539,12 @@ Specification: `docs/forecast.md` (schema 017).
   status found from the data (portal export, prices, balance sheet, payslip, SCPI
   distribution, card statement, cash projection) or ticked by hand (setting
   `checklist.YYYY-MM`; no schema change);
-- [ ] Goals screen (specification: `docs/goals.md`, schema 019): yearly goals with quarterly
-  and monthly milestones from a plan frozen at the start of the year, effort goals (invested,
-  saved, saving rate, spending cap, money given), the saved/market split, the landing at
-  year end, the monthly action linked to the cash projection;
+- [x] Goals screen (`docs/goals.md`, schema 019): yearly goals with quarterly and monthly
+  milestones from a plan per goal (made in December, or from the latest balance sheet when
+  added later; re-plan with a reason), effort goals (invested, saved, saving rate, spending
+  cap, money given), the saved/market split, the landing at year end, the monthly action
+  (also in the checklist), the December "Plan next year" checklist step, long-term goals.
+  Not built: the small chart per goal of the Year view;
 - [x] forecast trust, step 1: the one-off flows of the cash projection and the employer's
   pension contribution (pension fund certificate, a setting) in the forecast; the audit kept
   per month;

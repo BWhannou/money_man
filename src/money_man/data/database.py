@@ -723,6 +723,66 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         );
         """,
     ),
+    (
+        "019_goals_by_year",
+        """
+        -- Goals by calendar year, effort metrics, and the plan of each yearly goal
+        -- (docs/goals.md). year: the goal runs from 1 January to 31 December of it; NULL: a
+        -- long-term goal. category: the spending category of spending_cap (NULL: all
+        -- spending) and money_given. saving_rate targets are in hundredths of a percent.
+        CREATE TABLE goals_019 (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            metric TEXT NOT NULL CHECK (metric IN ('net_worth', 'net_worth_increase',
+                'account_balance', 'account_growth', 'debt_balance', 'invested', 'saved',
+                'saving_rate', 'spending_cap', 'money_given')),
+            account_id TEXT REFERENCES accounts(id),
+            category TEXT,
+            year INTEGER,
+            target_minor INTEGER NOT NULL,
+            stretch_minor INTEGER,
+            period_start TEXT,
+            deadline TEXT,
+            note TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (metric NOT IN ('account_balance', 'account_growth', 'debt_balance')
+                OR account_id IS NOT NULL),
+            CHECK (metric NOT IN ('net_worth_increase', 'account_growth')
+                OR period_start IS NOT NULL),
+            CHECK (metric NOT IN ('invested', 'saved', 'saving_rate', 'spending_cap',
+                'money_given') OR year IS NOT NULL),
+            CHECK (metric <> 'money_given' OR category IS NOT NULL)
+        );
+        INSERT INTO goals_019(id, name, metric, account_id, year, target_minor, stretch_minor,
+            period_start, deadline, note, created_at)
+        SELECT id, name, metric, account_id,
+            CASE WHEN substr(deadline, 6) = '12-31'
+                AND (period_start IS NULL OR period_start = substr(deadline, 1, 4) || '-01-01')
+                THEN CAST(substr(deadline, 1, 4) AS INTEGER) END,
+            target_minor, stretch_minor, period_start, deadline, note, created_at
+        FROM goals;
+        DROP TABLE goals;
+        ALTER TABLE goals_019 RENAME TO goals;
+
+        -- One plan per yearly goal in use (active = 1); earlier ones kept (active = 0).
+        -- months: JSON [[YYYY-MM, share of the way, forecast saving since the start or
+        -- null], ...] for the year's month-ends after from_snapshot_date's month.
+        CREATE TABLE goal_plans (
+            id TEXT PRIMARY KEY,
+            goal_id TEXT NOT NULL REFERENCES goals(id),
+            year INTEGER NOT NULL,
+            made_on TEXT NOT NULL,
+            from_snapshot_date TEXT NOT NULL,
+            start_change_minor INTEGER NOT NULL,
+            months TEXT NOT NULL,
+            linear INTEGER NOT NULL CHECK (linear IN (0, 1)),
+            reason TEXT,
+            active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX goal_plans_goal ON goal_plans(goal_id, active);
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

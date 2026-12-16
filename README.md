@@ -50,10 +50,13 @@ money-man-import-scpi-income    # preview the workbook's SCPI distributions in C
                                 # prices only come from Yahoo; positions change with Buy/Sell
 ```
 
-The app has twelve screens: **Overview** (net worth, quarterly change, key ratios, and the structure of the
+The app has thirteen screens: **Overview** (net worth, quarterly change, key ratios, and the structure of the
 balance sheet: owned and owed, yearly change, liquidity, allocation), **This month** (the monthly
 routine as a checklist: each step done, to do, or not due yet, found from the data where the app
-can see it, else ticked; a button to each step's screen), **Balance sheet** ("Monthly
+can see it, else ticked; a button to each step's screen), **Goals** (each yearly goal
+against a plan made from the forecast: ahead, on track or behind, saved versus market, the
+landing at year end, what this month needs; Year, Quarter and Month views; re-plan with a
+reason; long-term goals), **Balance sheet** ("Monthly
 update": every account in one form on one date, pre-filled where the app can compute the
 value; update one balance with the pencil icon; manage accounts with the settings icon), **Cash flow** (a cash flow statement
 for the month and the year to date: salary from the payslips down to net pay, SCPI

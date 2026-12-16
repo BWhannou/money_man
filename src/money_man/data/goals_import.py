@@ -7,17 +7,17 @@ goal is read as:
   Driving'): its growth over the year when the label says save, increase or grow, else its
   balance at the end of the year;
 - anything else is skipped (listed in the preview).
-The deadline is 31 December of the sheet's year. Importing again updates the same goals.
+Each goal is a yearly goal of the sheet's year (1 January to 31 December). Importing
+again updates the same goals.
 """
 
 import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date
 from pathlib import Path
 
-from ..engine.goals import Goal
+from ..engine.goals import Goal, yearly_goal
 
 _SHEET = re.compile(r"^(\d{4}) Objectives$")
 _GENERIC = {"investment", "account", "current", "saving", "savings", "credit", "card", "for"}
@@ -45,7 +45,6 @@ def read_goals(
     """``rows``: (label, target, stretch); ``accounts``: (id, name) of the active accounts."""
     goals: list[Goal] = []
     skipped: list[str] = []
-    start, end = date(year, 1, 1), date(year, 12, 31)
     for label, target, stretch in rows:
         if not isinstance(label, str) or not isinstance(target, int | float):
             continue
@@ -56,16 +55,7 @@ def read_goals(
         goal_id = str(uuid.uuid5(_NAMESPACE, f"{year}:{name.lower()}"))
         if "net worth" in text:
             goals.append(
-                Goal(
-                    goal_id,
-                    name,
-                    "net_worth_increase",
-                    None,
-                    target_minor,
-                    stretch_minor,
-                    start,
-                    end,
-                )
+                yearly_goal(goal_id, name, "net_worth_increase", year, target_minor, stretch_minor)
             )
             continue
         matched = [a for a in accounts if _words(a[1]) & _words(_label(label))]
@@ -74,15 +64,14 @@ def read_goals(
             continue
         growth = re.search(r"\b(save|increase|grow)", text) is not None
         goals.append(
-            Goal(
+            yearly_goal(
                 goal_id,
                 name,
                 "account_growth" if growth else "account_balance",
-                matched[0][0],
+                year,
                 target_minor,
                 stretch_minor,
-                start if growth else None,
-                end,
+                account_id=matched[0][0],
             )
         )
     return GoalsImport(year, goals, skipped)

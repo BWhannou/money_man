@@ -178,7 +178,8 @@ assumption; absent means "use the rate measured on past deliveries"), and
 `investments.trades_tracked_from` (the day migration 011 ran: buys and sales are recorded
 from then on, so only later quarters are split into money in or out and value change).
 Also: `forecast.employer_pension_minor` (the employer's monthly pillar 2 contribution in
-centimes, from the pension fund's certificate; the forecast adds it to pillar 2).
+centimes, from the pension fund's certificate; the forecast adds it to pillar 2) and
+`checklist.YYYY-MM` (JSON list of the This month steps ticked by hand in that month).
 
 ## Equity plan (UBS Equity Plus)
 
@@ -219,19 +220,36 @@ Mirrors the portal export `PortfolioDetails.csv`; see ROADMAP.md section 5.
 - Exchange rates are prices of the instrument `<CUR>CHF` (e.g. `EURCHF`, CHF per EUR) in
   `prices`. All balance-sheet amounts stay in CHF.
 
-## Goals (schema 017)
+## Goals (schema 017, rebuilt by 019)
 
-`goals` (rebuilt by 017; it was empty): `name`, `metric`, `account_id`, `target_minor`,
+`goals`: `name`, `metric`, `account_id`, `category`, `year`, `target_minor`,
 `stretch_minor` (optional, beyond the target), `period_start`, `deadline`, `note`.
 
 - `metric`: `net_worth`; `net_worth_increase` (net worth less net worth at `period_start`);
   `account_balance`; `account_growth` (the account's balance less its balance at
   `period_start`: market change and money put in both count); `debt_balance` (reached when
-  the debt is at most the target).
-- `account_id` is required for the three account metrics; `period_start` for the increase
-  and the growth. The value at `period_start` is the latest snapshot on or before it (else
-  the first snapshot).
+  the debt is at most the target); and, for yearly goals only, `invested`, `saved`,
+  `saving_rate` (target in hundredths of a percent), `spending_cap` (each month, at most),
+  `money_given` (docs/goals.md).
+- `year`: a yearly goal runs from 1 January to 31 December of it (`period_start` 1 January
+  for an increase or a growth, `deadline` 31 December); NULL for a long-term goal. 019 gave a
+  year to the goals that ran over one calendar year.
+- `category`: the spending category of `spending_cap` (NULL: all spending; `Credit card (all
+  its categories)`: the card's total) and of `money_given` (required).
+- `account_id` is required for the three account metrics and optional for `invested` (money
+  put into that account; none: all investment and pillar 3a accounts); `period_start` for a long-term
+  increase or growth. The value at `period_start` is the latest snapshot on or before it
+  (else the first snapshot).
 - Imported goals have a stable id (from the year and the name): importing again updates them.
+
+`goal_plans` (019): the plan of a yearly goal: `goal_id`, `year`, `made_on`,
+`from_snapshot_date` (the balance sheet it starts from), `start_change_minor` (the change
+since 1 January already made then; 0 for a plan made before the year), `months` (JSON
+`[[YYYY-MM, share of the way, forecast saving since the start or null], ...]` for the year's
+month-ends after the start's month), `linear` (1: the straight line replaced the forecast's
+shape), `reason` (of a re-plan), `active` (1: in use; earlier plans kept with 0). Deleting a
+goal deletes its plans. Setting `goals.tolerance` (default 0.02): on track within this share
+of the year's target change.
 
 ## Forecast (schema 017)
 

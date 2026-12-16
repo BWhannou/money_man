@@ -17,6 +17,8 @@ from datetime import date, timedelta
 
 from .data.repository import CARRIED, Repository
 from .engine.cash_projection import add_months, on_day
+from .engine.goals import MONTHLY_METRICS
+from .goal_board import invest_hint
 from .services import cash_projection, projection_account
 from .ui.overview_model import format_chf
 
@@ -235,6 +237,16 @@ def _fixed_costs(repository: Repository, month: str) -> Step:
 
 
 def _cash(repository: Repository, month: str, today: date) -> Step | None:
+    step = _cash_step(repository, month, today)
+    if step is None or month != today.isoformat()[:7]:
+        return step
+    hint = invest_hint(repository, today)
+    if not hint:
+        return step
+    return Step(step.key, step.title, step.status, f"{step.detail} Goals: {hint}.", step.screen)
+
+
+def _cash_step(repository: Repository, month: str, today: date) -> Step | None:
     account_id = projection_account(repository)
     projection = cash_projection(repository, account_id, today) if account_id else None
     if projection is None:
@@ -289,6 +301,35 @@ def _cash(repository: Repository, month: str, today: date) -> Step | None:
     )
 
 
+def _plan_next_year(repository: Repository, month: str) -> Step | None:
+    """December: next year's goals entered and planned before 1 January."""
+    if not month.endswith("-12"):
+        return None
+    year = int(month[:4]) + 1
+    title = f"Plan {year}: enter next year's goals and make the plan"
+    goals = [g for g in repository.goals() if g.year == year]
+    if not goals:
+        return Step(
+            "plan_next",
+            title,
+            TODO,
+            f"No goal for {year} yet: add them (or import the {year} Objectives sheet), then "
+            "make the plan after this month's balance sheet.",
+            "Goals",
+        )
+    planned = repository.goal_plans(year)
+    waiting = [g.name for g in goals if g.id not in planned and g.metric not in MONTHLY_METRICS]
+    if waiting:
+        return Step(
+            "plan_next",
+            title,
+            TODO,
+            f"{len(goals)} goal(s) for {year}; not planned yet: {_names(waiting)}.",
+            "Goals",
+        )
+    return Step("plan_next", title, DONE, f"{len(goals)} goal(s) for {year}, planned.", "Goals")
+
+
 def month_checklist(repository: Repository, month: str, today: date | None = None) -> list[Step]:
     """The routine's steps for ``month`` (YYYY-MM), in the order of docs/monthly_routine.md.
     Steps that do not apply (no SCPI, no card statement ever imported) are left out."""
@@ -316,10 +357,11 @@ def month_checklist(repository: Repository, month: str, today: date | None = Non
             "goals",
             "Look at the goals",
             CHECK,
-            "Progress and the month each scenario reaches them. Once a year: review the "
-            "assumptions and import the new objectives.",
-            "Forecast",
+            "Where each goal stands against its plan, and what this month needs. Once a year: "
+            "review the forecast's assumptions.",
+            "Goals",
         ),
+        _plan_next_year(repository, month),
     ]
     ticked = ticks(repository, month)
     found = []
