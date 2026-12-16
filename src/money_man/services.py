@@ -1,6 +1,7 @@
 """Operations that combine storage and calculations, shared by the app and the CLI."""
 
 import statistics
+from calendar import monthrange
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
@@ -11,7 +12,13 @@ from .data.portfolio_store import WITHHOLDING_KEY
 from .data.repository import Repository, StoredFlow
 from .engine.budget import MonthSummary, TransferMove, monthly_summary
 from .engine.cash_flow import FlowEstimate, attach_exact_flows, estimate_flows
-from .engine.cash_flow_statement import PeriodInputs, Statement, add, statement
+from .engine.cash_flow_statement import (
+    SAVING_ACCOUNT_TYPES,
+    PeriodInputs,
+    Statement,
+    add,
+    statement,
+)
 from .engine.cash_projection import (
     LoanAccountProjection,
     Pay,
@@ -24,6 +31,8 @@ from .engine.cash_projection import (
 )
 from .engine.equity import (
     DEFAULT_WITHHOLDING,
+    AwardKind,
+    AwardStatus,
     CycleResult,
     Exposure,
     VestingEvent,
@@ -264,8 +273,101 @@ def _by_name(pairs: Iterable[tuple[str, int]]) -> tuple[tuple[str, int], ...]:
     return tuple(totals.items())
 
 
+def saving_accounts(repository: Repository) -> set[str]:
+    """The cash and savings accounts: money kept there is saving, elsewhere investment."""
+    return {a.id for a in repository.list_accounts() if a.account_type in SAVING_ACCOUNT_TYPES}
+
+
+def pension_account_id(repository: Repository) -> str | None:
+    """The pillar 2 account (valued as a pension fund), where the payslip's and the
+    employer's pension contributions go."""
+    valuations = repository.account_valuations()
+    for account in repository.list_accounts(include_archived=False):
+        method, _ = valuations.get(
+            account.id, (default_method(account.account_type, account.name), None)
+        )
+        if method == "pension_2":
+            return account.id
+    return None
+
+
+def vested_shares(repository: Repository) -> list[tuple[date, int]]:
+    """Each vesting day and the value of the shares delivered then (after the tax withheld in
+    shares), at the latest price on or before that day."""
+    _, awards = repository.equity_plan()
+    delivered: dict[date, Decimal] = {}
+    for award in awards:
+        if award.kind == AwardKind.DELIVERY and award.status == AwardStatus.VESTED:
+            delivered[award.vest_date] = delivered.get(award.vest_date, Decimal(0)) + award.quantity
+    if not delivered:
+        return []
+    prices = repository.price_history([INSTRUMENT_ID])[INSTRUMENT_ID]
+    found = []
+    for day, quantity in sorted(delivered.items()):
+        price = _price_on(prices, day)
+        if price is not None:
+            found.append((day, round_to_minor(quantity * price)[0]))
+    return found
+
+
+def _price_on(prices: list[tuple[date, Decimal]], day: date) -> Decimal | None:
+    """The latest price on or before ``day``; else the first one."""
+    before = [price for price_day, price in prices if price_day <= day]
+    return before[-1] if before else (prices[0][1] if prices else None)
+
+
+@dataclass(frozen=True)
+class Granted:
+    quantity: Decimal  # notional shares: matches and dividend equivalents
+    net_minor: int  # after the assumed tax withheld in shares, at the grant-day price
+    vest_dates: tuple[date, ...]
+
+
+def granted_shares(repository: Repository, months: Iterable[str]) -> Granted:
+    """Matching shares and dividend equivalents granted in ``months`` (YYYY-MM): contingent
+    income, valued at the price on or before each grant day, after the assumed withholding."""
+    wanted = set(months)
+    _, awards = repository.equity_plan()
+    stored = repository.get_setting(WITHHOLDING_KEY)
+    withholding = (
+        Decimal(stored) if stored else (measured_withholding(awards) or DEFAULT_WITHHOLDING)
+    )
+    prices = repository.price_history([INSTRUMENT_ID])[INSTRUMENT_ID]
+    quantity, value, vests = Decimal(0), Decimal(0), set()
+    for award in awards:
+        if award.kind == AwardKind.DELIVERY or award.grant_date.isoformat()[:7] not in wanted:
+            continue
+        quantity += award.quantity
+        vests.add(award.vest_date)
+        price = _price_on(prices, award.grant_date)
+        if price is not None:
+            value += award.quantity * price * (1 - withholding)
+    return Granted(quantity, round_to_minor(value)[0], tuple(sorted(vests)))
+
+
+@dataclass(frozen=True)
+class Unvested:
+    net_minor: int  # after the assumed tax withheld in shares
+    gross_minor: int
+    first_vest: date
+
+
+def unvested_shares(repository: Repository, on: date) -> Unvested | None:
+    """Matching shares granted but not vested on ``on``, at the latest price: contingent, not
+    counted until they vest."""
+    events = [e for e in equity_summary(repository, on).calendar if e.vest_date > on and e.notional]
+    if not events:
+        return None
+    return Unvested(
+        sum(e.net_minor for e in events),
+        sum(e.gross_minor for e in events),
+        min(e.vest_date for e in events),
+    )
+
+
 def month_inputs(repository: Repository, month: str) -> PeriodInputs:
     """Everything the cash flow statement needs for one month (YYYY-MM)."""
+    saving_ids = saving_accounts(repository)
     slips = [s for s in repository.payslips() if s.month.isoformat()[:7] == month]
     scpi = sum(
         r.chf_minor for r in repository.income_receipts() if r.receipt_date.isoformat()[:7] == month
@@ -285,9 +387,12 @@ def month_inputs(repository: Repository, month: str) -> PeriodInputs:
             interest += round_to_minor((row.interest + row.insurance) * quote[0])[0]
             principal += round_to_minor(row.principal * quote[0])[0]
     buys = sum(
-        t.cash_minor for t in repository.list_trades() if t.trade_date.isoformat()[:7] == month
+        t.cash_minor
+        for t in repository.list_trades()
+        if t.trade_date.isoformat()[:7] == month and t.account_id not in saving_ids
     )
     due = [c for c in repository.fixed_costs() if c.due(month)]
+    into_saving = [c for c in due if c.kind == SAVING and c.target_account_id in saving_ids]
     return PeriodInputs(
         payslip_count=len(slips),
         gross_minor=sum(s.gross_minor for s in slips),
@@ -311,7 +416,12 @@ def month_inputs(repository: Repository, month: str) -> PeriodInputs:
         spending=spending,
         fixed=_by_name((c.group, c.amount_minor) for c in due if c.kind == SPENDING),
         ordinary_tax_minor=sum(c.amount_minor for c in due if c.kind == TAX),
-        fixed_saving_minor=sum(c.amount_minor for c in due if c.kind == SAVING),
+        fixed_saving_minor=sum(c.amount_minor for c in into_saving),
+        fixed_investing_minor=sum(
+            c.amount_minor for c in due if c.kind == SAVING and c not in into_saving
+        ),
+        employer_pension_minor=employer_pension_minor(repository) if slips else 0,
+        vested_minor=sum(v for day, v in vested_shares(repository) if day.isoformat()[:7] == month),
         loan_interest_insurance_minor=interest,
         loan_principal_minor=principal,
         net_buys_minor=buys,
@@ -324,6 +434,9 @@ class CashFlowView:
     month_inputs: PeriodInputs
     year_inputs: PeriodInputs  # January to ``month``
     year_months: int
+    unvested: Unvested | None = None  # at the month's end: contingent, not counted
+    granted_month: Granted | None = None  # matching shares granted: contingent, not counted
+    granted_year: Granted | None = None
 
     @property
     def month_statement(self) -> Statement:
@@ -338,7 +451,17 @@ def cash_flow_view(repository: Repository, month: str) -> CashFlowView:
     year, number = month[:4], int(month[5:7])
     months = [f"{year}-{m:02d}" for m in range(1, number + 1)]
     inputs = [month_inputs(repository, m) for m in months]
-    return CashFlowView(month, inputs[-1], add(inputs), len(months))
+    last = monthrange(int(year), number)[1]
+    unvested = unvested_shares(repository, date(int(year), number, last))
+    return CashFlowView(
+        month,
+        inputs[-1],
+        add(inputs),
+        len(months),
+        unvested,
+        granted_shares(repository, [month]),
+        granted_shares(repository, months),
+    )
 
 
 def cash_flow_months(repository: Repository) -> list[str]:

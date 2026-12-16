@@ -32,7 +32,7 @@ Growth factors step once a year: factor = (1 + growth) ** (whole years since the
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 
@@ -241,14 +241,27 @@ class ForecastResult:
     monthly_audit: Mapping[tuple[str, str], Audit] = field(default_factory=dict)
     # (YYYY-MM, account id) -> that month's movements
     vesting_income: tuple[int, ...] = ()  # per month: matching shares vested
-    outside_income: tuple[int, ...] = ()  # per month: employer pension and vesting, income
-    # that the cash flow statement does not count as saved
 
     def saved(self, index: int) -> int:
-        """Month ``index``'s saving as the cash flow statement counts it: income - spending,
-        without the employer's pension contribution and the vesting shares."""
+        """Month ``index``'s income - spending: its saving and investment together (the
+        employer's pension contribution and vesting shares are income, as in the cash flow
+        statement)."""
         totals = self.month_totals(self.months[index])
-        return totals.income - totals.spending - self.outside_income[index]
+        return totals.income - totals.spending
+
+    def saving(self, index: int, saving_ids: Collection[str]) -> int:
+        """Month ``index``'s saving as the cash flow statement counts it: the money kept in
+        the cash and savings accounts ``saving_ids`` (their change without interest)."""
+        month = self.months[index]
+        return sum(
+            e.income + e.transfers_in - e.transfers_out - e.spending
+            for (m, account_id), e in self.monthly_audit.items()
+            if m == month and account_id in saving_ids
+        )
+
+    def investment(self, index: int, saving_ids: Collection[str]) -> int:
+        """Month ``index``'s investment: income - spending - saving."""
+        return self.saved(index) - self.saving(index, saving_ids)
 
     def month_totals(self, month: str) -> Audit:
         """The month's movements of all accounts together, in net-worth terms: transfers
@@ -310,7 +323,6 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
     balances: list[dict[str, int]] = []
     net_worth: list[int] = []
     invested: list[int] = []
-    outside: list[int] = []
     vested: list[int] = []
     negative: list[str] = []
     audit: dict[tuple[int, str], Audit] = {}
@@ -372,7 +384,6 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
         move(inputs.pension_account_id, round(inputs.pension_minor * salary_factor), "income")
         employer = round(inputs.employer_pension_minor * salary_factor)
         move(inputs.pension_account_id, employer, "income")
-        from_outside = employer if inputs.pension_account_id in balance else 0
         vested_now = 0
         move(inputs.equity_account_id, round(inputs.equity_minor * salary_factor), "income")
         # 3. Fixed costs and card spending.
@@ -414,7 +425,6 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
                 )
                 move(inputs.equity_account_id, round(grown), "income")
                 if inputs.equity_account_id in balance:
-                    from_outside += round(grown)
                     vested_now += round(grown)
         # 6. Surplus above the ceiling, invested.
         surplus = 0
@@ -440,7 +450,6 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
         balances.append(dict(balance))
         net_worth.append(sum(balance[k] * sign[k] for k in balance))
         invested.append(surplus)
-        outside.append(from_outside)
         vested.append(vested_now)
 
     opening_nw = sum(acc.opening_minor * sign[acc.id] for acc in inputs.accounts)
@@ -456,7 +465,6 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
         tuple(negative),
         monthly,
         tuple(vested),
-        tuple(outside),
     )
 
 

@@ -783,6 +783,63 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         CREATE INDEX goal_plans_goal ON goal_plans(goal_id, active);
         """,
     ),
+    (
+        "020_goal_role_shares",
+        """
+        -- The three roles of the cash flow statement (docs/cash_flow.md): goals on the
+        -- investment share and the spending share of after-tax income, besides the saving
+        -- share (saving_rate). goal_plans references goals, so both are rebuilt.
+        CREATE TABLE goals_020 (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            metric TEXT NOT NULL CHECK (metric IN ('net_worth', 'net_worth_increase',
+                'account_balance', 'account_growth', 'debt_balance', 'invested', 'saved',
+                'saving_rate', 'investment_rate', 'spending_rate', 'spending_cap',
+                'money_given')),
+            account_id TEXT REFERENCES accounts(id),
+            category TEXT,
+            year INTEGER,
+            target_minor INTEGER NOT NULL,
+            stretch_minor INTEGER,
+            period_start TEXT,
+            deadline TEXT,
+            note TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (metric NOT IN ('account_balance', 'account_growth', 'debt_balance')
+                OR account_id IS NOT NULL),
+            CHECK (metric NOT IN ('net_worth_increase', 'account_growth')
+                OR period_start IS NOT NULL),
+            CHECK (metric NOT IN ('invested', 'saved', 'saving_rate', 'investment_rate',
+                'spending_rate', 'spending_cap', 'money_given') OR year IS NOT NULL),
+            CHECK (metric <> 'money_given' OR category IS NOT NULL)
+        );
+        INSERT INTO goals_020(id, name, metric, account_id, category, year, target_minor,
+            stretch_minor, period_start, deadline, note, created_at)
+        SELECT id, name, metric, account_id, category, year, target_minor, stretch_minor,
+            period_start, deadline, note, created_at
+        FROM goals;
+        CREATE TABLE goal_plans_020 (
+            id TEXT PRIMARY KEY,
+            goal_id TEXT NOT NULL REFERENCES goals_020(id),
+            year INTEGER NOT NULL,
+            made_on TEXT NOT NULL,
+            from_snapshot_date TEXT NOT NULL,
+            start_change_minor INTEGER NOT NULL,
+            months TEXT NOT NULL,
+            linear INTEGER NOT NULL CHECK (linear IN (0, 1)),
+            reason TEXT,
+            active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        INSERT INTO goal_plans_020 SELECT id, goal_id, year, made_on, from_snapshot_date,
+            start_change_minor, months, linear, reason, active, created_at FROM goal_plans;
+        DROP TABLE goal_plans;
+        DROP TABLE goals;
+        ALTER TABLE goals_020 RENAME TO goals;
+        ALTER TABLE goal_plans_020 RENAME TO goal_plans;
+        CREATE INDEX goal_plans_goal ON goal_plans(goal_id, active);
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

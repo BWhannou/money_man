@@ -602,7 +602,8 @@ def test_budget_cash_flow_statement(app, tmp_path: Path) -> None:
     context.state.extra["month"] = "2026-06"
     context.show(view("Cash flow"))
     texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
-    assert "Cash flow statement" in texts and "Saved and invested" in texts
+    assert "Cash flow statement" in texts and "Investment (future freedom)" in texts
+    assert "Share of after-tax income" in texts
     assert "CHF 3'316.00" in texts  # net pay
     assert "CHF 900.00" in texts  # SCPI distribution at 0.90
     assert any(t.startswith("Missing: 1 payslip(s) for 6 month(s)") for t in texts)

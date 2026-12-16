@@ -61,7 +61,9 @@ update": every account in one form on one date, pre-filled where the app can com
 value; update one balance with the pencil icon; manage accounts with the settings icon), **Cash flow** (a cash flow statement
 for the month and the year to date: salary from the payslips down to net pay, SCPI
 distributions, fixed costs and card spending by category, ordinary income tax, what was
-saved and invested, saving rate; the fixed costs; the card's spending categories), **Cash projection** (the cash account day by day over 12
+then saving (kept in cash and savings accounts) and investment (everything else, with the
+employer's pension contribution and vested matching shares), each role's share of after-tax
+income (docs/cash_flow.md); the fixed costs; the card's spending categories), **Cash projection** (the cash account day by day over 12
 months: salary, bonus, fixed costs, card bills, one-off payments; a reserve of one month of
 outflows, the amount free to move out, the shortfall date, the upcoming payments), **Forecast**
 (net worth month by month over 10 years, adjustable, in pessimistic, baseline, optimistic and

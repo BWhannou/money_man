@@ -149,8 +149,8 @@ SCPI loan schedule: see [monthly_routine.md](monthly_routine.md).
 `fixed_costs`: costs paid outside the credit card, entered once.
 
 - `name`; `kind`: `spending`, `tax` (income tax under ordinary taxation, shown with the
-  income as tax, not as spending) or `saving` (pillar 3a and other fixed saving, shown as
-  saved).
+  income as tax, not as spending) or `saving` (a standing order: saving when paid into a
+  cash or savings account, else investment, e.g. pillar 3a; docs/cash_flow.md).
 - `category`: spending only, one of Housing, Health insurance, Moto insurance, Other
   insurance, Telecom, Subscriptions, Transport. The statement shows one line per category.
 - `amount_minor`: paid each time it falls due, positive.
@@ -220,7 +220,7 @@ Mirrors the portal export `PortfolioDetails.csv`; see ROADMAP.md section 5.
 - Exchange rates are prices of the instrument `<CUR>CHF` (e.g. `EURCHF`, CHF per EUR) in
   `prices`. All balance-sheet amounts stay in CHF.
 
-## Goals (schema 017, rebuilt by 019)
+## Goals (schema 017, rebuilt by 019 and 020)
 
 `goals`: `name`, `metric`, `account_id`, `category`, `year`, `target_minor`,
 `stretch_minor` (optional, beyond the target), `period_start`, `deadline`, `note`.
@@ -228,16 +228,18 @@ Mirrors the portal export `PortfolioDetails.csv`; see ROADMAP.md section 5.
 - `metric`: `net_worth`; `net_worth_increase` (net worth less net worth at `period_start`);
   `account_balance`; `account_growth` (the account's balance less its balance at
   `period_start`: market change and money put in both count); `debt_balance` (reached when
-  the debt is at most the target); and, for yearly goals only, `invested`, `saved`,
-  `saving_rate` (target in hundredths of a percent), `spending_cap` (each month, at most),
-  `money_given` (docs/goals.md).
+  the debt is at most the target); and, for yearly goals only, `invested` (the investment
+  role), `saved` (the saving role: kept in cash and savings accounts), the shares of
+  after-tax income `saving_rate`, `investment_rate` (each month, at least) and
+  `spending_rate` (each month, at most; added by 020; targets in hundredths of a percent),
+  `spending_cap` (each month, at most), `money_given` (docs/goals.md, docs/cash_flow.md).
 - `year`: a yearly goal runs from 1 January to 31 December of it (`period_start` 1 January
   for an increase or a growth, `deadline` 31 December); NULL for a long-term goal. 019 gave a
   year to the goals that ran over one calendar year.
 - `category`: the spending category of `spending_cap` (NULL: all spending; `Credit card (all
   its categories)`: the card's total) and of `money_given` (required).
 - `account_id` is required for the three account metrics and optional for `invested` (money
-  put into that account; none: all investment and pillar 3a accounts); `period_start` for a long-term
+  put into that account; none: the cash flow statement's investment); `period_start` for a long-term
   increase or growth. The value at `period_start` is the latest snapshot on or before it
   (else the first snapshot).
 - Imported goals have a stable id (from the year and the name): importing again updates them.
@@ -245,7 +247,7 @@ Mirrors the portal export `PortfolioDetails.csv`; see ROADMAP.md section 5.
 `goal_plans` (019): the plan of a yearly goal: `goal_id`, `year`, `made_on`,
 `from_snapshot_date` (the balance sheet it starts from), `start_change_minor` (the change
 since 1 January already made then; 0 for a plan made before the year), `months` (JSON
-`[[YYYY-MM, share of the way, forecast saving since the start or null], ...]` for the year's
+`[[YYYY-MM, share of the way, forecast saving and investment (income - spending) since the start or null], ...]` for the year's
 month-ends after the start's month), `linear` (1: the straight line replaced the forecast's
 shape), `reason` (of a re-plan), `active` (1: in use; earlier plans kept with 0). Deleting a
 goal deletes its plans. Setting `goals.tolerance` (default 0.02): on track within this share

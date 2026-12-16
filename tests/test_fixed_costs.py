@@ -47,23 +47,23 @@ def test_statement_with_fixed_costs_and_ordinary_tax() -> None:
         spending=(("Uncategorized", 1500_00),),
         fixed=(("Housing", 2000_00), ("Telecom", 80_00)),
         ordinary_tax_minor=1500_00,
-        fixed_saving_minor=600_00,
+        fixed_investing_minor=600_00,
     )
     s = statement(month)
     assert s.after_tax_income_minor == 8000_00 - 1500_00 + 600_00 + 700_00
     assert s.spending_minor == 2080_00 + 1500_00
-    assert s.saved_minor == 7800_00 - 3580_00
-    assert s.left_in_cash_minor == 8000_00 - 1500_00 - 3580_00 - 600_00
+    assert s.investment_minor == 600_00 + 700_00 + 600_00
+    assert s.saving_minor == 8000_00 - 1500_00 - 3580_00 - 600_00
     lines = {line.label: line.amount_minor for line in s.lines}
     assert lines["Housing"] == -2000_00 and lines["Fixed costs"] == -2080_00
-    assert lines["Pillar 3a and other fixed saving"] == 600_00
+    assert lines["Pillar 3a and other standing orders"] == 600_00
     assert lines["Credit card"] == -1500_00
     assert lines["Income tax (ordinary taxation)"] == -1500_00
-    saved = [line.amount_minor for line in s.lines if line.section == "saved" and not line.total]
-    assert sum(saved) == s.saved_minor
+    saved = [line.amount_minor for line in s.lines if line.section == "saving" and not line.total]
+    assert sum(saved) == s.saving_minor
     year = add([month, month])
     assert dict(year.fixed) == {"Housing": 4000_00, "Telecom": 160_00}
-    assert (year.ordinary_tax_minor, year.fixed_saving_minor) == (3000_00, 1200_00)
+    assert (year.ordinary_tax_minor, year.fixed_investing_minor) == (3000_00, 1200_00)
 
 
 @pytest.fixture
@@ -91,8 +91,9 @@ def test_fixed_costs_are_stored_changed_and_ended(repo: Repository) -> None:
     }
     november = month_inputs(repo, "2026-11")
     assert dict(november.fixed)["Housing"] == 2350_00 and november.ordinary_tax_minor == 1200_00
-    assert november.fixed_saving_minor == 0
-    assert month_inputs(repo, "2026-12").fixed_saving_minor == 7258_00
+    assert november.fixed_investing_minor == 0
+    december = month_inputs(repo, "2026-12")  # no account given: investment
+    assert (december.fixed_investing_minor, december.fixed_saving_minor) == (7258_00, 0)
     assert [c.category for c in repo.fixed_costs() if c.kind != "spending"] == [None, None]
 
     repo.end_fixed_cost(newer, "2026-12")

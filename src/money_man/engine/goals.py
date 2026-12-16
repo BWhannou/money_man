@@ -9,13 +9,17 @@ Outcome metrics (from the balance sheets):
   (market change and money put in both count);
 - ``debt_balance``: the debt's balance <= target.
 
-Effort metrics (yearly goals only, from what was recorded):
-- ``invested``: money put in since 1 January >= target. Without an account: investment buys
-  less sales, plus fixed saving into investment and pillar 3a accounts. With an account: the
-  buys less sales in it, the fixed saving paid into it, and for the employee-equity account
-  the payslip's equity-plan contributions;
-- ``saved``: the cash flow statement's "saved" since 1 January >= target;
-- ``saving_rate``: the cash flow statement's saving rate, each month >= target;
+Effort metrics (yearly goals only, from what was recorded), in the three roles of the cash
+flow statement (docs/cash_flow.md): spending, saving, investment:
+- ``invested``: investment since 1 January >= target. Without an account: the cash flow
+  statement's investment. With an account: the money put into it (buys less sales, the
+  standing orders paid into it; for the employee-equity account the payslip's equity-plan
+  contributions and the matching shares vested; for the pillar 2 account the payslip's and
+  the employer's pension contributions);
+- ``saved``: the cash flow statement's saving (kept in cash and savings accounts) since
+  1 January >= target;
+- ``saving_rate``, ``investment_rate``: that role's share of after-tax income, each month
+  >= target; ``spending_rate``: the spending's share, each month <= target;
 - ``spending_cap``: spending of a category (or all spending), each month <= target;
 - ``money_given``: spending of a category since 1 January >= target.
 
@@ -24,7 +28,7 @@ from the year's plan (engine/goal_plan.py). A goal without a year is long-term: 
 deadline and the forecast only. The value at ``period_start`` is the latest snapshot on or
 before it (else the first one).
 
-``target_minor`` is in centimes, except for ``saving_rate``: hundredths of a percent
+``target_minor`` is in centimes, except for the shares (``RATE_METRICS``): hundredths of a percent
 (35 % = 3500).
 """
 
@@ -40,9 +44,11 @@ METRICS = {
     "account_balance": "Account balance",
     "account_growth": "Account growth",
     "debt_balance": "Debt balance (at most)",
-    "invested": "Money invested",
-    "saved": "Money saved",
-    "saving_rate": "Saving rate (each month)",
+    "invested": "Investment (money put in)",
+    "saved": "Saving (kept in cash and savings)",
+    "saving_rate": "Saving share (each month)",
+    "investment_rate": "Investment share (each month)",
+    "spending_rate": "Spending share (each month, at most)",
     "spending_cap": "Spending cap (each month)",
     "money_given": "Money given (a category)",
 }
@@ -57,11 +63,12 @@ SNAPSHOT_METRICS = (
     "debt_balance",
 )
 FLOW_METRICS = ("invested", "saved", "money_given")  # add up from 1 January
-MONTHLY_METRICS = ("saving_rate", "spending_cap")  # judged month by month
+RATE_METRICS = ("saving_rate", "investment_rate", "spending_rate")  # shares of after-tax income
+RATE_ROLES = {"saving_rate": "saving", "investment_rate": "investment", "spending_rate": "spending"}
+MONTHLY_METRICS = (*RATE_METRICS, "spending_cap")  # judged month by month
 YEARLY_ONLY = FLOW_METRICS + MONTHLY_METRICS
 NEEDS_CATEGORY = ("money_given",)  # spending_cap: a category, or all spending
-AT_MOST = ("debt_balance", "spending_cap")
-RATE_METRICS = ("saving_rate",)
+AT_MOST = ("debt_balance", "spending_cap", "spending_rate")
 
 
 @dataclass(frozen=True)

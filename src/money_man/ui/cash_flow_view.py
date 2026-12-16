@@ -19,7 +19,13 @@ from .overview import GRID, TEXT_SECONDARY
 from .overview_model import format_chf
 from .shell import AppContext, money_cell, note, text_field
 
-SECTIONS = (("income", "Income"), ("spending", "Spending"), ("saved", "Saved and invested"))
+SECTIONS = (
+    ("income", "Income"),
+    ("spending", "Spending (living)"),
+    ("saving", "Saving (safety: cash and savings accounts)"),
+    ("investment", "Investment (future freedom)"),
+)
+ROLES = (("spending", "Spending"), ("saving", "Saving"), ("investment", "Investment"))
 
 
 def _row(label: str, cells: list[str], bold: bool = False, muted: bool = False) -> ft.Control:
@@ -61,23 +67,21 @@ def statement_table(
                     muted=line.detail,
                 )
             )
-    rates = [month.saving_rate, year.saving_rate]
     controls.append(ft.Divider(color=GRID, height=8))
-    controls.append(
-        _row(
-            "Saving rate (saved / after-tax income)",
-            ["-" if r is None else f"{r:.1%}" for r in rates],
-            bold=True,
-        )
-    )
+    controls.append(ft.Text("Share of after-tax income", size=14, weight=ft.FontWeight.W_600))
+    for role, label in ROLES:
+        rates = [month.rate(role), year.rate(role)]
+        controls.append(_row(label, ["-" if r is None else f"{r:.1%}" for r in rates]))
     return controls
 
 
 def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
     controls = section(
         "Cash flow statement",
-        "What was earned, spent and saved. Pension and equity-plan contributions are "
-        "deducted from salary but saved, so they count in the saving rate.",
+        "What was earned, and what it went to: spending (living), saving (safety: kept in "
+        "cash and savings accounts) and investment (future freedom: everything else, with "
+        "the pension, the equity plan and the SCPI loan principal). The employer's pension "
+        "contribution and vested matching shares are income and investment.",
     )
     controls.append(
         ft.Row(
@@ -102,6 +106,31 @@ def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
         view.month,
         f"{view.month[:4]} to date",
     )
+    granted = [g for g in (view.granted_month, view.granted_year) if g is not None]
+    if any(g.quantity for g in granted):
+        controls.append(ft.Divider(color=GRID, height=8))
+        controls.append(ft.Text("Contingent (not counted)", size=14, weight=ft.FontWeight.W_600))
+        controls.append(
+            _row(
+                "Matching shares granted (after tax)",
+                [format_chf(g.net_minor) if g.quantity else "-" for g in granted],
+            )
+        )
+        controls.append(
+            _row(
+                "    notional shares",
+                [f"{g.quantity:.3f}" if g.quantity else "-" for g in granted],
+                muted=True,
+            )
+        )
+        if view.granted_month is not None and view.granted_month.quantity:
+            vests = ", ".join(str(d) for d in view.granted_month.vest_dates)
+            controls.append(
+                note(
+                    f"This month's grant vests on {vests} if you are still employed; valued "
+                    "at the grant-day price, less the tax usually withheld in shares."
+                )
+            )
     gaps = []
     if view.month_inputs.payslip_count == 0:
         gaps.append(f"no payslip for {view.month}")
@@ -119,11 +148,23 @@ def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
                 "month. Put it in an income category if it is income."
             )
         )
+    if view.unvested is not None:
+        u = view.unvested
+        controls.append(
+            note(
+                f"Contingent, not counted: unvested matching shares worth about "
+                f"{format_chf(u.net_minor)} after tax ({format_chf(u.gross_minor)} before), at "
+                f"the latest price; the first vest on {u.first_vest}. They count as income "
+                "and investment in the month they vest."
+            )
+        )
     controls.append(
         note(
             "Inputs: the payslips, the SCPI distributions entered here, the SC card's "
             "statements (discretionary spending; money into the card is ignored) and the "
-            "fixed costs below (rent, insurance, bills, subscriptions, income tax, pillar 3a). "
+            "fixed costs below (rent, insurance, bills, subscriptions, income tax, standing "
+            "orders, placed by the account they are paid into), the employer's pension "
+            "contribution (Forecast) and the matching shares delivered (Equity plan). "
             "The SCPI loan comes from "
             "its schedule at the latest EUR/CHF rate, investment buys and sales from the "
             "trades recorded on Investments."

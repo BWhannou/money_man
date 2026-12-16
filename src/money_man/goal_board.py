@@ -5,10 +5,11 @@ the monthly action; and the long-term goals.
 Actual values:
 - balance-sheet goals: on the latest balance sheet, from the balance sheet on or before
   1 January;
-- ``invested``: the recorded trades (buys less sales) and the fixed saving into investment
-  and pillar 3a accounts, up to today;
-- ``saved``, ``money_given``, ``saving_rate``, ``spending_cap``: the cash flow statement of
-  each complete month, and of the running month once its payslip is in.
+- ``invested`` with an account: the money put into it up to today (trades, standing orders,
+  and the payslip's, the employer's and the vesting's contributions to its account);
+- ``invested`` without an account, ``saved``, ``money_given``, the shares and
+  ``spending_cap``: the cash flow statement of each complete month, and of the running month
+  once its payslip is in.
 """
 
 import calendar
@@ -36,27 +37,27 @@ from .engine.goals import (
     AT_MOST,
     FLOW_METRICS,
     MONTHLY_METRICS,
+    RATE_ROLES,
     SNAPSHOT_METRICS,
     Goal,
 )
-from .services import GoalView, _snapshot_values, forecast_inputs, goal_views, month_inputs
+from .services import (
+    GoalView,
+    _snapshot_values,
+    employer_pension_minor,
+    forecast_inputs,
+    goal_views,
+    month_inputs,
+    pension_account_id,
+    saving_accounts,
+    vested_shares,
+)
 from .ui.overview_model import format_chf
 
 TOLERANCE_KEY = "goals.tolerance"
 LEVEL_METRICS = ("net_worth", "account_balance", "debt_balance")  # followed as a level
-INVESTED_TYPES = ("investment", "brokerage")
 CARD_TOTAL = "Credit card (all its categories)"  # a spending category: the card's total
 PLAN_FROM_DAY = 1  # "Plan next year" from 1 December
-
-
-def invested_accounts(repository: Repository) -> set[str]:
-    """Investment accounts and pillar 3a accounts."""
-    return {
-        a.id
-        for a in repository.list_accounts()
-        if a.account_type in INVESTED_TYPES
-        or (a.account_type == "retirement" and "3a" in a.name.lower())
-    }
 
 
 def spending_categories(repository: Repository) -> list[str]:
@@ -89,18 +90,27 @@ class Actuals:
         self.year = year
         self.today = today
         self.snapshots = _snapshot_values(repository)
-        self.invested_ids = invested_accounts(repository)
+        self.saving_ids = saving_accounts(repository)
         self.equity_id = repository.equity_account_id()
+        self.pension_id = pension_account_id(repository)
         self.trades = [
             (t.trade_date, t.cash_minor, t.account_id)
             for t in repository.list_trades()
             if t.trade_date.year == year
         ]
         self.fixed_saving = [c for c in repository.fixed_costs() if c.kind == SAVING]
+        slips_of_year = [s for s in repository.payslips() if s.month.year == year]
         self.equity_contributions = [
             (s.pay_date or _month_end(s.month.isoformat()[:7]), s.equity_minor)
-            for s in repository.payslips()
-            if s.month.year == year
+            for s in slips_of_year
+        ]
+        self.equity_contributions += [
+            (d, v) for d, v in vested_shares(repository) if d.year == year
+        ]
+        employer = employer_pension_minor(repository)
+        self.pension_contributions = [
+            (s.pay_date or _month_end(s.month.isoformat()[:7]), s.pension_minor + employer)
+            for s in slips_of_year
         ]
         slips = {s.month.isoformat()[:7] for s in repository.payslips()}
         running = month_text(today)
@@ -136,36 +146,44 @@ class Actuals:
             if index is None:
                 return 0
             return self._raw(goal, index) - self.start_value(goal)
-        if goal.metric == "invested":
+        if goal.metric == "invested" and goal.account_id:
             return self.invested_on(goal.account_id, day)
-        months = [m for m in self.months if _month_end(m) <= day or m == month_text(day)]
+        months = self._months_to(day)
+        if goal.metric == "invested":
+            return sum(statement(self.inputs[m]).investment_minor for m in months)
         if goal.metric == "saved":
-            return sum(statement(self.inputs[m]).saved_minor for m in months)
+            return sum(statement(self.inputs[m]).saving_minor for m in months)
         if goal.metric == "money_given":
             return sum(self.spent(m, goal.category) for m in months)
         return 0
 
-    def invested_on(self, account_id: str | None, day: date) -> int:
-        """Money put in since 1 January: into one account, or (None) into all investment
-        and pillar 3a accounts."""
+    def _months_to(self, day: date) -> list[str]:
+        return [m for m in self.months if _month_end(m) <= day or m == month_text(day)]
 
-        def counted(target: str | None) -> bool:
-            if account_id is None:
-                return target is None or target in self.invested_ids
-            return target == account_id
+    def not_spent_on(self, day: date) -> int:
+        """Saving and investment together since 1 January: income - spending."""
+        found = 0
+        for m in self._months_to(day):
+            s = statement(self.inputs[m])
+            found += s.saving_minor + s.investment_minor
+        return found
 
-        bought = sum(cash for d, cash, a in self.trades if d <= day and counted(a))
+    def invested_on(self, account_id: str, day: date) -> int:
+        """Money put into one account since 1 January, up to ``day``."""
+        bought = sum(cash for d, cash, a in self.trades if d <= day and a == account_id)
         fixed = sum(
             c.amount_minor
             for c in self.fixed_saving
-            if counted(c.target_account_id)
+            if c.target_account_id == account_id
             for m in year_months(self.year)
             if c.due(m) and c.pay_date(m) <= day
         )
-        equity = 0
-        if account_id is not None and account_id == self.equity_id:
-            equity = sum(amount for d, amount in self.equity_contributions if d <= day)
-        return bought + fixed + equity
+        from_pay = 0
+        if account_id == self.equity_id:
+            from_pay += sum(amount for d, amount in self.equity_contributions if d <= day)
+        if account_id == self.pension_id:
+            from_pay += sum(amount for d, amount in self.pension_contributions if d <= day)
+        return bought + fixed + from_pay
 
     def as_of(self, goal: Goal) -> date:
         """The day the actual value is read: the latest balance sheet, or today."""
@@ -184,11 +202,11 @@ class Actuals:
         return dict(inputs.fixed).get(category, 0) + dict(inputs.spending).get(category, 0)
 
     def monthly(self, goal: Goal) -> list[tuple[str, int | None]]:
-        """Each month's value: a saving rate (hundredths of a percent) or the spending."""
+        """Each month's value: a share (hundredths of a percent) or the spending."""
         found: list[tuple[str, int | None]] = []
         for m in self.months:
-            if goal.metric == "saving_rate":
-                rate = statement(self.inputs[m]).saving_rate
+            if goal.metric in RATE_ROLES:
+                rate = statement(self.inputs[m]).rate(RATE_ROLES[goal.metric])
                 found.append((m, None if rate is None else round(rate * 10000)))
             else:
                 found.append((m, self.spent(m, goal.category)))
@@ -199,11 +217,7 @@ class Actuals:
 
 
 def _forecast_path(
-    goal: Goal,
-    result: ForecastResult,
-    opening: int,
-    invested_ids: set[str],
-    equity_id: str | None = None,
+    goal: Goal, result: ForecastResult, opening: int, saving_ids: set[str]
 ) -> list[tuple[str, int]]:
     """The forecast's change of the metric since its start, at each month-end."""
     path: list[tuple[str, int]] = []
@@ -215,20 +229,14 @@ def _forecast_path(
             value = result.balances[i].get(goal.account_id or "", 0) - opening
         elif goal.metric == "invested" and goal.account_id:
             e = result.monthly_audit.get((month, goal.account_id))
-            if e is not None:
-                running += e.transfers_in
-                if goal.account_id == equity_id:  # the payslip's contribution, not vesting
-                    running += e.income - result.vesting_income[i]
+            if e is not None:  # transfers, and the payslip's, employer's and vesting's money
+                running += e.transfers_in - e.transfers_out + e.income
             value = running
         elif goal.metric == "invested":
-            running += sum(
-                e.transfers_in
-                for (m, account_id), e in result.monthly_audit.items()
-                if m == month and account_id in invested_ids
-            )
+            running += result.investment(i, saving_ids)
             value = running
         elif goal.metric == "saved":
-            running += result.saved(i)
+            running += result.saving(i, saving_ids)
             value = running
         else:
             value = 0
@@ -313,7 +321,7 @@ def make_plans(
         if goal.metric in SNAPSHOT_METRICS:
             index = actuals._index_on(start)
             opening = actuals._raw(goal, index) if index is not None else 0
-        path = _forecast_path(goal, baseline, opening, actuals.invested_ids, actuals.equity_id)
+        path = _forecast_path(goal, baseline, opening, actuals.saving_ids)
         saved = None
         if goal.metric in ("net_worth", "net_worth_increase"):
             saved_path = list(zip(baseline.months, _saved_path(baseline), strict=True))
@@ -428,7 +436,7 @@ def _landing(
         opening = actuals._raw(goal, index) if index is not None else 0
     found = []
     for result in results:
-        path = _forecast_path(goal, result, opening, actuals.invested_ids, actuals.equity_id)
+        path = _forecast_path(goal, result, opening, actuals.saving_ids)
         ahead = [v for m, v in path if m <= f"{year}-12"]
         before = [v for m, v in path if m < f"{year}-01"]
         rest = (ahead[-1] if ahead else 0) - (before[-1] if before else 0)
@@ -471,10 +479,10 @@ def goal_board(repository: Repository, year: int, today: date | None = None) -> 
             months = actuals.monthly(goal)
             values = [v for _, v in months if v is not None]
             year_value = None
-            if goal.metric == "saving_rate":
+            if goal.metric in RATE_ROLES:
                 total = [actuals.inputs[m] for m in actuals.months]
                 if total:
-                    rate = statement(add(total)).saving_rate
+                    rate = statement(add(total)).rate(RATE_ROLES[goal.metric])
                     year_value = None if rate is None else round(rate * 10000)
             elif values:
                 year_value = round(sum(values) / len(values))
@@ -526,16 +534,11 @@ def goal_board(repository: Repository, year: int, today: date | None = None) -> 
         saved = None
         if goal.metric in ("net_worth", "net_worth_increase"):
             plan_saved = None
-            saved_goal = replace(goal, metric="saved", category=None)
             if plan is not None and plan.saved_path is not None:
                 # The plan's saving counts from its date; add what was saved before it.
-                before = (
-                    actuals.change_on(saved_goal, plan.from_date)
-                    if plan.from_date.year == year
-                    else 0
-                )
+                before = actuals.not_spent_on(plan.from_date) if plan.from_date.year == year else 0
                 plan_saved = before + (plan.expected_saved(month_text(as_of)) or 0)
-            saved = (actuals.change_on(saved_goal, as_of), plan_saved)
+            saved = (actuals.not_spent_on(as_of), plan_saved)
         needed = None
         if goal.metric in FLOW_METRICS and day.year == year:
             left = 12 - day.month + 1

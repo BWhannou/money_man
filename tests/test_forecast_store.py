@@ -176,7 +176,7 @@ def test_forecast_screen(app) -> None:  # noqa: F811
     assert context.state.view == view("Goals")
     press(find(context.body.content, ft.OutlinedButton, "Add goal"))
     find(page.open_alert, ft.TextField, "Name").value = "Half a million"
-    find(page.open_alert, ft.TextField, "Target (CHF; saving rate: %)").value = "500'000"
+    find(page.open_alert, ft.TextField, "Target (CHF; a share: %)").value = "500'000"
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert page.last_message == "Half a million saved."
     texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]

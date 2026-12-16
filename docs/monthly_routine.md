@@ -89,11 +89,15 @@ month and for the year to date:
 - **Spending**: the fixed costs due that month by category, the card's transactions by
   category (largest first), plus the SCPI loan's interest and insurance (from its schedule,
   at the latest EUR/CHF rate).
-- **Saved and invested**: pension and equity-plan contributions, pillar 3a and other fixed
-  saving, investment buys less sales (recorded trades), SCPI loan principal repaid, and what
-  was left in cash.
-- **Saving rate** = saved / after-tax income, where after-tax income = net pay + pension +
-  equity plan + SCPI + other income - ordinary income tax.
+- **After-tax income** = cash income after tax + the pension and equity plan deducted from
+  pay + the employer's pension contribution + matching shares vested.
+- **Saving** (safety): standing orders into savings accounts and the rest kept in cash.
+- **Investment** (future freedom): pension (employee and employer), equity plan, matching
+  shares vested, pillar 3a and other standing orders into investment accounts, investment
+  buys less sales (recorded trades), SCPI loan principal repaid.
+- **Shares of after-tax income**: spending, saving and investment, adding up to 100 %
+  (docs/cash_flow.md). A note gives the unvested matching shares: contingent, not counted
+  until they vest.
 
 A month without a payslip, and a year missing some, are reported under the statement.
 

@@ -11,6 +11,7 @@ from ..data.goals_import import read_workbook_goals
 from ..engine.forecast import BASELINE
 from ..engine.goal_plan import AHEAD, BEHIND, ON_TRACK, REACHED
 from ..engine.goals import (
+    AT_MOST,
     FLOW_METRICS,
     METRICS,
     MONTHLY_METRICS,
@@ -113,8 +114,9 @@ def goals_page(ctx: AppContext) -> list[ft.Control]:
             f"On track: within {board.tolerance:.0%} of the year's target change from the plan. "
             "A yearly goal is followed as its change since 1 January (a level, such as net "
             "worth, from the balance sheet on or before 1 January). Balance-sheet goals are "
-            "read on the latest balance sheet; money invested up to today; money saved, given "
-            "and the monthly goals from the cash flow statement of each complete month."
+            "read on the latest balance sheet; investment into an account up to today; "
+            "investment and saving in all, money given and the monthly goals from the cash "
+            "flow statement of each complete month."
         )
     )
     return controls
@@ -226,7 +228,7 @@ def _describe(goal: Goal, names: dict[str, str]) -> str:
     if goal.account_id:
         what += f": {names.get(goal.account_id, '?')}"
     elif goal.metric == "invested":
-        what += ": all investment and pillar 3a accounts"
+        what += ": all (cash flow statement)"
     if goal.metric in ("spending_cap", "money_given"):
         what += f": {goal.category or 'all spending'}"
     return what
@@ -256,7 +258,7 @@ def _year_details(line: GoalLine) -> list[str]:
     if line.saved is not None:
         actual, plan = line.saved
         other = line.actual_change - actual
-        text = f"saved {format_chf(actual, signed=True)}"
+        text = f"saving and investment {format_chf(actual, signed=True)}"
         if plan is not None:
             text += f" (plan {format_chf(plan, signed=True)})"
         text += f" · market and other {format_chf(other, signed=True)}"
@@ -333,7 +335,7 @@ def _goal_row(ctx: AppContext, board: Board, line: GoalLine, shown: str) -> ft.C
     goal = line.goal
     names = ctx.read(lambda r: {a.id: a.name for a in r.list_accounts()})
     if goal.metric in MONTHLY_METRICS:
-        target = f"each month {'at least' if goal.metric in RATE_METRICS else 'at most'} " + (
+        target = f"each month {'at most' if goal.metric in AT_MOST else 'at least'} " + (
             _value(goal, goal.target_minor)
         )
         details = _monthly_details(line)
@@ -496,8 +498,8 @@ def goal_dialog(ctx: AppContext, goal: Goal | None = None) -> None:
         220,
     )
     account = dropdown(
-        "Account (balance, growth, debt; money invested: optional)",
-        [(NO_ACCOUNT, "None (money invested: all investing)"), *((a.id, a.name) for a in accounts)],
+        "Account (balance, growth, debt; investment: optional)",
+        [(NO_ACCOUNT, "None (investment: all of it)"), *((a.id, a.name) for a in accounts)],
         (goal.account_id or NO_ACCOUNT) if goal else NO_ACCOUNT,
         420,
     )
@@ -509,7 +511,7 @@ def goal_dialog(ctx: AppContext, goal: Goal | None = None) -> None:
     )
     current = goal.metric if goal else "net_worth"
     target = text_field(
-        "Target (CHF; saving rate: %)",
+        "Target (CHF; a share: %)",
         _shown_target(goal.target_minor, current) if goal else "",
         width=260,
     )

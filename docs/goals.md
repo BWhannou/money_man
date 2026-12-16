@@ -11,32 +11,39 @@ check and the "not explained" check: see "Delivery order". Code: `engine/goals.p
   already made when the plan was made, and the forecast's saving path. The amounts follow
   the target, so editing a target moves the milestones but not their timing. A re-plan
   keeps the earlier plan, inactive, with its reason.
-- **Saved and market:** the saved part is the cash flow statement's "saved" (payslips,
-  card, fixed costs) since 1 January, months with a payslip only; the rest of the change is
-  shown as "market and other" (market, vesting, the employer's pension contribution, and
-  any spending the app does not see). The Flows screen's estimates were not used: for an
-  account without recorded trades they count market moves as saving. The plan's saving
-  comes from the forecast, without the employer's contribution and the vesting, so both
-  sides count the same thing.
+- **Three roles (2026-12-16, docs/cash_flow.md):** the cash flow statement splits after-tax
+  income into spending (living), saving (safety: kept in cash and savings accounts) and
+  investment (future freedom: everything else). `saved` follows the saving role, `invested`
+  the investment role, and `saving_rate`, `investment_rate`, `spending_rate` the shares of
+  after-tax income. The employer's pension contribution and vested matching shares are
+  income and investment.
+- **Saving and investment, and market:** the first part of a net-worth goal's change is the
+  cash flow statement's saving and investment (income - spending: payslips, card, fixed
+  costs, the employer's pension contribution, vested shares) since 1 January, months with a
+  payslip only; the rest is "market and other" (market, and any spending the app does not
+  see). The Flows screen's estimates were not used: for an account without recorded trades
+  they count market moves as saving. The plan's part comes from the forecast's income -
+  spending, which counts the same things.
 - **Tolerance:** 2 % of the year's target *change* (for a level goal such as a net worth of
   500k: of the rise the year asks for, not of 500k).
 - **Spending cap:** on all spending, one category, or the card's total (all its
   categories). A saving-rate target is stored in hundredths of a percent (35 % = 3500).
-- **Money invested into one account** (optional): the buys less sales in it, the fixed
-  saving paid into it, and for the employee-equity account the payslip's equity-plan
-  contributions (not the vesting shares); its plan follows that account's forecast (the
-  allocation's surplus and the standing orders into it). Without an account: all investment
-  and pillar 3a accounts together.
+- **Investment into one account** (optional): the buys less sales in it, the standing
+  orders paid into it, for the employee-equity account the payslip's equity-plan
+  contributions and the matching shares vested, and for the pillar 2 account the payslip's
+  and the employer's pension contributions; its plan follows that account's forecast (the
+  allocation's surplus, the standing orders and the contributions into it). Without an
+  account: the cash flow statement's investment.
 - **Before 1 January the plan is updated, not re-planned:** "Update the plan" remakes it from
   the latest balance sheet without a reason, and it does not count as a re-plan. From
   1 January, a change needs "Re-plan" with a reason. A first plan made during the year is
   not a re-plan either.
 - **Long-term goals** are on the Goals screen too, with the month each scenario reaches
   them; the Forecast screen only links to the Goals screen.
-- **The year's actual values:** balance-sheet goals on the latest balance sheet; money
-  invested up to today (recorded trades, and fixed saving into investment and pillar 3a
-  accounts on their pay day); the cash flow goals from each complete month, and the running
-  month once its payslip is in.
+- **The year's actual values:** balance-sheet goals on the latest balance sheet; investment
+  into one account up to today (recorded trades, standing orders on their pay day,
+  contributions on the pay day, vesting on its day); the cash flow goals (investment in all
+  included) from each complete month, and the running month once its payslip is in.
 - **Landing:** money given lands at its run rate (so far / months done x 12); the others at
   the actual change plus the forecast (pessimistic, baseline, optimistic) to 31 December.
 

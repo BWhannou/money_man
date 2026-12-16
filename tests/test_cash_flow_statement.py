@@ -156,18 +156,55 @@ def test_statement_balances() -> None:
     # After-tax income: net pay 3'316 + pension 500 + equity 560 + SCPI 900 + other 50 = 5'326
     assert s.after_tax_income_minor == 5326_00
     assert s.spending_minor == 2600_00  # 800 + 1'500 + 300 loan interest and insurance
-    assert s.saved_minor == 2726_00
-    # Left in cash: 4'266 cash income - 2'600 spending - 1'000 buys - 400 principal
-    assert s.left_in_cash_minor == 266_00
-    saved = [line.amount_minor for line in s.lines if line.section == "saved" and not line.total]
-    assert sum(saved) == s.saved_minor  # the saved section adds up
-    assert s.saving_rate is not None and round(s.saving_rate, 4) == Decimal("0.5118")
+    # Investment: pension 500 + equity 560 + buys 1'000 + loan principal 400
+    assert s.investment_minor == 2460_00
+    # Saving, kept in cash: 4'266 cash income - 2'600 spending - 1'000 buys - 400 principal
+    assert s.saving_minor == 266_00
+    assert s.spending_minor + s.saving_minor + s.investment_minor == s.after_tax_income_minor
+    for section, total in (("saving", s.saving_minor), ("investment", s.investment_minor)):
+        parts = [
+            line.amount_minor for line in s.lines if line.section == section and not line.total
+        ]
+        assert sum(parts) == total  # each section adds up
+    assert s.saving_rate is not None and round(s.saving_rate, 4) == Decimal("0.0499")
+    assert s.rate("investment") is not None and round(s.rate("investment"), 4) == Decimal("0.4619")
+    assert s.spending_rate is not None and round(s.spending_rate, 4) == Decimal("0.4882")
     labels = [line.label for line in s.lines]
     assert labels.index("Rent") < labels.index("Groceries")  # largest spending first
 
     year = add([month, month])
     assert year.gross_minor == 16000_00 and dict(year.spending)["Rent"] == 3000_00
     assert statement(PeriodInputs()).saving_rate is None
+
+
+def test_employer_money_is_income_and_investment() -> None:
+    base = PeriodInputs(payslip_count=1, net_pay_minor=6000_00, spending=(("Food", 2000_00),))
+    more = PeriodInputs(
+        payslip_count=1,
+        net_pay_minor=6000_00,
+        spending=(("Food", 2000_00),),
+        employer_pension_minor=517_50,
+        vested_minor=3000_00,
+    )
+    a, b = statement(base), statement(more)
+    assert b.after_tax_income_minor == a.after_tax_income_minor + 3517_50
+    assert b.investment_minor == a.investment_minor + 3517_50
+    assert b.saving_minor == a.saving_minor == 4000_00  # never passes through cash
+    lines = {(line.section, line.label): line.amount_minor for line in b.lines}
+    assert lines[("income", "Employer pension contribution")] == 517_50
+    assert lines[("investment", "Matching shares vested")] == 3000_00
+    assert add([more, more]).vested_minor == 6000_00
+
+
+def test_standing_orders_follow_their_account() -> None:
+    s = statement(
+        PeriodInputs(net_pay_minor=5000_00, fixed_saving_minor=300_00, fixed_investing_minor=600_00)
+    )
+    assert s.saving_minor == 5000_00 - 600_00  # into a savings account: still saving
+    assert s.investment_minor == 600_00
+    lines = {line.label: line.amount_minor for line in s.lines}
+    assert lines["Standing orders into savings accounts"] == 300_00
+    assert lines["Kept in cash (the rest)"] == 4100_00
 
 
 def test_import_payslip_and_scpi_cli(tmp_path: Path, capsys, monkeypatch) -> None:
@@ -261,3 +298,40 @@ def test_scpi_income_entered_by_hand() -> None:
     assert (typed.receipts[0].chf_minor, typed.issues) == (90_00, [])
     with pytest.raises(ValueError, match="type the rate"):
         stage_receipt(date(2026, 7, 2), Decimal("100"), "EUR", None, lambda s: None, None)
+
+
+def test_vested_shares_are_income_and_unvested_ones_contingent(tmp_path: Path) -> None:
+    from test_equity_analysis import export_text
+
+    from money_man.data.equity_import import parse_portfolio_details
+    from money_man.services import (
+        cash_flow_view,
+        granted_shares,
+        month_inputs,
+        unvested_shares,
+        vested_shares,
+    )
+
+    with Database(tmp_path / "m.sqlite3") as database:
+        database.migrate()
+        repo = Repository(database)
+        shares = repo.create_account("Employer shares", AccountSide.ASSET, "employee_equity", "X")
+        repo.commit_equity_plan(shares, parse_portfolio_details(export_text()))
+        repo.set_price("UBSG", date(2026, 2, 27), Decimal("25"), "yahoo")
+        # 12 shares delivered on 1 March 2026, at the price on or before that day.
+        assert vested_shares(repo) == [(date(2026, 3, 1), 300_00)]
+        assert month_inputs(repo, "2026-03").vested_minor == 300_00
+        assert month_inputs(repo, "2026-04").vested_minor == 0
+        # 6.667 + 0.180 notional shares still to vest on 1 March 2028, at the latest 30.00.
+        found = unvested_shares(repo, date(2026, 12, 31))
+        assert found is not None and found.first_vest == date(2028, 3, 1)
+        assert found.gross_minor == 205_41 and 0 < found.net_minor < found.gross_minor
+        view = cash_flow_view(repo, "2026-12")
+        assert view.unvested == found
+        assert view.year_statement.investment_minor >= 300_00  # the vesting counts in the year
+        # A dividend equivalent of 0.180 granted on 23 April 2026, at that day's price (25).
+        april = granted_shares(repo, ["2026-04"])
+        assert april.quantity == Decimal("0.180") and april.vest_dates == (date(2028, 3, 1),)
+        assert 0 < april.net_minor < 4_50  # 0.18 x 25, less the tax withheld in shares
+        assert granted_shares(repo, ["2026-05"]).quantity == 0
+        assert view.granted_year == april and view.granted_month == granted_shares(repo, [])

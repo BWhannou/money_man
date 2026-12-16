@@ -18,6 +18,7 @@ from money_man.engine.goal_plan import ON_TRACK
 from money_man.engine.goals import yearly_goal
 from money_man.goal_board import goal_board, make_plans
 from money_man.models.account import AccountSide
+from money_man.services import EMPLOYER_PENSION_KEY
 
 TODAY = date(2026, 12, 16)
 
@@ -34,7 +35,7 @@ def repo(tmp_path: Path):
 
 def test_migration_turns_calendar_year_goals_into_yearly_goals(tmp_path: Path) -> None:
     with Database(tmp_path / "m.sqlite3", backup_dir=tmp_path / "b") as database:
-        database.migrate(MIGRATIONS[:-1])
+        database.migrate([m for m in MIGRATIONS if m[0] < "019"])
         database.connection.executescript(
             "INSERT INTO goals(id, name, metric, target_minor, period_start, deadline) VALUES "
             "('a', 'NW', 'net_worth_increase', 1, '2026-01-01', '2026-12-31'), "
@@ -95,9 +96,10 @@ def test_plan_during_the_year_and_actual_values(repo) -> None:
     assert line.as_of == date(2026, 11, 30) and line.actual_change == 87000_00
     assert line.expected_change == 87000_00 and line.status == ON_TRACK
     assert line.quarters[2].actual_change is not None  # Q3 is over
-    # Pillar 3a: 600 on the 1st of each month, all 12 paid by 16 December.
-    assert lines[inv].actual_change == 12 * 600_00 and lines[inv].status == "behind"
-    assert lines[inv].needed_this_month == 9000_00 - 7200_00  # December is the last month
+    # All investment, from the cash flow statement of January to November: pension 400,
+    # equity plan 300 and pillar 3a 600 a month.
+    assert lines[inv].actual_change == 11 * 1300_00 and lines[inv].status == "reached"
+    assert lines[inv].needed_this_month == 0
     # The saving rate of each month with a payslip: January to November.
     months = lines[rate].months
     assert [m for m, _ in months] == [f"2026-{m:02d}" for m in range(1, 12)]
@@ -131,7 +133,7 @@ def test_goals_screen_makes_the_plan_and_switches_views(app) -> None:  # noqa: F
     press(find(context.body.content, ft.OutlinedButton, "Add goal"))
     find(page.open_alert, ft.TextField, "Name").value = "Grow"
     find(page.open_alert, ft.Dropdown, "Year").value = str(date.today().year)
-    find(page.open_alert, ft.TextField, "Target (CHF; saving rate: %)").value = "10'000"
+    find(page.open_alert, ft.TextField, "Target (CHF; a share: %)").value = "10'000"
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert page.last_message == "Grow saved."
 
@@ -174,14 +176,20 @@ def test_money_invested_into_one_account(repo) -> None:
     repository.set_balance(date(2026, 11, 30), equity, 30000_00)
     from money_man.goal_board import Actuals
 
+    repository.set_setting(EMPLOYER_PENSION_KEY, "517_50".replace("_", ""))
     actuals = Actuals(repository, 2026, TODAY)
     actuals.equity_id = equity  # the fixture has no equity-plan import
-    # Pillar 3a: its 600 a month only; the fund: nothing; all investing: the same 600s.
+    # Pillar 3a: its 600 a month only; the fund: nothing.
     assert actuals.invested_on(ids["p3"], TODAY) == 12 * 600_00
     assert actuals.invested_on(ids["fund"], TODAY) == 0
-    assert actuals.invested_on(None, TODAY) == 12 * 600_00
     # The employee-equity account: the payslips' 300 a month (January to November 2026).
     assert actuals.invested_on(equity, TODAY) == 11 * 300_00
+    # Pillar 2: the payslips' 400 and the employer's 517.50.
+    assert actuals.pension_id == ids["p2"]
+    assert actuals.invested_on(ids["p2"], TODAY) == 11 * (400_00 + 517_50)
+    # Without an account: the cash flow statement's investment, employer's money included.
+    everything = yearly_goal("", "All", "invested", 2026, 1_00)
+    assert actuals.change_on(everything, TODAY) == 11 * (400_00 + 517_50 + 300_00 + 600_00)
 
 
 def test_plan_follows_one_account_and_updates_before_the_year(repo) -> None:
@@ -206,3 +214,33 @@ def test_plan_follows_one_account_and_updates_before_the_year(repo) -> None:
     assert goal_board(repository, 2027, TODAY).replans == 0
     with pytest.raises(RefusedChangeError):
         make_plans(repository, 2026, TODAY, update=True)
+
+
+def test_forecast_splits_saving_and_investment(repo) -> None:
+    from money_man.engine.forecast import forecast
+    from money_man.services import forecast_inputs, saving_accounts
+
+    repository, ids = repo
+    inputs = forecast_inputs(repository, TODAY)
+    assert inputs is not None
+    result = forecast(inputs, repository.forecast_assumptions())
+    saving_ids = saving_accounts(repository)
+    assert saving_ids == {ids["cash"]}
+    for i, month in enumerate(result.months[:24]):
+        cash = result.monthly_audit[(month, ids["cash"])]
+        # Saving: the cash account's change without its interest.
+        assert result.saving(i, saving_ids) == cash.closing - cash.opening - cash.valuation
+        assert result.saving(i, saving_ids) + result.investment(i, saving_ids) == result.saved(i)
+
+
+def test_goals_on_the_shares_of_after_tax_income(repo) -> None:
+    repository, _ = repo
+    invest = repository.save_goal(yearly_goal("", "Freedom", "investment_rate", 2026, 1000))
+    spend = repository.save_goal(yearly_goal("", "Living", "spending_rate", 2026, 9000))
+    lines = {line.goal.id: line for line in goal_board(repository, 2026, TODAY).lines}
+    # Each month: pension 400 + equity 300 + pillar 3a 600 of 6'700 after-tax income (19.4 %)
+    # and rent 2'000 (29.9 %); February's bonus month is lower.
+    assert lines[invest].months[0] == ("2026-01", 1940)
+    assert lines[spend].months[0] == ("2026-01", 2985)
+    assert lines[invest].status == "reached" and lines[spend].status == "reached"
+    assert lines[spend].goal.reached(2985) and not lines[spend].goal.reached(9500)

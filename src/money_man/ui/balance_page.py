@@ -7,7 +7,7 @@ import flet as ft
 
 from ..data.repository import CARRIED, AccountRecord, EntryRow
 from ..models.account import AccountSide
-from ..services import record_forecast_run
+from ..services import record_forecast_run, unvested_shares
 from .forms import parse_amount, parse_date
 from .monthly_update import monthly_update_dialog
 from .overview import GRID, TEXT_SECONDARY
@@ -124,6 +124,15 @@ def balance_page(ctx: AppContext) -> list[ft.Control]:
             "over from the previous snapshot."
         )
     )
+    unvested = ctx.read(lambda r: unvested_shares(r, selected))
+    if unvested is not None:
+        controls.append(
+            note(
+                "Contingent, not in net worth: unvested matching shares worth about "
+                f"{format_chf(unvested.net_minor)} after tax at the latest price; the first "
+                f"vest on {unvested.first_vest}. They count once vested."
+            )
+        )
 
     shown = [a for a in accounts if a.active or a.id in current]
     for side, title in ((AccountSide.ASSET, "Assets"), (AccountSide.LIABILITY, "Liabilities")):
