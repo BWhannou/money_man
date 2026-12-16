@@ -1,11 +1,11 @@
-"""Overview screen: net worth, recent changes, history chart, and grouped balance sheet."""
+"""Overview screen: net worth, recent changes and the quarterly history chart (the balance
+sheet itself is on the Balance sheet screen)."""
 
 from collections.abc import Sequence
 
 import flet as ft
 import flet_charts as fc
 
-from ..models.account import AccountSide
 from .overview_model import OverviewModel, QuarterChange, format_chf, percent_ticks
 
 # Reference palette (dataviz skill): light surface, text inks, categorical slot 1.
@@ -201,47 +201,6 @@ def quarter_summary(changes: Sequence[QuarterChange]) -> str:
     )
 
 
-def _balance_table(model: OverviewModel) -> ft.Control:
-    columns: list[ft.Control] = []
-    for side, title in ((AccountSide.ASSET, "Assets"), (AccountSide.LIABILITY, "Liabilities")):
-        rows: list[ft.Control] = [
-            ft.Row(
-                [
-                    ft.Text(title, size=16, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
-                    ft.Text(
-                        format_chf(model.sheet.total_minor(side)),
-                        size=16,
-                        weight=ft.FontWeight.W_600,
-                        color=TEXT_PRIMARY,
-                    ),
-                ],
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            )
-        ]
-        for group in (g for g in model.sheet.groups if g.side == side):
-            rows.append(
-                ft.Row(
-                    [
-                        ft.Text(group.name, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
-                        ft.Text(format_chf(group.total_minor), color=TEXT_PRIMARY),
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                )
-            )
-            for line in group.lines:
-                rows.append(
-                    ft.Row(
-                        [
-                            ft.Text(f"   {line.name}", size=13, color=TEXT_SECONDARY),
-                            ft.Text(format_chf(line.amount_minor), size=13, color=TEXT_SECONDARY),
-                        ],
-                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                    )
-                )
-        columns.append(ft.Container(ft.Column(rows, spacing=4), expand=True))
-    return ft.Row(columns, spacing=48, vertical_alignment=ft.CrossAxisAlignment.START)
-
-
 def overview_view(model: OverviewModel) -> list[ft.Control]:
     return [
         ft.Text("Net worth", size=14, color=TEXT_SECONDARY),
@@ -274,12 +233,4 @@ def overview_view(model: OverviewModel) -> list[ft.Control]:
         ),
         ft.Container(quarter_chart(model.quarters), padding=ft.Padding.only(right=16, top=8)),
         ft.Text(quarter_summary(model.quarters), size=12, color=TEXT_SECONDARY),
-        ft.Divider(color=GRID),
-        ft.Text(
-            f"Balance sheet on {model.sheet.snapshot_date}",
-            size=16,
-            weight=ft.FontWeight.W_600,
-            color=TEXT_PRIMARY,
-        ),
-        _balance_table(model),
     ]

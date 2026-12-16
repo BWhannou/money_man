@@ -41,9 +41,7 @@ def overview_page(ctx: AppContext) -> list[ft.Control]:
     controls = overview_view(model)
     structure = ctx.read(structure_summary)
     if structure is not None:
-        # The structure charts go between the history chart and the balance-sheet table.
-        table_at = next(i for i, c in enumerate(controls) if isinstance(c, ft.Divider))
-        controls[table_at:table_at] = structure_view(structure)
+        controls += structure_view(structure)
     return controls
 
 

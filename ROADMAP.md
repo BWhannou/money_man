@@ -555,6 +555,8 @@ Specification: `docs/forecast.md` (schema 017).
 - [x] the "not explained" check (`docs/cash_flow.md`): the cash flow statement's saving
   against the change of the cash and savings accounts less the cards on the balance sheets,
   month and year to date.
+- [x] Overview: the balance sheet table removed; the account detail is on the Balance sheet
+  screen.
 
 #### Phase 6 - Stochastic forecasting
 
