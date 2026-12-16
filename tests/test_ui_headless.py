@@ -625,3 +625,12 @@ def test_balance_sheet_screen(app) -> None:
         "Show archived accounts",
         "Delete this snapshot",
     ]
+
+
+def test_money_man_web_opens_the_browser(monkeypatch) -> None:
+    from money_man import app as app_module
+
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(app_module.ft, "run", lambda target, **kw: calls.append(kw))
+    app_module.run_web(["--port", "9000"])
+    assert calls == [{"view": ft.AppView.WEB_BROWSER, "port": 9000}]

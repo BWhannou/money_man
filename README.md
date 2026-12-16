@@ -28,13 +28,15 @@ In VS Code, select `%LOCALAPPDATA%\venvs\money_man\Scripts\python.exe` as the in
 
 ## Run
 
-Double-click `money-man.cmd` in this folder, or from a terminal with the environment
-activated:
+Double-click `money-man.cmd` in this folder (`money-man-web.cmd` for the browser), or from a
+terminal with the environment activated:
 
 ```powershell
 money-man-import                # preview the import of ..\Net Worth Data\Personal_Finance.xlsm
 money-man-import --commit       # write it (backs up an existing database first)
 money-man                       # open the app (or: python -m money_man.app)
+money-man-web                   # the same app in the browser, http://localhost:8551 (--port N);
+                                # same database: do not edit in both at once
 money-man-backup                # copy the database to ..\financial_database\backups\
 money-man-restore               # list backups; money-man-restore <file> restores one
 money-man-export                # CSV of accounts, balances, transfers, transactions to ..\financial_database\exports\

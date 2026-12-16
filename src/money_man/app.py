@@ -88,5 +88,25 @@ def run() -> None:
     ft.run(main)
 
 
+WEB_PORT = 8551
+
+
+def run_web(argv: list[str] | None = None) -> None:
+    """The same app in the default browser, at http://localhost:8551 (``--port N`` to change).
+
+    It opens the same database as the desktop app (``MONEY_MAN_DB`` if set): do not edit in
+    both at once.
+    """
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        prog="money-man-web", description="Open Money Man in the browser."
+    )
+    parser.add_argument("--port", type=int, default=WEB_PORT)
+    args = parser.parse_args(argv)
+    print(f"Money Man on http://localhost:{args.port} (Ctrl+C to stop)")
+    ft.run(main, view=ft.AppView.WEB_BROWSER, port=args.port)
+
+
 if __name__ == "__main__":
     run()

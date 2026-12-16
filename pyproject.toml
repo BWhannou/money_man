@@ -28,6 +28,7 @@ dev = [
 
 [project.scripts]
 money-man = "money_man.app:run"
+money-man-web = "money_man.app:run_web"
 money-man-import = "money_man.cli:import_workbook"
 money-man-backup = "money_man.cli:backup"
 money-man-restore = "money_man.cli:restore"
