@@ -21,6 +21,7 @@ from .shell import (
     subheading,
     text_field,
 )
+from .table_style import BADGE_BG, BADGE_TEXT, GROUP_BG
 
 ACCOUNT_TYPES = [
     ("cash", "Cash / current account"),
@@ -39,11 +40,8 @@ ACCOUNT_TYPES = [
 # Table layout and colours (the mockup agreed on 2026-12-16).
 NAME_W, AMOUNT_W, CHANGE_W, ACTIONS_W = 380, 150, 150, 80
 TABLE_W = NAME_W + AMOUNT_W + CHANGE_W + ACTIONS_W + 3 * 8
-GROUP_BG = "#f5f5f5"
 RISE = "#1e7b34"  # a change that raises net worth
 FALL = "#c62828"  # a change that lowers it
-BADGE_BG = "#fdf0d5"
-BADGE_TEXT = "#8a5a00"
 COMPUTED_BG = "#e3eefb"  # an account the app computes: blue, apart from the amber warning
 COMPUTED_TEXT = "#1d5fa8"
 SHARE_BAR = "#b3b3b3"

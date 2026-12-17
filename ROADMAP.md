@@ -565,6 +565,12 @@ Specification: `docs/forecast.md` (schema 017).
   SCPI and its loan) marked "computed", with today's value when it differs; the progress line
   counts only the accounts typed by hand. Computed values are still confirmed in the Monthly
   update.
+- [x] Cash flow screen restyled: after-tax income with one bar in the three roles' colours;
+  the statement as a table with shaded section totals, the fixed costs and the card folded
+  (a click opens their categories); the check and the contingent shares in
+  cards; the explanations folded under "How this is computed"; fixed costs grouped by
+  category with their monthly total and their actions in a menu; categories with their share
+  of the card's spending. Shared look in `ui/table_style.py`.
 
 #### Phase 6 - Stochastic forecasting
 

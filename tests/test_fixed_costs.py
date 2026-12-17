@@ -123,7 +123,12 @@ def test_fixed_costs_on_the_budget_screen(app) -> None:  # noqa: F811
     assert "Housing" in [t.strip() for t in texts]  # the category, in the statement
     assert texts.count("-CHF 2'000.00") >= 2  # the month and the year to date
 
-    press(find(context.body.content, ft.TextButton, "New amount"))
+    menu = next(
+        c
+        for c in walk(context.body.content)
+        if isinstance(c, ft.PopupMenuButton) and c.tooltip == "Change"
+    )
+    press(next(item for item in menu.items if item.content == "New amount"))
     find(page.open_alert, ft.TextField, "New amount (CHF)").value = "2100"
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert page.last_message == f"Rent: new amount from {month}."

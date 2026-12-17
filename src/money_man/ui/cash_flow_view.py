@@ -1,6 +1,7 @@
 """Cash flow screen: the month's cash flow statement (earned, spent, saved) and its imports."""
 
 import calendar
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -14,48 +15,55 @@ from ..data.market_prices import FetchHistory, yahoo_history
 from ..data.payslip_import import Payslip, read_payslip
 from ..engine.cash_flow_statement import Line, Statement
 from ..services import CashFlowView
-from .charts import section
 from .forms import parse_amount, parse_date
-from .overview import GRID, TEXT_SECONDARY
+from .overview import TEXT_SECONDARY
 from .overview_model import format_chf
 from .shell import AppContext, money_cell, note, text_field
+from .table_style import (
+    GROUP_BG,
+    ROLE_COLORS,
+    ROLE_WORDS,
+    ROW_SPACING,
+    badge,
+    card,
+    dot,
+    group_row,
+    header_row,
+    line_row,
+    text_cell,
+    warning,
+)
 
+# (label, words under it) per section; the section's last line is its total, on the group row.
 SECTIONS = (
-    ("income", "Income"),
-    ("spending", "Spending (living)"),
-    ("saving", "Saving (safety: cash and savings accounts)"),
-    ("investment", "Investment (future freedom)"),
+    ("income", "Income", "after tax, with the employer's money"),
+    ("spending", "Spending", "living"),
+    ("saving", "Saving", "safety: cash and savings accounts"),
+    ("investment", "Investment", "future freedom"),
 )
 ROLES = (("spending", "Spending"), ("saving", "Saving"), ("investment", "Investment"))
-
-
-def _row(
-    label: str,
-    cells: list[str],
-    bold: bool = False,
-    muted: bool = False,
-    muted_cells: tuple[bool, ...] = (),
-) -> ft.Control:
-    greyed = [muted or (i < len(muted_cells) and muted_cells[i]) for i in range(len(cells))]
-    return ft.Row(
-        [
-            ft.Text(
-                label,
-                width=300,
-                size=13,
-                weight=ft.FontWeight.W_600 if bold else None,
-                color=TEXT_SECONDARY if muted else None,
-            )
-        ]
-        + [
-            money_cell(text, 140, bold=bold, muted=g) for text, g in zip(cells, greyed, strict=True)
-        ],
-        spacing=8,
-    )
+LABEL_W, COL_W = 380, 150
+TABLE_W = LABEL_W + 2 * COL_W + 2 * ROW_SPACING + 16
+CARD_LABEL_W = LABEL_W - 28  # the cards' columns line up with the table's
 
 
 def _amount(line: Line) -> str:
-    return "-" if line.amount_minor == 0 and not line.total else format_chf(line.amount_minor)
+    return "–" if line.amount_minor == 0 and not line.total else format_chf(line.amount_minor)
+
+
+def _ordered(lines: list[Line], section: str) -> list[Line]:
+    """Spending lists a breakdown before its line (fixed costs, the card): put it after."""
+    if section != "spending":
+        return lines
+    out: list[Line] = []
+    details: list[Line] = []
+    for line in lines:
+        if line.detail:
+            details.append(line)
+        else:
+            out += [line, *details]
+            details = []
+    return out + details
 
 
 def statement_table(
@@ -64,189 +72,386 @@ def statement_table(
     month_label: str,
     year_label: str,
     month_incomplete: bool = False,
+    refresh: Callable[[], None] = lambda: None,
 ) -> list[ft.Control]:
     """Two columns; the year's lines include every line of the month (the year covers it),
-    unless the month is incomplete (no payslip yet): then its column is greyed, without
-    shares, and the year stops before it."""
-    grey = (month_incomplete, False)
-    controls: list[ft.Control] = [_row("", [month_label, year_label], bold=True, muted_cells=grey)]
+    unless the month is incomplete (no payslip yet): then its column is greyed and the year
+    stops before it. The fixed costs and the card fold their categories: a click on the line
+    opens them (``refresh`` redraws the page in place)."""
+    grey = month_incomplete
+    controls: list[ft.Control] = [
+        header_row(
+            [
+                text_cell("", LABEL_W),
+                text_cell(month_label, COL_W, muted=True, right=True, size=12),
+                text_cell(year_label, COL_W, muted=True, right=True, size=12),
+            ],
+            TABLE_W,
+        )
+    ]
     in_month = {(line.label, line.group): line for line in month.lines}
-    for key, title in SECTIONS:
-        controls.append(ft.Divider(color=GRID, height=8))
-        controls.append(ft.Text(title, size=14, weight=ft.FontWeight.W_600))
-        for line in (line for line in year.lines if line.section == key):
-            other = in_month.get((line.label, line.group))
-            controls.append(
-                _row(
-                    ("    " if line.detail else "") + line.label,
-                    [_amount(other) if other else "-", _amount(line)],
-                    bold=line.total,
-                    muted=line.detail,
-                    muted_cells=grey,
-                )
+
+    def cells(line: Line, bold: bool = False, muted: bool = False) -> list[ft.Control]:
+        other = in_month.get((line.label, line.group))
+        return [
+            money_cell(_amount(other) if other else "–", COL_W, bold=bold, muted=muted or grey),
+            money_cell(_amount(line), COL_W, bold=bold, muted=muted),
+        ]
+
+    for key, title, words in SECTIONS:
+        lines = [line for line in year.lines if line.section == key]
+        if not lines:
+            continue
+        head: list[ft.Control] = [ft.Text(title, weight=ft.FontWeight.W_600), note(words)]
+        if key in ROLE_COLORS:
+            head.insert(0, dot(ROLE_COLORS[key]))
+        controls.append(
+            group_row(
+                [
+                    ft.Row(head, spacing=6, width=LABEL_W),
+                    *cells(lines[-1], bold=True),
+                ],
+                TABLE_W,
             )
-    controls.append(ft.Divider(color=GRID, height=8))
-    controls.append(ft.Text("Share of after-tax income", size=14, weight=ft.FontWeight.W_600))
-    for role, label in ROLES:
-        rates = [None if month_incomplete else month.rate(role), year.rate(role)]
-        controls.append(_row(label, ["-" if r is None else f"{r:.1%}" for r in rates]))
+        )
+        ordered = _ordered(lines[:-1], key)
+        for i, line in enumerate(ordered):
+            if line.detail and key == "spending":
+                continue  # inside its line's fold, below
+            indent = 30 if line.detail else 14
+            details: list[Line] = []
+            if key == "spending":
+                for after in ordered[i + 1 :]:
+                    if not after.detail:
+                        break
+                    details.append(after)
+            if not details:
+                controls.append(
+                    line_row(
+                        [
+                            text_cell(
+                                line.label,
+                                LABEL_W - indent,
+                                bold=line.total,
+                                muted=line.detail,
+                                size=12 if line.detail else 13,
+                            ),
+                            *cells(line, bold=line.total, muted=line.detail),
+                        ],
+                        TABLE_W,
+                        indent=indent,
+                        subtotal=line.total,
+                    )
+                )
+                continue
+            controls += _fold(line, details, cells, refresh)
     return controls
 
 
-def _check_rows(view: CashFlowView) -> list[ft.Control]:
+def _fold(
+    line: Line,
+    details: list[Line],
+    cells: Callable[..., list[ft.Control]],
+    refresh: Callable[[], None],
+) -> list[ft.Control]:
+    """A line that opens on a click to show its categories (closed at first)."""
+    chevron = ft.Icon(ft.Icons.CHEVRON_RIGHT, size=16, color=TEXT_SECONDARY)
+    inside = ft.Column(
+        [
+            line_row(
+                [
+                    text_cell(detail.label, LABEL_W - 52, muted=True, size=12),
+                    *cells(detail, muted=True),
+                ],
+                TABLE_W,
+                indent=52,
+            )
+            for detail in details
+        ],
+        spacing=0,
+        visible=False,
+    )
+
+    def toggle(_) -> None:
+        inside.visible = not inside.visible
+        chevron.icon = ft.Icons.EXPAND_MORE if inside.visible else ft.Icons.CHEVRON_RIGHT
+        refresh()
+
+    head = line_row(
+        [
+            ft.Row(
+                [
+                    chevron,
+                    text_cell(line.label, LABEL_W - 14 - 22),
+                ],
+                spacing=6,
+                width=LABEL_W - 14,
+            ),
+            *cells(line),
+        ],
+        TABLE_W,
+        indent=14,
+    )
+    assert isinstance(head, ft.Container)
+    head.on_click = toggle
+    head.tooltip = "Show or hide the categories"
+    return [head, inside]
+
+
+def summary_tile(view: CashFlowView, year_label: str) -> ft.Control:
+    """After-tax income and what it went to: one bar in the three roles' colours."""
+    year = view.year_statement
+    income = year.after_tax_income_minor
+    top_right: list[ft.Control] = []
+    if view.incomplete:
+        top_right = [
+            ft.Text(view.month, size=12, color=TEXT_SECONDARY),
+            badge(
+                "incomplete: no payslip yet",
+                f"{view.month} has its costs without its income: its column is greyed, and "
+                + (
+                    f"the year stops at {view.year_to}."
+                    if view.year_to != view.month
+                    else "its saving is not meaningful."
+                ),
+            ),
+        ]
+    controls: list[ft.Control] = [
+        ft.Row(
+            [
+                ft.Column(
+                    [
+                        note(f"After-tax income, {year_label}"),
+                        ft.Text(format_chf(income), size=24, weight=ft.FontWeight.W_600),
+                    ],
+                    spacing=0,
+                ),
+                ft.Row(top_right, spacing=6),
+            ],
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            vertical_alignment=ft.CrossAxisAlignment.START,
+        )
+    ]
+    parts = {
+        "spending": year.spending_minor,
+        "saving": year.saving_minor,
+        "investment": year.investment_minor,
+    }
+    if income > 0 and all(v >= 0 for v in parts.values()) and sum(parts.values()):
+        controls.append(
+            ft.Container(
+                ft.Row(
+                    [
+                        ft.Container(
+                            bgcolor=ROLE_COLORS[role], height=14, expand=max(1, round(1000 * v))
+                        )
+                        for role, v in ((r, parts[r] / income) for r, _ in ROLES)
+                        if v > 0
+                    ],
+                    spacing=2,
+                ),
+                border_radius=4,
+                clip_behavior=ft.ClipBehavior.HARD_EDGE,
+                margin=ft.Margin.symmetric(vertical=8),
+            )
+        )
+    legend: list[ft.Control] = []
+    for role, label in ROLES:
+        rate = year.rate(role)
+        legend.append(
+            ft.Column(
+                [
+                    ft.Row(
+                        [
+                            dot(ROLE_COLORS[role]),
+                            ft.Text(label, size=13),
+                            ft.Text(
+                                "–" if rate is None else f"{rate:.1%}",
+                                size=13,
+                                weight=ft.FontWeight.W_600,
+                            ),
+                        ],
+                        spacing=6,
+                    ),
+                    note(f"{format_chf(parts[role])} · {ROLE_WORDS[role]}"),
+                ],
+                spacing=0,
+                expand=1,
+            )
+        )
+    controls.append(ft.Row(legend, spacing=8))
+    month = view.month_statement
+    if not view.incomplete and view.year_to != view.month[:4] + "-01":
+        rates = [month.rate(role) for role, _ in ROLES]
+        if all(r is not None for r in rates):
+            controls.append(
+                note(
+                    f"{view.month} alone: "
+                    + " · ".join(
+                        f"{label.lower()} {r:.1%}"
+                        for (_, label), r in zip(ROLES, rates, strict=True)
+                    )
+                )
+            )
+    return ft.Container(
+        ft.Column(controls, spacing=4),
+        bgcolor=GROUP_BG,
+        border_radius=8,
+        padding=ft.Padding.symmetric(horizontal=16, vertical=14),
+        width=TABLE_W,
+        margin=ft.Margin.only(bottom=6),
+    )
+
+
+def _card_row(label: str, values: list[str], bold: bool = False, muted: bool = False) -> ft.Control:
+    return ft.Row(
+        [
+            text_cell(label, CARD_LABEL_W, bold=bold, muted=muted, size=12 if muted else 13),
+            *(money_cell(v, COL_W, bold=bold, muted=muted) for v in values),
+        ],
+        spacing=ROW_SPACING,
+    )
+
+
+def _check_card(view: CashFlowView) -> ft.Control | None:
     """The statement's saving against the balance sheets, and what is not explained."""
     checks = [view.month_check, view.year_check]
     if all(c is None for c in checks):
-        return []
+        return None
 
     def cells(value) -> list[str]:
-        return ["-" if c is None else format_chf(value(c)) for c in checks]
+        return ["–" if c is None else format_chf(value(c)) for c in checks]
 
-    controls: list[ft.Control] = [
-        ft.Divider(color=GRID, height=8),
-        ft.Text("Check against the balance sheets", size=14, weight=ft.FontWeight.W_600),
-        _row("Saving in the statement", cells(lambda c: c.saving_minor)),
-        _row("Kept in cash and savings, less the cards", cells(lambda c: c.kept_minor)),
-        _row("Not explained", cells(lambda c: c.not_explained_minor), bold=True),
-    ]
     windows = [
         f"{label}: balance sheets of {c.start} and {c.end}"
-        for label, c in (("month", view.month_check), ("year", view.year_check))
+        for label, c in (("Month", view.month_check), ("Year", view.year_check))
         if c is not None
     ]
-    controls.append(
-        note(
-            "; ".join(windows) + ". Not explained above 0: money left cash and savings "
-            "without being recorded: a transfer to an investment account not entered as a "
-            "trade or a standing order, or spending the app does not see (another card, a "
-            "current account, cash). Below 0: money came in without being recorded. The "
-            "balance sheets are taken mid-month, so one month is off by a few days of flows; "
-            "read the year."
-        )
-    )
+    rows: list[ft.Control] = [
+        _card_row("Saving in the statement", cells(lambda c: c.saving_minor)),
+        _card_row("Kept in cash and savings, less the cards", cells(lambda c: c.kept_minor)),
+        _card_row("Not explained", cells(lambda c: c.not_explained_minor), bold=True),
+    ]
     year = view.year_check
     income = view.year_statement.after_tax_income_minor
     if year is not None and income > 0 and abs(year.not_explained_minor) > 0.05 * income:
-        controls.append(
-            note(
+        rows.append(
+            warning(
                 f"The year's gap is {abs(year.not_explained_minor) / income:.0%} of after-tax "
                 "income: the split between saving and investment is not reliable until the "
                 "missing transfers are recorded (Investments: trades; Cash flow: standing "
                 "orders)."
             )
         )
-    return controls
+    return card(
+        "Check against the balance sheets",
+        rows,
+        TABLE_W,
+        "; ".join(windows) + ".\n\nNot explained above 0: money left cash and savings "
+        "without being recorded: a transfer to an investment account not entered as a "
+        "trade or a standing order, or spending the app does not see (another card, a "
+        "current account, cash). Below 0: money came in without being recorded.\n\nThe "
+        "balance sheets are taken mid-month, so one month is off by a few days of flows; "
+        "read the year.",
+    )
 
 
-def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
-    controls = section(
-        "Cash flow statement",
-        "What was earned, and what it went to: spending (living), saving (safety: kept in "
-        "cash and savings accounts) and investment (future freedom: everything else, with "
-        "the pension, the equity plan and the SCPI loan principal). The employer's pension "
-        "contribution and vested matching shares are income and investment.",
-    )
-    controls.append(
-        ft.Row(
-            [
-                ft.OutlinedButton(
-                    content="Import payslips",
-                    icon=ft.Icons.RECEIPT_LONG,
-                    on_click=lambda _: ctx.page.run_task(pick_payslips, ctx),
-                ),
-                ft.OutlinedButton(
-                    content="Add SCPI income",
-                    icon=ft.Icons.ADD,
-                    on_click=lambda _: scpi_dialog(ctx),
-                ),
-            ],
-            spacing=12,
-        )
-    )
-    year = view.month[:4]
-    year_label = f"{year} to date"
-    if view.year_to != view.month:
-        year_label = f"Jan to {calendar.month_abbr[int(view.year_to[5:7])]} {year}"
-    controls += statement_table(
-        view.month_statement,
-        view.year_statement,
-        view.month + (" (incomplete)" if view.incomplete else ""),
-        year_label,
-        view.incomplete,
-    )
-    if view.incomplete:
-        controls.append(
-            note(
-                f"{view.month} has no payslip yet: its column (greyed) shows its costs without "
-                "its income, so its saving is not meaningful"
-                + (
-                    f"; the year column stops at {view.year_to}."
-                    if view.year_to != view.month
-                    else "."
-                )
-            )
-        )
-    controls += _check_rows(view)
-    granted = [g for g in (view.granted_month, view.granted_year) if g is not None]
-    if any(g.quantity for g in granted):
-        controls.append(ft.Divider(color=GRID, height=8))
-        controls.append(ft.Text("Contingent (not counted)", size=14, weight=ft.FontWeight.W_600))
-        controls.append(
-            _row(
+def _contingent_card(view: CashFlowView) -> ft.Control | None:
+    """Matching shares granted, and those not vested yet: not counted until they vest."""
+    granted = [view.granted_month, view.granted_year]
+    rows: list[ft.Control] = []
+    if any(g is not None and g.quantity for g in granted):
+        rows.append(
+            _card_row(
                 "Matching shares granted (after tax)",
-                [format_chf(g.net_minor) if g.quantity else "-" for g in granted],
+                ["–" if g is None or not g.quantity else format_chf(g.net_minor) for g in granted],
             )
         )
-        controls.append(
-            _row(
-                "    notional shares",
-                [f"{g.quantity:.3f}" if g.quantity else "-" for g in granted],
+        rows.append(
+            _card_row(
+                "notional shares",
+                ["–" if g is None or not g.quantity else f"{g.quantity:.3f}" for g in granted],
                 muted=True,
             )
         )
         if view.granted_month is not None and view.granted_month.quantity:
             vests = ", ".join(str(d) for d in view.granted_month.vest_dates)
-            controls.append(
-                note(
-                    f"This month's grant vests on {vests} if you are still employed; valued "
-                    "at the grant-day price, less the tax usually withheld in shares."
-                )
+            rows.append(note(f"This month's grant vests on {vests} if you are still employed."))
+    if view.unvested is not None:
+        u = view.unvested
+        rows.append(
+            note(
+                f"Not vested yet: about {format_chf(u.net_minor)} after tax "
+                f"({format_chf(u.gross_minor)} before) at the latest price; the first vest on "
+                f"{u.first_vest}."
             )
+        )
+    if not rows:
+        return None
+    return card(
+        "Contingent, not counted",
+        rows,
+        TABLE_W,
+        "Matching shares are valued at the grant-day price, less the tax usually withheld in "
+        "shares. They count as income and investment in the month they vest, if you are "
+        "still employed.",
+    )
+
+
+HOW = (
+    "What was earned, and what it went to: spending (living), saving (safety: kept in cash "
+    "and savings accounts) and investment (future freedom: everything else, with the pension, "
+    "the equity plan and the SCPI loan principal). The employer's pension contribution and "
+    "vested matching shares are income and investment.\n\n"
+    "Inputs: the payslips, the SCPI distributions entered here, the SC card's statements "
+    "(discretionary spending; money into the card is ignored) and the fixed costs below (rent, "
+    "insurance, bills, subscriptions, income tax, standing orders, placed by the account they "
+    "are paid into), the employer's pension contribution (Forecast) and the matching shares "
+    "delivered (Equity plan). The SCPI loan comes from its schedule at the latest EUR/CHF "
+    "rate, investment buys and sales from the trades recorded on Investments. The rules: "
+    "docs/cash_flow.md."
+)
+
+
+def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
+    year = view.month[:4]
+    year_label = f"{year} to date"
+    if view.year_to != view.month:
+        year_label = f"Jan to {calendar.month_abbr[int(view.year_to[5:7])]} {year}"
+    controls: list[ft.Control] = [summary_tile(view, year_label)]
     gaps = []
     if view.year_inputs.payslip_count < view.year_months:
         gaps.append(
             f"{view.year_inputs.payslip_count} payslip(s) for {view.year_months} month(s) this year"
         )
     if gaps:
-        controls.append(note("Missing: " + "; ".join(gaps) + "."))
+        controls.append(warning("Missing: " + "; ".join(gaps) + "."))
     unclassified = view.month_inputs.uncategorized_inflow_minor
     if unclassified:
         controls.append(
-            note(
+            warning(
                 f"Not counted: {format_chf(unclassified)} of money in without a category this "
                 "month. Put it in an income category if it is income."
             )
         )
-    if view.unvested is not None:
-        u = view.unvested
-        controls.append(
-            note(
-                f"Contingent, not counted: unvested matching shares worth about "
-                f"{format_chf(u.net_minor)} after tax ({format_chf(u.gross_minor)} before), at "
-                f"the latest price; the first vest on {u.first_vest}. They count as income "
-                "and investment in the month they vest."
-            )
-        )
+    controls += statement_table(
+        view.month_statement,
+        view.year_statement,
+        view.month,
+        year_label,
+        view.incomplete,
+        ctx.page.update,
+    )
+    controls += [c for c in (_check_card(view), _contingent_card(view)) if c is not None]
     controls.append(
-        note(
-            "Inputs: the payslips, the SCPI distributions entered here, the SC card's "
-            "statements (discretionary spending; money into the card is ignored) and the "
-            "fixed costs below (rent, insurance, bills, subscriptions, income tax, standing "
-            "orders, placed by the account they are paid into), the employer's pension "
-            "contribution (Forecast) and the matching shares delivered (Equity plan). "
-            "The SCPI loan comes from "
-            "its schedule at the latest EUR/CHF rate, investment buys and sales from the "
-            "trades recorded on Investments."
+        ft.Container(
+            ft.ExpansionTile(
+                title=ft.Text("How this is computed", size=13, color=TEXT_SECONDARY),
+                controls=[ft.Container(note(HOW), padding=ft.Padding.only(bottom=8))],
+                tile_padding=ft.Padding.symmetric(horizontal=0),
+                dense=True,
+            ),
+            width=TABLE_W,
         )
     )
     return controls

@@ -53,7 +53,8 @@ year-to-date column for the trend.
 
 ## Shares of after-tax income
 
-The statement shows each role's share of after-tax income (they add up to 100 %). Goals can
+The screen opens on each role's share of after-tax income (they add up to 100 %): one bar
+for the year to date, and the month's shares under it. Goals can
 target any of them each month (docs/goals.md): `saving_rate` and `investment_rate` at least
 the target, `spending_rate` at most.
 

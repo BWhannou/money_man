@@ -4,11 +4,11 @@ internet, subscriptions), income tax under ordinary taxation, and fixed saving (
 import flet as ft
 
 from ..engine.fixed_costs import CATEGORIES, KINDS, SAVING, SPENDING, TAX, FixedCost
-from .charts import section
 from .forms import parse_amount
 from .overview import TEXT_SECONDARY
 from .overview_model import format_chf
 from .shell import AppContext, dropdown, money_cell, note, text_field
+from .table_style import group_row, header_row, line_row, text_cell, title_row
 
 FREQUENCY_LABELS = {"monthly": "Monthly", "quarterly": "Quarterly", "yearly": "Yearly"}
 NO_TARGET = "none"
@@ -21,8 +21,8 @@ def _target_options(ctx: AppContext) -> list[tuple[str, str]]:
     ]
 
 
-def _cell(text: str, width: int, muted: bool = False) -> ft.Control:
-    return ft.Text(text, width=width, size=13, color=TEXT_SECONDARY if muted else None)
+NAME_W, AMOUNT_W, OFTEN_W, DAY_W, MONTHS_W, MONTHLY_W, MENU_W = 230, 120, 90, 50, 170, 120, 40
+TABLE_W = NAME_W + AMOUNT_W + OFTEN_W + DAY_W + MONTHS_W + MONTHLY_W + MENU_W + 6 * 8 + 16
 
 
 def _months(cost: FixedCost) -> str:
@@ -33,92 +33,150 @@ def _months(cost: FixedCost) -> str:
 
 def fixed_costs_section(ctx: AppContext, month: str) -> list[ft.Control]:
     costs = ctx.read(lambda r: r.fixed_costs())
-    controls = section(
-        "Fixed costs",
-        "Paid outside the credit card: housing, insurance, telecom, subscriptions, transport; "
-        "income tax under ordinary taxation; and fixed saving such as pillar 3a. Each counts "
-        "in the cash flow statement, by category, in the months it falls due.",
-    )
-    controls.append(
-        ft.OutlinedButton(
-            content="Add fixed cost",
-            icon=ft.Icons.ADD,
-            on_click=lambda _: add_dialog(ctx, month),
-        )
-    )
+    controls: list[ft.Control] = [
+        title_row(
+            "Fixed costs",
+            [
+                ft.OutlinedButton(
+                    content="Add fixed cost",
+                    icon=ft.Icons.ADD,
+                    on_click=lambda _: add_dialog(ctx, month),
+                )
+            ],
+            TABLE_W,
+        ),
+        ft.Container(
+            note(
+                "Paid outside the credit card: housing, insurance, telecom, subscriptions, "
+                "transport; income tax under ordinary taxation; and fixed saving such as pillar "
+                "3a. Each counts in the statement above, by category, in the months it falls due."
+            ),
+            width=TABLE_W,
+        ),
+    ]
+    if not costs:
+        controls.append(note("No fixed cost yet."))
+        return controls
     order = {group: i for i, group in enumerate([*CATEGORIES, KINDS[TAX], KINDS[SAVING]])}
     costs.sort(key=lambda c: (order.get(c.group, 99), c.name, c.start_month))
     current = [c for c in costs if not c.end_month or c.end_month >= month]
     ended = [c for c in costs if c not in current]
-    if not costs:
-        controls.append(note("No fixed cost yet."))
-        return controls
     controls.append(
-        ft.Row(
+        header_row(
             [
-                _cell("Name", 200, True),
-                _cell("Category", 160, True),
-                money_cell("Amount", 120, muted=True),
-                _cell("How often", 90, True),
-                _cell("Day", 60, True),
-                _cell("Months", 170, True),
-                money_cell("Per month", 120, muted=True),
+                text_cell("Name", NAME_W, muted=True, size=12),
+                text_cell("Amount", AMOUNT_W, muted=True, right=True, size=12),
+                text_cell("How often", OFTEN_W, muted=True, size=12),
+                text_cell("Day", DAY_W, muted=True, size=12),
+                text_cell("Months", MONTHS_W, muted=True, size=12),
+                text_cell("Per month", MONTHLY_W, muted=True, right=True, size=12),
             ],
-            spacing=8,
+            TABLE_W,
         )
     )
-    for cost in current + ended:
-        controls.append(_row(ctx, cost, month, muted=cost in ended))
+    groups: dict[str, list[FixedCost]] = {}
+    for cost in current:
+        groups.setdefault(cost.group, []).append(cost)
+    if ended:
+        groups["Ended"] = ended
+    for group, members in groups.items():
+        is_ended = group == "Ended"
+        total = sum(c.monthly_minor for c in members)
+        controls.append(
+            group_row(
+                [
+                    text_cell(
+                        group, NAME_W + AMOUNT_W + OFTEN_W + DAY_W + MONTHS_W + 32, bold=True
+                    ),
+                    money_cell("" if is_ended else format_chf(total), MONTHLY_W, bold=True),
+                ],
+                TABLE_W,
+            )
+        )
+        controls += [_row(ctx, cost, month, muted=is_ended) for cost in members]
     totals = {
         label: sum(c.monthly_minor for c in current if c.kind == kind)
         for kind, label in ((SPENDING, "spending"), (TAX, "income tax"), (SAVING, "saving"))
     }
     shown = [f"{format_chf(v)} of {label}" for label, v in totals.items() if v]
-    controls.append(note("Running now, spread per month: " + ", ".join(shown) + "."))
+    controls.append(
+        ft.Container(
+            note("Running now, spread per month: " + " · ".join(shown) + "."),
+            padding=ft.Padding.only(left=8, top=6),
+        )
+    )
     return controls
 
 
 def _row(ctx: AppContext, cost: FixedCost, month: str, muted: bool) -> ft.Control:
-    return ft.Row(
+    menu: list[ft.PopupMenuItem] = [
+        ft.PopupMenuItem(
+            content="New amount",
+            icon=ft.Icons.EDIT_OUTLINED,
+            on_click=lambda _: change_dialog(ctx, cost, month),
+        )
+    ]
+    if cost.kind == SAVING:
+        menu.append(
+            ft.PopupMenuItem(
+                content="Paid into",
+                icon=ft.Icons.ACCOUNT_BALANCE_OUTLINED,
+                on_click=lambda _: target_dialog(ctx, cost),
+            )
+        )
+    menu += [
+        ft.PopupMenuItem(
+            content="End", icon=ft.Icons.EVENT_BUSY, on_click=lambda _: end_dialog(ctx, cost, month)
+        ),
+        ft.PopupMenuItem(),  # a divider before the destructive action
+        ft.PopupMenuItem(
+            content="Delete (all months)",
+            icon=ft.Icons.DELETE_OUTLINE,
+            on_click=lambda _: ctx.confirm(
+                "Delete fixed cost",
+                f"Delete {cost.name} from every month? To stop it from a month on, use "
+                "End instead.",
+                lambda: ctx.change(lambda r: r.delete_fixed_cost(cost.id), "Deleted."),
+                "Delete",
+            ),
+        ),
+    ]
+    return line_row(
         [
-            _cell(cost.name, 200, muted),
-            _cell(cost.group, 160, muted),
-            money_cell(format_chf(cost.amount_minor), 120, muted=muted),
-            _cell(FREQUENCY_LABELS[cost.frequency], 90, muted),
-            ft.TextButton(
-                content=str(cost.day_of_month),
-                width=60,
-                tooltip="Day of the month it is paid: change",
-                on_click=lambda _: day_dialog(ctx, cost),
-            ),
-            _cell(_months(cost), 170, muted),
-            money_cell(format_chf(cost.monthly_minor), 120, muted=muted),
-            ft.TextButton(content="New amount", on_click=lambda _: change_dialog(ctx, cost, month)),
-            *(
-                [
-                    ft.TextButton(
-                        content="Paid into",
-                        tooltip="The account this saving goes to (used by the forecast)",
-                        on_click=lambda _: target_dialog(ctx, cost),
-                    )
-                ]
-                if cost.kind == SAVING
-                else []
-            ),
-            ft.TextButton(content="End", on_click=lambda _: end_dialog(ctx, cost, month)),
-            ft.IconButton(
-                icon=ft.Icons.DELETE_OUTLINE,
-                tooltip="Delete (all months)",
-                on_click=lambda _: ctx.confirm(
-                    "Delete fixed cost",
-                    f"Delete {cost.name} from every month? To stop it from a month on, use "
-                    "End instead.",
-                    lambda: ctx.change(lambda r: r.delete_fixed_cost(cost.id), "Deleted."),
-                    "Delete",
+            text_cell(cost.name, NAME_W - 14, muted=muted),
+            money_cell(format_chf(cost.amount_minor), AMOUNT_W, muted=muted),
+            text_cell(FREQUENCY_LABELS[cost.frequency], OFTEN_W, muted=True, size=12),
+            ft.Container(
+                ft.TextButton(
+                    content=str(cost.day_of_month),
+                    tooltip="Day of the month it is paid: change",
+                    on_click=lambda _: day_dialog(ctx, cost),
+                    style=ft.ButtonStyle(
+                        padding=ft.Padding.symmetric(horizontal=4),
+                        visual_density=ft.VisualDensity.COMPACT,
+                    ),
                 ),
+                width=DAY_W,
+                height=24,
+                alignment=ft.Alignment.CENTER_LEFT,
+            ),
+            text_cell(_months(cost), MONTHS_W, muted=True, size=12),
+            money_cell(format_chf(cost.monthly_minor), MONTHLY_W, muted=muted),
+            ft.Container(
+                ft.PopupMenuButton(
+                    items=menu,
+                    icon=ft.Icons.MORE_VERT,
+                    icon_size=16,
+                    icon_color=TEXT_SECONDARY,
+                    tooltip="Change",
+                    padding=0,
+                ),
+                width=MENU_W,
+                height=24,
             ),
         ],
-        spacing=8,
+        TABLE_W,
+        indent=14,
     )
 
 

@@ -271,7 +271,7 @@ def test_a_month_without_its_payslip_is_incomplete(repo) -> None:
     import flet as ft
 
     from money_man.services import cash_flow_view
-    from money_man.ui.cash_flow_view import statement_table
+    from money_man.ui.cash_flow_view import summary_tile
 
     repository, _ = repo
     view = cash_flow_view(repository, "2026-12")  # payslips run to November
@@ -281,11 +281,46 @@ def test_a_month_without_its_payslip_is_incomplete(repo) -> None:
     assert view.year_inputs == cash_flow_view(repository, "2026-11").year_inputs
     assert not cash_flow_view(repository, "2026-11").incomplete
 
-    rows = statement_table(view.month_statement, view.year_statement, "m", "y", True)
+    def texts(control) -> list[str]:
+        found = [control.value] if isinstance(control, ft.Text) else []
+        for name in ("content", "controls"):
+            child = getattr(control, name, None)
+            for item in child if isinstance(child, list) else [child]:
+                if isinstance(item, ft.Control):
+                    found += texts(item)
+        return found
 
-    def share(label: str) -> list[str]:  # the last row of that label: its share
-        row = [r for r in rows if isinstance(r, ft.Row) and r.controls[0].value == label][-1]
-        return [cell.content.value for cell in row.controls[1:]]
+    # The summary flags the month and gives no month shares; the year's are there.
+    shown = texts(summary_tile(view, "Jan to Nov 2026"))
+    assert "incomplete: no payslip yet" in shown
+    assert not any(t.startswith("2026-12 alone") for t in shown)
+    assert sum(t.endswith("%") for t in shown) == 3
+    november = cash_flow_view(repository, "2026-11")
+    shown = texts(summary_tile(november, "2026 to date"))
+    assert "incomplete: no payslip yet" not in shown
+    assert any(t.startswith("2026-11 alone: spending") for t in shown)
 
-    for role in ("Spending", "Saving", "Investment"):
-        assert share(role)[0] == "-" and share(role)[1].endswith("%")
+
+def test_the_card_and_the_fixed_costs_fold_their_categories(repo) -> None:
+    import flet as ft
+
+    from money_man.services import cash_flow_view
+    from money_man.ui.cash_flow_view import statement_table
+
+    repository, _ = repo
+    view = cash_flow_view(repository, "2026-11")
+    redrawn: list[bool] = []
+    rows = statement_table(
+        view.month_statement, view.year_statement, "m", "y", refresh=lambda: redrawn.append(True)
+    )
+    folds = [
+        (row, rows[i + 1])
+        for i, row in enumerate(rows)
+        if getattr(row, "tooltip", None) == "Show or hide the categories"
+    ]
+    assert folds  # the fixed costs, and the card when it has categories
+    for head, inside in folds:
+        assert isinstance(inside, ft.Column) and not inside.visible  # closed at first
+        head.on_click(None)
+        assert inside.visible
+    assert len(redrawn) == len(folds)
