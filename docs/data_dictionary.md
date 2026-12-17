@@ -110,10 +110,19 @@ Schema 006 rebuilt these tables (they were empty).
 - `instruments`: `id` is the ticker symbol (`VT`, `UBSG`); `name`, `instrument_type`,
   `listing_currency` (informative only), `expense_ratio` (decimal string, 0.0006 = 0.06 %),
   `quote_symbol` (schema 009: the Yahoo Finance symbol the price is fetched under, e.g.
-  `NUCL.SW`, `EURCHF=X`).
+  `NUCL.SW`, `EURCHF=X`). Schema 024 adds `isin` (unique when set): the UBS positions
+  export finds an instrument by it. A fund first met in that export is named by its ISIN
+  (`CH1110134157`) and priced under the symbol Yahoo's search gives for the ISIN
+  (`0P0001MXA5.SW`); its type is `ETF` when its name says so, else `Fund`. `CASH-CHF`
+  (type `Cash`) is the cash kept in an investment account (a key4 fund account): worth
+  CHF 1 a unit, never fetched.
 - `positions`: one instrument in one account: `quantity` (decimal string),
   `cost_basis_minor`, `asset_class` (free text, e.g. "Global stocks"), optional
-  `target_weight` (decimal string, 0–1, share of that account's portfolio),
+  `target_weight` (decimal string, 0–1): the account's **allocation rule**, the share of
+  new money this fund gets (set with "Edit rule"; the shares of an account add up to 100 %).
+  Nothing is rebalanced: a fund outside the rule keeps its units. A purchase "by the rule"
+  buys each fund at its latest price, to 0.001 unit (whole units for an ETF, the rest kept
+  as `CASH-CHF`), one buy and transfer per fund;
   `import_batch_id`. Unique per account and instrument.
 - `prices`: one per instrument and date; `price` is a decimal string in **CHF per unit**
   (a foreign-listed fund is stored at its CHF value); `source` is `yahoo` (fetched; the

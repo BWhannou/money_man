@@ -12,7 +12,7 @@ difference  = positions total - the account's latest balance-sheet balance
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_EVEN, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_EVEN, Decimal
 
 from ..models.money import round_to_minor
 
@@ -87,7 +87,7 @@ class AccountPortfolio:
 
     @property
     def missing_prices(self) -> tuple[str, ...]:
-        return tuple(p.instrument_id for p in self.positions if p.price is None)
+        return tuple(p.instrument_id for p in self.positions if p.price is None and p.quantity)
 
     @property
     def oldest_price(self) -> date | None:
@@ -241,3 +241,60 @@ def split_period(
         -sum(t.cash_minor for t in inside if t.cash_minor < 0),
         int(weighted.to_integral_value()),
     )
+
+
+UNIT_PLACES = Decimal("0.001")  # key4 fund units are kept to three decimals
+RULE_TOLERANCE = Decimal("0.0001")
+
+
+@dataclass(frozen=True)
+class RulePart:
+    """One fund's share of a purchase made by the account's allocation rule."""
+
+    instrument_id: str
+    cost_minor: int
+    units: Decimal
+
+
+def split_by_rule(
+    amount_minor: int, rule: list[tuple[str, Decimal, Decimal, bool]]
+) -> tuple[list[RulePart], int]:
+    """Split money put into an account by its allocation rule (the positions' target
+    weights; new money only, nothing is rebalanced).
+
+    ``rule``: (instrument, weight, CHF price, whole units only). The weights add up to 1.
+    Each fund gets weight x amount (in centimes, the last fund takes the rounding) and
+    units = its money / price, down to 0.001 unit. A fund bought in whole units only (an
+    ETF) gets whole units; what they leave is returned as cash, kept in the account.
+    Returns (the parts with units, the cash left).
+    """
+    if amount_minor <= 0:
+        raise ValueError("The amount to invest must be positive.")
+    if not rule:
+        raise ValueError("This account has no allocation rule.")
+    if abs(sum(w for _, w, _, _ in rule) - 1) > RULE_TOLERANCE:
+        raise ValueError("The allocation rule does not add up to 100 %.")
+    parts: list[RulePart] = []
+    cash = 0
+    given = 0
+    for index, (instrument_id, weight, price, whole) in enumerate(rule):
+        if price <= 0:
+            raise ValueError(f"No price for {instrument_id}.")
+        money = (
+            amount_minor - given
+            if index == len(rule) - 1
+            else int((amount_minor * weight).to_integral_value(ROUND_HALF_EVEN))
+        )
+        given += money
+        if whole:
+            units = (Decimal(money) / 100 / price).to_integral_value(ROUND_DOWN)
+            cost = round_to_minor(units * price)[0]
+            cash += money - cost
+        else:
+            units = (Decimal(money) / 100 / price).quantize(UNIT_PLACES, ROUND_DOWN)
+            cost = money
+        if units > 0:
+            parts.append(RulePart(instrument_id, cost, units))
+        else:
+            cash += cost
+    return parts, cash

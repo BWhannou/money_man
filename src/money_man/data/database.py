@@ -922,6 +922,15 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
             ON balance_snapshots(substr(snapshot_date, 1, 7));
         """,
     ),
+    (
+        "024_instrument_isin",
+        """
+        -- An instrument's ISIN, so the UBS positions export (docs/import_workflows.md) finds
+        -- the instrument it already knows, whatever its ticker.
+        ALTER TABLE instruments ADD COLUMN isin TEXT;
+        CREATE UNIQUE INDEX instruments_isin ON instruments(isin) WHERE isin IS NOT NULL;
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

@@ -34,7 +34,10 @@ transfer or top-up.
    "Import portal export". The import fetches the UBS share price from Yahoo and sets the
    UBS shares balance (shares held x that price).
 2. **Investment prices.** On Investments, "Fetch prices (Yahoo)"; check the names and the
-   changes in the preview, then save.
+   changes in the preview, then save. Money put into a key4 pot (when the current account
+   is above the ceiling): "Invest by the rule" on the pot. **In December**, export each UBS
+   portfolio's positions and "Import UBS export": it sets the units the purchases only
+   estimate (required once a calendar year).
 3. **Real estate.** On Real estate, update the SCPI withdrawal value under "Edit holding" if
    it changed. The EUR/CHF rate comes with the price fetch; the loan follows its schedule.
 4. **Monthly update.** On Balance sheet, "Monthly update": type each bank, card and pension

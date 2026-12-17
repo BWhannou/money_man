@@ -104,6 +104,31 @@ def _prices(repository: Repository, month: str) -> Step | None:
     )
 
 
+def _ubs_export(repository: Repository, month: str) -> Step | None:
+    """December: each account kept from a UBS positions export gets this year's export,
+    which sets the units the purchases by rule only estimate."""
+    if not month.endswith("-12"):
+        return None
+    dates = repository.ubs_export_dates()
+    if not dates:
+        return None
+    title = "Import the UBS positions export (yearly)"
+    names = {a.id: a.name for a in repository.list_accounts()}
+    stale = [names.get(a, a) for a, day in dates.items() if day.year < int(month[:4])]
+    if stale:
+        return Step(
+            "ubs_export",
+            title,
+            TODO,
+            f"No export this year for {_names(stale)}: export each portfolio's positions "
+            "(CSV) from UBS e-banking and import them.",
+            "Investments",
+        )
+    return Step(
+        "ubs_export", title, DONE, f"{len(dates)} account(s) checked this year.", "Investments"
+    )
+
+
 def _real_estate(repository: Repository) -> Step | None:
     holdings = repository.real_estate_holdings()
     if not holdings:
@@ -337,6 +362,7 @@ def month_checklist(repository: Repository, month: str, today: date | None = Non
     steps = [
         _equity(repository, month),
         _prices(repository, month),
+        _ubs_export(repository, month),
         _real_estate(repository),
         _balances(repository, month),
         _transfers(repository, month),

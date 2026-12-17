@@ -133,7 +133,7 @@ def test_positions_reconcile_with_the_balance_sheet(repo: Repository) -> None:
     [portfolio] = account_portfolios(repo)
     assert portfolio.value_minor == 1360_00 and portfolio.cost_minor == 1200_00
     assert portfolio.difference_minor == 0 and portfolio.reconciled
-    assert portfolio.missing_prices == ("BOND",)
+    assert portfolio.missing_prices == ()  # BOND: a target with no units, needs no price
     assert portfolio.weighted_expense_ratio == Decimal("0.0010")  # (0.0006x1000 + 0.002x360)/1360
     allocation = {a.asset_class: (a.weight, a.target) for a in portfolio.allocation()}
     assert allocation == {

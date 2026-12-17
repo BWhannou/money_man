@@ -268,7 +268,7 @@ def test_migration_keeps_the_latest_snapshot_of_a_month(tmp_path: Path) -> None:
             )
         repo.connection.commit()
 
-        assert database.migrate() == ["023_one_snapshot_per_month"]
+        assert database.migrate()[0] == "023_one_snapshot_per_month"
         assert [s.snapshot_date for s in repo.list_snapshots()] == [D1, date(2026, 12, 16)]
         assert balances(repo, date(2026, 12, 16)) == {
             "Cash": (1000_00, MANUAL),

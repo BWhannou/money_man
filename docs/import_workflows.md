@@ -136,6 +136,23 @@ employer share (UBSG) is left to the equity plan; rows without units and without
 skipped. The preview compares the total with the chosen account's balance; `--account` and
 `--as-of` (price date) apply on `--commit`, which replaces that account's positions.
 
+## UBS positions export (Investments screen, "Import UBS export")
+
+In UBS e-banking, export each portfolio's positions (CSV; a key4 pot, a custody account).
+One or more files at once. Each portfolio goes into an account, chosen once and remembered
+(setting `ubs.portfolio.<number>`). Each security is matched with an instrument the app
+knows: by ISIN; by the symbol Yahoo's search gives for the ISIN (a ticker such as `VT`); by
+the same number of units in the account; else a new instrument named by its ISIN. The
+preview shows each match, units and cost before and after.
+
+The import sets each position's units and cost to UBS's (cost value in CHF, whole francs),
+keeps the allocation rules and asset classes, sets a fund no longer listed to 0 units, and
+keeps the fund account's cash as `CASH-CHF`. UBS's price is stored on its date unless one
+is already there (a foreign security at the export's exchange rate). A backup is made first.
+The import is recorded per account (`import_batches`, format `ubs_positions`): the accounts
+table shows the date, and December's checklist asks for this year's export. Between
+exports, units come from purchases (by the rule or by hand): estimates the export corrects.
+
 ## Real-estate import (`money-man-import-real-estate`, Real estate screen)
 
 Reads the workbook's Amortization sheet (loan amount, annual rate, total term, deferral, monthly

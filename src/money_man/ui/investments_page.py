@@ -10,14 +10,19 @@ from ..cli import format_investments_preview, format_price_fetch
 from ..config import default_workbook_path
 from ..data.investments_import import read_investments
 from ..data.market_prices import Fetch, stage_prices, yahoo_quote
+from ..data.portfolio_store import CASH_ID
 from ..engine.portfolio import AccountPortfolio, PositionRow
+from ..services.balances import latest_balances
 from ..services.forecast import record_forecast_run
 from ..services.investments import account_portfolios
 from .forms import parse_amount, parse_date
+from .investment_rules import invest_dialog, rule_dialog, rule_label, rule_total
 from .overview import GRID, SERIES, TEXT_SECONDARY, tile
 from .overview_model import format_chf
 from .portfolio_charts import portfolio_charts
 from .shell import AppContext, dropdown, heading, money_cell, note, subheading, text_field
+from .table_style import badge, header_row, line_row, text_cell
+from .ubs_export_dialog import pick_ubs_exports
 
 WARN = "#b3261e"
 
@@ -62,17 +67,106 @@ def balance_button(ctx: AppContext, account_id: str, amount_minor: int, name: st
     )
 
 
+INVESTED_TYPES = ("investment", "retirement", "brokerage")
+SUMMARY_W = 960
+
+
+def _accounts_table(
+    accounts: list, portfolios: list[AccountPortfolio], balances: dict, exports: dict
+) -> list[ft.Control]:
+    """Every investment and pension account: valued from its units (positions x prices) or
+    typed on the balance sheet, its rule and its latest UBS export."""
+    by_account = {p.account_id: p for p in portfolios}
+    widths = (280, 130, 130, 260, 100)
+    rows: list[ft.Control] = [
+        header_row(
+            [
+                text_cell("Account", widths[0], muted=True, size=12),
+                text_cell("Valued by", widths[1], muted=True, size=12),
+                text_cell("Value", widths[2], muted=True, right=True, size=12),
+                text_cell("Rule (%)", widths[3], muted=True, size=12),
+                text_cell("UBS export", widths[4], muted=True, size=12),
+            ],
+            SUMMARY_W,
+        )
+    ]
+    listed = [a for a in accounts if a.active and a.account_type in INVESTED_TYPES]
+    total = 0
+    for account in sorted(
+        listed,
+        key=lambda a: (
+            -(by_account[a.id].value_minor if a.id in by_account else balances.get(a.id, (0,))[0])
+        ),
+    ):
+        portfolio = by_account.get(account.id)
+        computed = portfolio is not None and any(
+            p.quantity and p.instrument_id != CASH_ID for p in portfolio.positions
+        )
+        if portfolio is not None and computed:
+            value = portfolio.value_minor
+            how: ft.Control = text_cell("units x prices", widths[1], size=12)
+            rule = rule_label(portfolio)
+        else:
+            value = balances.get(account.id, (0,))[0]
+            how = ft.Container(
+                badge("typed", "Typed on the balance sheet: no units known"),
+                width=widths[1],
+                alignment=ft.Alignment.CENTER_LEFT,
+            )
+            rule = "-"
+        total += value
+        export = exports.get(account.id)
+        rows.append(
+            line_row(
+                [
+                    text_cell(account.name, widths[0]),
+                    how,
+                    text_cell(format_chf(value), widths[2], right=True),
+                    text_cell(rule, widths[3], muted=rule == "-", size=12),
+                    text_cell(str(export) if export else "-", widths[4], muted=not export, size=12),
+                ],
+                SUMMARY_W,
+            )
+        )
+    rows.append(
+        line_row(
+            [
+                text_cell("Total", widths[0], bold=True),
+                text_cell("", widths[1]),
+                text_cell(format_chf(total), widths[2], right=True, bold=True),
+            ],
+            SUMMARY_W,
+            subtotal=True,
+        )
+    )
+    return rows
+
+
 def investments_page(ctx: AppContext) -> list[ft.Control]:
-    portfolios, accounts = ctx.read(lambda r: (account_portfolios(r), r.list_accounts()))
+    portfolios, accounts, balances, exports = ctx.read(
+        lambda r: (
+            account_portfolios(r),
+            r.list_accounts(),
+            latest_balances(r),
+            r.ubs_export_dates(),
+        )
+    )
     names = {a.id: a.name for a in accounts}
     controls: list[ft.Control] = [
         heading("Investments"),
         note(
             "Positions valued at their latest price in CHF. The total is compared with the "
-            "account's balance on the balance sheet; fetch prices, then set the balance."
+            "account's balance on the balance sheet; fetch prices, then set the balance. "
+            "Units come from the UBS positions export (once a year at least, in December) and "
+            "from purchases, by hand or by the account's rule."
         ),
         ft.Row(
             [
+                ft.FilledButton(
+                    content="Import UBS export",
+                    icon=ft.Icons.UPLOAD_FILE,
+                    on_click=lambda _: ctx.page.run_task(pick_ubs_exports, ctx),
+                ),
                 ft.FilledButton(
                     content="Import from workbook",
                     icon=ft.Icons.UPLOAD_FILE,
@@ -92,9 +186,10 @@ def investments_page(ctx: AppContext) -> list[ft.Control]:
             spacing=12,
         ),
     ]
+    controls.extend(_accounts_table(accounts, portfolios, balances, exports))
     if not portfolios:
         controls.append(note("No positions yet."))
-    for portfolio in portfolios:
+    for portfolio in sorted(portfolios, key=lambda p: -p.value_minor):
         controls.extend(_portfolio(ctx, portfolio, names.get(portfolio.account_id, "?"), accounts))
     return controls
 
@@ -139,7 +234,22 @@ def _portfolio(
             wrap=True,
         ),
     ]
-    actions: list[ft.Control] = []
+    actions: list[ft.Control] = [
+        ft.OutlinedButton(
+            content="Invest by the rule",
+            icon=ft.Icons.ADD_CARD,
+            on_click=lambda _: invest_dialog(ctx, portfolio, name),
+            disabled=rule_total(portfolio) is None,
+            tooltip=None
+            if rule_total(portfolio) is not None
+            else "Set the account's allocation rule first",
+        ),
+        ft.OutlinedButton(
+            content="Edit rule",
+            icon=ft.Icons.PIE_CHART_OUTLINE,
+            on_click=lambda _: rule_dialog(ctx, portfolio, name),
+        ),
+    ]
     if not portfolio.reconciled:
         actions.append(balance_button(ctx, portfolio.account_id, portfolio.value_minor, name))
     if portfolio.missing_prices:
@@ -198,12 +308,14 @@ def _portfolio(
                 money_cell("Price (CHF)", 100, bold=True),
                 money_cell("Value (CHF)", 120, bold=True),
                 money_cell("Gain (CHF)", 120, bold=True),
-                money_cell("Target", 70, bold=True),
+                money_cell("Now", 70, bold=True),
+                money_cell("Rule", 70, bold=True),
             ]
         )
     )
+    total = portfolio.value_minor
     for position in portfolio.positions:
-        controls.append(_position(ctx, position, accounts))
+        controls.append(_position(ctx, position, accounts, total))
     return controls
 
 
@@ -214,7 +326,7 @@ def quoted_price(p: PositionRow) -> str:
     return "-" if p.price is None else f"{p.price:,.2f} CHF".replace(",", "'")
 
 
-def _position(ctx: AppContext, p: PositionRow, accounts: list) -> ft.Control:
+def _position(ctx: AppContext, p: PositionRow, accounts: list, total: int) -> ft.Control:
     return ft.Row(
         [
             ft.Text(p.instrument_id, width=80, size=13),
@@ -236,6 +348,7 @@ def _position(ctx: AppContext, p: PositionRow, accounts: list) -> ft.Control:
             ),
             money_cell(format_chf(p.value_minor), 120),
             money_cell(format_chf(p.gain_minor, signed=True), 120, muted=True),
+            money_cell(_pct(Decimal(p.value_minor) / total, 1) if total else "", 70),
             money_cell(_pct(p.target_weight, 0) if p.target_weight else "", 70, muted=True),
             ft.TextButton(content="Buy", on_click=lambda _: buy_dialog(ctx, p)),
             ft.TextButton(

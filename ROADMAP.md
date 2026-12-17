@@ -589,6 +589,11 @@ Specification: `docs/forecast.md` (schema 017).
   the amount usable by each step (the card bills deducted from Available now, the employer
   shares by release date); the allocation grouped by family (stocks, real estate, pension,
   cash, bonds, other) with bars to scale (they were all drawn full length).
+- [x] Investments from units: the UBS positions export imported per portfolio (schema 024:
+  instruments by ISIN, Yahoo symbol found by ISIN, UBS's cost), every key4 pot valued from
+  units x Yahoo prices like House; an allocation rule per account and "Invest by the rule"
+  (new money only, whole units for ETFs); a table of every investment and pension account
+  (valued from units, or typed: pillar 2, AXA 3a); the yearly export in December's checklist.
 
 #### Phase 6 - Stochastic forecasting
 

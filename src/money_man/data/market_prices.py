@@ -135,6 +135,22 @@ def yahoo_quote(symbol: str) -> Quote | None:
         return None
 
 
+def yahoo_isin_symbol(isin: str) -> str | None:
+    """The Yahoo symbol Yahoo's search gives for an ISIN (its first match), or None."""
+    import yfinance as yf
+
+    logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+    try:
+        quotes = yf.Search(isin, max_results=3).quotes
+    except Exception:  # network errors, Yahoo changes: not found
+        return None
+    for quote in quotes:
+        symbol = quote.get("symbol")
+        if symbol:
+            return str(symbol).upper()
+    return None
+
+
 # --- Price history (month-end closes) ------------------------------------------------------
 
 HISTORY_SOURCE = "yahoo-history"

@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
-from ..engine.portfolio import PositionRow, Trade
+from ..engine.portfolio import PositionRow, Trade, split_by_rule
 from ..models.equity_plan import (
     AwardKind,
     AwardStatus,
@@ -26,9 +26,15 @@ from .equity_sale_import import SaleConfirmation
 from .errors import RefusedChangeError
 from .investments_import import InvestmentsImport
 from .market_prices import HISTORY_SOURCE, SOURCE, HistoryPrice, InstrumentRef, PriceUpdate
+from .ubs_positions_import import FORMAT as UBS_FORMAT
+from .ubs_positions_import import UbsPortfolio
 
 WITHHOLDING_KEY = "equity_plan.withholding_rate"
 TRADES_TRACKED_KEY = "investments.trades_tracked_from"
+UBS_PORTFOLIO_KEY = "ubs.portfolio."  # + the portfolio number: the account it belongs to
+CASH_ID = "CASH-CHF"  # cash kept in an investment account (a fund account), worth 1 CHF a unit
+CASH_TYPE = "Cash"
+WHOLE_UNIT_TYPES = frozenset({"ETF", "STOCK"})  # bought in whole units only
 
 
 def _decimal(text: str | None) -> Decimal | None:
@@ -131,9 +137,10 @@ class PortfolioMixin:
             "(SELECT price FROM prices x WHERE x.instrument_id = i.id "
             " ORDER BY price_date DESC LIMIT 1), "
             "(SELECT MAX(price_date) FROM prices x WHERE x.instrument_id = i.id) "
-            "FROM instruments i WHERE upper(coalesce(i.instrument_type, '')) = 'FX' "
+            "FROM instruments i WHERE coalesce(i.instrument_type, '') <> 'Cash' AND ("
+            "upper(coalesce(i.instrument_type, '')) = 'FX' "
             "OR i.id IN (SELECT instrument_id FROM positions WHERE CAST(quantity AS REAL) <> 0) "
-            "OR i.id IN (SELECT instrument_id FROM equity_plan_purchases) "
+            "OR i.id IN (SELECT instrument_id FROM equity_plan_purchases)) "
             "ORDER BY i.instrument_type = 'FX', i.id"
         ).fetchall()
         return [
@@ -274,7 +281,8 @@ class PortfolioMixin:
                    (SELECT quote_price FROM prices x WHERE x.instrument_id = p.instrument_id
                     ORDER BY price_date DESC LIMIT 1),
                    (SELECT quote_currency FROM prices x WHERE x.instrument_id = p.instrument_id
-                    ORDER BY price_date DESC LIMIT 1)
+                    ORDER BY price_date DESC LIMIT 1),
+                   i.instrument_type
             FROM positions p JOIN instruments i ON i.id = p.instrument_id
             """
             + ("WHERE p.account_id = ? " if account_id else "")
@@ -292,8 +300,8 @@ class PortfolioMixin:
                 cost_basis_minor=r[6],
                 target_weight=_decimal(r[7]),
                 expense_ratio=_decimal(r[8]),
-                price=_decimal(r[9]),
-                price_date=date.fromisoformat(r[10]) if r[10] else None,
+                price=Decimal(1) if r[13] == CASH_TYPE else _decimal(r[9]),
+                price_date=date.fromisoformat(r[10]) if r[10] and r[13] != CASH_TYPE else None,
                 quote_price=_decimal(r[11]),
                 quote_currency=r[12],
             )
@@ -532,6 +540,222 @@ class PortfolioMixin:
                 (batch_id, account_id),
             )
         return backup, len(staged.positions)
+
+    # --- UBS positions export and allocation rules --------------------------------------
+
+    def instrument_keys(self) -> list[tuple[str, str | None, str | None]]:
+        """(id, ISIN, Yahoo symbol) of every instrument."""
+        rows = self.connection.execute("SELECT id, isin, quote_symbol FROM instruments")
+        return [(r[0], r[1], r[2]) for r in rows.fetchall()]
+
+    def ubs_portfolio_account(self, number: str) -> str | None:
+        return self.get_setting(UBS_PORTFOLIO_KEY + number)
+
+    def ubs_export_dates(self) -> dict[str, date]:
+        """The date of each account's latest UBS positions export."""
+        rows = self.connection.execute(
+            "SELECT account_id, MAX(period_end) FROM import_batches "
+            "WHERE source_format = ? AND account_id IS NOT NULL GROUP BY account_id",
+            (UBS_FORMAT,),
+        ).fetchall()
+        return {r[0]: date.fromisoformat(r[1]) for r in rows if r[1]}
+
+    def commit_ubs_export(
+        self,
+        source_file: str,
+        imports: list[tuple[str, UbsPortfolio, dict[str, str]]],
+        symbols: dict[str, str],
+        classes: dict[str, str],
+    ) -> tuple[str, int]:
+        """Set the units and cost of each account's positions to the export's.
+
+        ``imports``: (account, portfolio, ISIN -> the instrument it matches; an ISIN not
+        matched becomes a new instrument named by its ISIN). ``symbols``: Yahoo symbols
+        found by ISIN; ``classes``: asset classes of new positions. A position of the
+        account that the export does not list keeps its rule weight with 0 units; the fund
+        account's cash becomes the account's cash position. The export's price is stored
+        on its date unless a price of that day is already there. Allocation rules and asset
+        classes of known positions are kept. Returns (backup path, positions written)."""
+        known = {r[0] for r in self.connection.execute("SELECT id FROM accounts").fetchall()}
+        for account_id, portfolio, _ in imports:
+            if account_id not in known:
+                raise RefusedChangeError(f"Choose the account of portfolio {portfolio.number}.")
+        if len({a for a, _, _ in imports}) != len(imports):
+            raise RefusedChangeError("Two portfolios cannot go into the same account.")
+        backup = str(self.database.backup("pre-ubs-positions-import"))
+        written = 0
+        with self.connection:
+            self.connection.execute(
+                "INSERT OR IGNORE INTO instruments(id, name, instrument_type) VALUES (?, ?, ?)",
+                (CASH_ID, "Cash in the account", CASH_TYPE),
+            )
+            for account_id, portfolio, matches in imports:
+                held = {
+                    r[0]: r[1]
+                    for r in self.connection.execute(
+                        "SELECT instrument_id, asset_class FROM positions WHERE account_id = ?",
+                        (account_id,),
+                    ).fetchall()
+                }
+                listed: set[str] = set()
+                for h in portfolio.holdings:
+                    instrument_id = matches.get(h.isin) or h.isin
+                    listed.add(instrument_id)
+                    self.connection.execute(
+                        "INSERT INTO instruments(id, name, instrument_type, listing_currency) "
+                        "VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+                        (instrument_id, h.name, "ETF" if "ETF" in h.name else "Fund", h.currency),
+                    )
+                    self.connection.execute(
+                        "UPDATE instruments SET isin = ?, "
+                        "quote_symbol = COALESCE(quote_symbol, ?), "
+                        "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        (h.isin, symbols.get(h.isin), instrument_id),
+                    )
+                    asset_class = held.get(instrument_id) or classes.get(h.isin) or "Stocks"
+                    self.connection.execute(
+                        "INSERT INTO positions(id, account_id, instrument_id, quantity, "
+                        "cost_basis_minor, asset_class) VALUES (?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(account_id, instrument_id) DO UPDATE SET "
+                        "quantity = excluded.quantity, "
+                        "cost_basis_minor = excluded.cost_basis_minor, "
+                        "updated_at = CURRENT_TIMESTAMP",
+                        (
+                            str(uuid.uuid4()),
+                            account_id,
+                            instrument_id,
+                            str(h.units),
+                            h.cost_minor if h.cost_minor is not None else h.value_minor,
+                            asset_class,
+                        ),
+                    )
+                    price = h.chf_price
+                    if price is not None and h.price_date is not None:
+                        self.connection.execute(
+                            "INSERT INTO prices(instrument_id, price_date, price, source, "
+                            "quote_price, quote_currency) VALUES (?, ?, ?, ?, ?, ?) "
+                            "ON CONFLICT(instrument_id, price_date) DO NOTHING",
+                            (
+                                instrument_id,
+                                h.price_date.isoformat(),
+                                str(price),
+                                UBS_FORMAT,
+                                None if h.price is None else str(h.price),
+                                h.currency,
+                            ),
+                        )
+                    written += 1
+                cash = Decimal(portfolio.cash_minor) / 100
+                if portfolio.cash_minor or CASH_ID in held:
+                    self.connection.execute(
+                        "INSERT INTO positions(id, account_id, instrument_id, quantity, "
+                        "cost_basis_minor, asset_class) VALUES (?, ?, ?, ?, ?, 'Cash') "
+                        "ON CONFLICT(account_id, instrument_id) DO UPDATE SET "
+                        "quantity = excluded.quantity, "
+                        "cost_basis_minor = excluded.cost_basis_minor, "
+                        "updated_at = CURRENT_TIMESTAMP",
+                        (str(uuid.uuid4()), account_id, CASH_ID, str(cash), portfolio.cash_minor),
+                    )
+                listed.add(CASH_ID)
+                for instrument_id in held.keys() - listed:
+                    self.connection.execute(
+                        "UPDATE positions SET quantity = '0', cost_basis_minor = 0, "
+                        "updated_at = CURRENT_TIMESTAMP "
+                        "WHERE account_id = ? AND instrument_id = ?",
+                        (account_id, instrument_id),
+                    )
+                as_of = portfolio.as_of
+                self.connection.execute(
+                    "INSERT INTO import_batches(id, source_file, source_kind, row_count, "
+                    "status, account_id, source_format, period_end) "
+                    "VALUES (?, ?, 'csv', ?, 'committed', ?, ?, ?)",
+                    (
+                        str(uuid.uuid4()),
+                        source_file,
+                        len(portfolio.holdings),
+                        account_id,
+                        UBS_FORMAT,
+                        as_of.isoformat() if as_of else date.today().isoformat(),
+                    ),
+                )
+                self.connection.execute(
+                    "INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) "
+                    "DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+                    (UBS_PORTFOLIO_KEY + portfolio.number, account_id),
+                )
+        return backup, written
+
+    def set_rule(self, account_id: str, weights: dict[str, Decimal | None]) -> None:
+        """Set the account's allocation rule: each position's share of new money (its target
+        weight). The shares given add up to 100 %, or none is given (no rule)."""
+        given = [w for w in weights.values() if w is not None]
+        if any(not 0 <= w <= 1 for w in given):
+            raise RefusedChangeError("A share is between 0 % and 100 %.")
+        if given and abs(sum(given) - 1) > Decimal("0.0001"):
+            raise RefusedChangeError(f"The shares add up to {sum(given) * 100:.2f} %, not 100 %.")
+        with self.connection:
+            for instrument_id, weight in weights.items():
+                self.connection.execute(
+                    "UPDATE positions SET target_weight = ?, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE account_id = ? AND instrument_id = ?",
+                    (None if not weight else str(weight), account_id, instrument_id),
+                )
+
+    def invest_by_rule(
+        self, account_id: str, amount_minor: int, day: date, paid_from: str | None
+    ) -> tuple[list[tuple[str, Decimal, int]], int]:
+        """Buy the account's rule funds with ``amount_minor`` at their latest prices (a buy,
+        with its transfer from ``paid_from``, per fund); what whole units leave goes to the
+        account's cash. Returns ((instrument, units, cost) per fund, cash kept)."""
+        positions = [
+            p for p in self.list_positions(account_id) if p.target_weight and p.instrument_id
+        ]
+        types = {
+            r[0]: (r[1] or "").upper()
+            for r in self.connection.execute(
+                "SELECT id, instrument_type FROM instruments"
+            ).fetchall()
+        }
+        rule = [
+            (
+                p.instrument_id,
+                p.target_weight or Decimal(0),
+                p.price or Decimal(0),
+                types.get(p.instrument_id, "") in WHOLE_UNIT_TYPES,
+            )
+            for p in positions
+        ]
+        try:
+            parts, cash = split_by_rule(amount_minor, rule)
+        except ValueError as error:
+            raise RefusedChangeError(str(error)) from None
+        by_instrument = {p.instrument_id: p for p in positions}
+        for part in parts:
+            self.buy_units(
+                by_instrument[part.instrument_id].id, part.units, part.cost_minor, day, paid_from
+            )
+        if cash:
+            existing = self.connection.execute(
+                "SELECT id FROM positions WHERE account_id = ? AND instrument_id = ?",
+                (account_id, CASH_ID),
+            ).fetchone()
+            if existing is None:
+                with self.connection:
+                    self.connection.execute(
+                        "INSERT OR IGNORE INTO instruments(id, name, instrument_type) "
+                        "VALUES (?, ?, ?)",
+                        (CASH_ID, "Cash in the account", CASH_TYPE),
+                    )
+                    position_id = str(uuid.uuid4())
+                    self.connection.execute(
+                        "INSERT INTO positions(id, account_id, instrument_id, quantity, "
+                        "cost_basis_minor, asset_class) VALUES (?, ?, ?, '0', 0, 'Cash')",
+                        (position_id, account_id, CASH_ID),
+                    )
+            else:
+                position_id = existing[0]
+            self.buy_units(position_id, Decimal(cash) / 100, cash, day, paid_from)
+        return [(p.instrument_id, p.units, p.cost_minor) for p in parts], cash
 
     # --- Equity plan ---------------------------------------------------------------------
 

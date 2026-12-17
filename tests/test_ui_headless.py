@@ -711,3 +711,47 @@ def test_balance_sheet_marks_computed_accounts(app, monkeypatch) -> None:
     assert "now CHF 6'000.00: saved at the next Monthly update" in texts
     tips = [getattr(c, "tooltip", None) for c in walk(context.body)]
     assert "Computed by the app: 2 positions at their prices" in tips
+
+
+def test_ubs_export_rule_and_purchase_dialogs(app, tmp_path: Path) -> None:
+    from decimal import Decimal
+
+    from test_ubs_positions import EXPORT
+
+    from money_man.data.portfolio_store import CASH_ID
+    from money_man.services.investments import account_portfolios
+    from money_man.ui.investment_rules import invest_dialog, rule_dialog
+    from money_man.ui.ubs_export_dialog import ubs_export_dialog
+
+    context, page, ids = app
+    path = tmp_path / "positions.csv"
+    path.write_text(EXPORT, encoding="utf-8")
+    ubs_export_dialog(context, [path], search=lambda isin: None)
+    form = page.open_alert
+    find(form, ft.Dropdown, "Account of portfolio 0005").value = ids["fund"]
+    press(find(form, ft.FilledButton, "Save"))
+    assert page.open_alerts  # refused: the preview was built for no account
+    dropdown = find(form, ft.Dropdown, "Account of portfolio 0005")
+    dropdown.on_select(None)  # choosing the account rebuilds the preview
+    press(find(form, ft.FilledButton, "Save"))
+    assert page.last_message.startswith("2 position(s) imported from 1 portfolio(s).")
+    context.show(view("Investments"))
+
+    [portfolio] = context.read(account_portfolios)
+    rule_dialog(context, portfolio, "Fund")
+    form = page.open_alert
+    fields = [c for c in walk(form) if isinstance(c, ft.TextField)]
+    fields[0].value, fields[1].value = "60", "40"
+    press(find(form, ft.FilledButton, "Save"))
+    assert page.last_message == "Allocation rule of Fund saved."
+
+    [portfolio] = context.read(account_portfolios)
+    invest_dialog(context, portfolio, "Fund")
+    form = page.open_alert
+    find(form, ft.TextField, "Amount (CHF)").value = "100"
+    find(form, ft.TextField, "Date").value = "2026-12-17"
+    press(find(form, ft.FilledButton, "Save"))
+    assert "kept as cash" in page.last_message
+    held = {p.instrument_id: p.quantity for p in context.read(account_portfolios)[0].positions}
+    assert held[CASH_ID] == Decimal("1.97")
+    context.show(view("Investments"))
