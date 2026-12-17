@@ -445,6 +445,19 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
     texts = [c.value for c in walk(context.body.content) if isinstance(c, ft.Text)]
     assert "2023" in texts and "2025" in texts and page.open_alerts == []
     assert any("No sale recorded" in str(t) for t in texts)
+    sync = next(  # the balance sheet's CHF 600 against 20 shares at CHF 31.50
+        c
+        for c in walk(context.body.content)
+        if isinstance(c, ft.TextButton)
+        and str(c.content) == f"Set the balance of {date.today()} to CHF 630.00"
+    )
+    press(sync)
+    assert page.last_message.startswith("Employer shares updated on the balance sheet")
+    held = context.read(
+        lambda r: [e.amount_minor for e in r.entry_rows() if e.account_id == shares]
+    )
+    months = [s.snapshot_date.isoformat()[:7] for s in context.read(lambda r: r.list_snapshots())]
+    assert held == [630_00] and len(months) == len(set(months))  # one snapshot a month
 
     def fake_pdf(path: Path):
         sale = parse_sale_confirmation(sale_text())

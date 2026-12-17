@@ -6,9 +6,10 @@ edited in the app).
 
 ## Rules
 
-- **One date per month.** All of a month's balances go on one snapshot. The Monthly update
-  form and the equity export use the snapshot already in the month; the "Set the balance"
-  buttons use today, so do the whole routine on the same day.
+- **One date per month.** A month has one snapshot. The Monthly update form and the equity
+  export use the snapshot already in the month; the "Set the balance" buttons (Investments,
+  Equity plan) use today: the month's snapshot then moves to today, its balances kept, after
+  a backup.
 - **Prices only come from Yahoo Finance.** Investments, the UBS share and the EUR/CHF rate are
   fetched; there is no manual price entry. Only ticker symbols are sent to Yahoo.
 - **Every buy and sale of an investment is recorded in the app**, on the day it happens:

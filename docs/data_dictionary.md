@@ -40,6 +40,14 @@ A snapshot is a dated set of observed account values (`snapshot_date` is unique)
 holds one account's value (`amount_minor`, positive for both assets and liabilities). An
 account missing from a snapshot is not inferred.
 
+One snapshot per month (schema 023, a unique index on the month). A balance set on another
+day of a month that already has a snapshot backs the database up (`pre-replace-snapshot-...`)
+and moves that snapshot to the new day with its balances, so the new date replaces the old
+one; the month's forecast run and the goal plans made from it follow the date. A workbook
+import replaces the month's snapshot only when it came from the workbook. Schema 023 merged
+the months that had several: the latest kept, its carried balances taken from the latest
+earlier one of the month.
+
 ## Transfers
 
 A movement between two of the user's own accounts: `from_account_id` → `to_account_id`,

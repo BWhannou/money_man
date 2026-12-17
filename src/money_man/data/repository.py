@@ -189,8 +189,11 @@ class Repository(LedgerMixin, PortfolioMixin, RealEstateMixin, IncomeMixin, Fore
 
             for snapshot in staged.snapshots:
                 day = snapshot.snapshot_date.isoformat()
+                # One snapshot per month: the month's snapshot, whatever its day.
                 existing = conn.execute(
-                    "SELECT id, source FROM balance_snapshots WHERE snapshot_date = ?", (day,)
+                    "SELECT id, source FROM balance_snapshots "
+                    "WHERE substr(snapshot_date, 1, 7) = ?",
+                    (day[:7],),
                 ).fetchone()
                 if existing is not None and not existing[1].startswith("workbook"):
                     skipped.append(snapshot.snapshot_date)
@@ -201,9 +204,9 @@ class Repository(LedgerMixin, PortfolioMixin, RealEstateMixin, IncomeMixin, Fore
                         "DELETE FROM balance_entries WHERE snapshot_id = ?", (snapshot_id,)
                     )
                     conn.execute(
-                        "UPDATE balance_snapshots SET source = ?, import_batch_id = ?, "
-                        "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                        (snapshot.source, batch_id, snapshot_id),
+                        "UPDATE balance_snapshots SET snapshot_date = ?, source = ?, "
+                        "import_batch_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        (day, snapshot.source, batch_id, snapshot_id),
                     )
                     snapshots_replaced += 1
                 else:
@@ -431,15 +434,41 @@ class Repository(LedgerMixin, PortfolioMixin, RealEstateMixin, IncomeMixin, Fore
     def ensure_snapshot(self, day: date) -> str:
         """Return the snapshot on ``day``, creating it if needed.
 
-        A new snapshot starts as a copy of the latest earlier one, restricted to active
-        accounts, with every entry marked 'carried' until it is updated. Net worth on the new
-        date is therefore complete from the start.
+        One snapshot per month (schema 023): when the month already has one on another day,
+        the database is backed up and that snapshot moves to ``day``, with its balances, so
+        it replaces the old date. Otherwise a new snapshot starts as a copy of the latest
+        earlier one, restricted to active accounts, with every entry marked 'carried' until
+        it is updated. Net worth on the new date is therefore complete from the start.
         """
         existing = self.connection.execute(
             "SELECT id FROM balance_snapshots WHERE snapshot_date = ?", (day.isoformat(),)
         ).fetchone()
         if existing:
             return existing[0]
+        same_month = self.connection.execute(
+            "SELECT id, snapshot_date FROM balance_snapshots WHERE substr(snapshot_date, 1, 7) = ?",
+            (day.isoformat()[:7],),
+        ).fetchone()
+        if same_month:
+            self.database.backup(f"pre-replace-snapshot-{same_month[1]}")
+            old, new = same_month[1], day.isoformat()
+            with self.connection:
+                self.connection.execute(
+                    "UPDATE balance_snapshots SET snapshot_date = ?, "
+                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (new, same_month[0]),
+                )
+                # The month's forecast run and the goal plans made from it follow the date.
+                self.connection.execute("DELETE FROM forecast_runs WHERE snapshot_date = ?", (new,))
+                self.connection.execute(
+                    "UPDATE forecast_runs SET snapshot_date = ? WHERE snapshot_date = ?",
+                    (new, old),
+                )
+                self.connection.execute(
+                    "UPDATE goal_plans SET from_snapshot_date = ? WHERE from_snapshot_date = ?",
+                    (new, old),
+                )
+            return same_month[0]
         snapshot_id = str(uuid.uuid4())
         with self.connection:
             self.connection.execute(

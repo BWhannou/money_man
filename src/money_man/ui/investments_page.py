@@ -11,7 +11,7 @@ from ..config import default_workbook_path
 from ..data.investments_import import read_investments
 from ..data.market_prices import Fetch, stage_prices, yahoo_quote
 from ..engine.portfolio import AccountPortfolio, PositionRow
-from ..services import account_portfolios
+from ..services import account_portfolios, record_forecast_run
 from .forms import parse_amount, parse_date
 from .overview import GRID, SERIES, TEXT_SECONDARY, tile
 from .overview_model import format_chf
@@ -31,6 +31,34 @@ def parse_decimal(text: str, what: str) -> Decimal:
         return Decimal(cleaned)
     except InvalidOperation:
         raise ValueError(f"{text!r} is not a valid {what}.") from None
+
+
+def balance_button(ctx: AppContext, account_id: str, amount_minor: int, name: str) -> ft.Control:
+    """Record a computed value as today's balance of the account. One snapshot per month:
+    a snapshot of this month on another day moves to today (after a backup), its other
+    balances kept."""
+    day = date.today()
+    month_day = ctx.read(lambda r: r.month_snapshot_day(day))
+    moves = month_day != day and month_day.isoformat()[:7] == day.isoformat()[:7]
+
+    def write(r) -> bool:
+        r.set_balance(day, account_id, amount_minor)
+        record_forecast_run(r, only_existing=True)  # keep the month's run in step
+        return True
+
+    return ft.TextButton(
+        content=f"Set the balance of {day} to {format_chf(amount_minor)}",
+        icon=ft.Icons.SYNC,
+        tooltip=f"Replaces the snapshot of {month_day} (backed up first); its other balances "
+        "are kept"
+        if moves
+        else None,
+        on_click=lambda _: ctx.change(
+            write,
+            f"{name} updated on the balance sheet"
+            + (f" (the snapshot of {month_day} moved to {day})." if moves else "."),
+        ),
+    )
 
 
 def investments_page(ctx: AppContext) -> list[ft.Control]:
@@ -112,19 +140,7 @@ def _portfolio(
     ]
     actions: list[ft.Control] = []
     if not portfolio.reconciled:
-        day = date.today()
-        actions.append(
-            ft.TextButton(
-                content=f"Set the balance of {day} to {format_chf(portfolio.value_minor)}",
-                icon=ft.Icons.SYNC,
-                on_click=lambda _: ctx.change(
-                    lambda r: (
-                        r.set_balance(day, portfolio.account_id, portfolio.value_minor) or True
-                    ),
-                    f"{name} updated on the balance sheet.",
-                ),
-            )
-        )
+        actions.append(balance_button(ctx, portfolio.account_id, portfolio.value_minor, name))
     if portfolio.missing_prices:
         controls.append(note(f"No price yet for {', '.join(portfolio.missing_prices)}."))
     controls.append(ft.Row(actions, spacing=12))

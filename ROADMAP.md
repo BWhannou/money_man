@@ -272,7 +272,7 @@ The schema is designed for SQLite now and PostgreSQL (Supabase) in Stage 2. Port
 |---|---|---|
 | `schema_migrations` | version, applied_at | exists |
 | `accounts` | id, name, side, account_type, currency (`CHF`), institution, active | exists |
-| `balance_snapshots` | id, snapshot_date (unique), source, note | exists |
+| `balance_snapshots` | id, snapshot_date (unique, one per month since schema 023), source, note | exists |
 | `balance_entries` | snapshot_id, account_id, amount_minor, source | exists |
 | `transactions` | id, account_id, date, amount_minor, direction, category_id, counterparty, description, fingerprint (unique), import_batch_id, transfer_id | extend existing table |
 | `transfers` | id, date, from_account_id, to_account_id, amount_minor, note, source | new |
@@ -581,6 +581,9 @@ Specification: `docs/forecast.md` (schema 017).
 - [x] Equity plan: UBS risk section (docs/employer_risk.md, schema 022): what depends on
   UBS, three stress cases with job loss, loss odds from a block bootstrap of the share's
   history since 1995, and switching to MSCI World over 12 months, with its costs.
+- [x] One balance-sheet snapshot per month (schema 023): a balance set on another day moves
+  the month's snapshot to that day, after a backup; months with several merged. Equity plan:
+  "Set the balance" button for the shares in the plan, as on Investments.
 
 #### Phase 6 - Stochastic forecasting
 

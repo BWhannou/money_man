@@ -163,8 +163,8 @@ Yahoo's `<CUR>CHF=X` rate of the same fetch (pence are divided by 100). The prev
 Yahoo's name, the close, the CHF price and the change since the stored price, and warns
 about moves above 15 %, often a wrong listing. Correct a symbol with
 `--symbol ID=SYMBOL` or the dialog's "Symbol corrections". Saving writes the prices dated by
-the close, source `yahoo`; balances are then set with Monthly update or the Investments
-screen's "Set the balance" button.
+the close, source `yahoo`; balances are then set with Monthly update or the "Set the balance" button of the
+Investments or Equity plan screen.
 
 "Fetch price history (Yahoo, 5 years)" on the Investments screen stores the last close of
 each month for the account's held positions, converted to CHF at the same month's

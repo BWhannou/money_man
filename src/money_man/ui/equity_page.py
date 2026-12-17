@@ -22,7 +22,7 @@ from ..engine.equity import CycleResult
 from ..models.equity_plan import EquityPlanSale
 from ..services import EquitySummary, equity_summary
 from .employer_risk_view import employer_risk_section
-from .investments_page import parse_decimal
+from .investments_page import balance_button, parse_decimal
 from .overview import GRID, TEXT_SECONDARY, tile
 from .overview_model import format_chf
 from .shell import AppContext, dropdown, heading, money_cell, note, subheading, text_field
@@ -127,6 +127,10 @@ def equity_page(ctx: AppContext) -> list[ft.Control]:
                     f"({format_chf(difference, signed=True)}, usually a different price date)."
                 )
             )
+            if summary.account_id:
+                account_id = summary.account_id
+                name = ctx.read(lambda r: r.get_account(account_id).name)
+                controls.append(balance_button(ctx, account_id, summary.plan_value_minor, name))
     measured = (
         f"measured {_pct(summary.withholding_measured)} on past deliveries"
         if summary.withholding_measured is not None

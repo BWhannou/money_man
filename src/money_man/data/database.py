@@ -869,6 +869,59 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         );
         """,
     ),
+    (
+        "023_one_snapshot_per_month",
+        """
+        -- One balance-sheet snapshot per month (docs/data_dictionary.md). A month with several
+        -- keeps its latest; that one's carried balances take the latest earlier balance of
+        -- the month, so balances typed earlier in the month are kept. The month's forecast
+        -- run and goal plans follow the kept date. migrate() backs the database up first.
+        CREATE TEMP TABLE merged_023 AS
+            SELECT s.id AS old_id, s.snapshot_date AS old_date,
+                   k.id AS keep_id, k.snapshot_date AS keep_date
+            FROM balance_snapshots s
+            JOIN (SELECT substr(snapshot_date, 1, 7) AS month, MAX(snapshot_date) AS last
+                  FROM balance_snapshots GROUP BY month HAVING COUNT(*) > 1) m
+                ON substr(s.snapshot_date, 1, 7) = m.month
+            JOIN balance_snapshots k ON k.snapshot_date = m.last
+            WHERE s.snapshot_date < m.last;
+        CREATE TEMP TABLE earlier_023 AS
+            SELECT m.keep_id, e.account_id, e.amount_minor, e.source, e.note
+            FROM merged_023 m JOIN balance_entries e ON e.snapshot_id = m.old_id
+            WHERE m.old_date = (
+                SELECT MAX(m2.old_date) FROM merged_023 m2
+                JOIN balance_entries e2 ON e2.snapshot_id = m2.old_id
+                WHERE m2.keep_id = m.keep_id AND e2.account_id = e.account_id
+            );
+        UPDATE balance_entries
+            SET amount_minor = x.amount_minor, source = x.source, note = x.note
+            FROM earlier_023 x
+            WHERE balance_entries.snapshot_id = x.keep_id
+              AND balance_entries.account_id = x.account_id
+              AND balance_entries.source = 'carried';
+        INSERT INTO balance_entries(snapshot_id, account_id, amount_minor, source, note)
+            SELECT x.keep_id, x.account_id, x.amount_minor, x.source, x.note FROM earlier_023 x
+            WHERE NOT EXISTS (SELECT 1 FROM balance_entries e
+                              WHERE e.snapshot_id = x.keep_id AND e.account_id = x.account_id);
+        DELETE FROM forecast_runs
+            WHERE snapshot_date IN (SELECT old_date FROM merged_023)
+              AND snapshot_date < (SELECT MAX(r.snapshot_date) FROM forecast_runs r
+                  WHERE substr(r.snapshot_date, 1, 7) = substr(forecast_runs.snapshot_date, 1, 7));
+        UPDATE forecast_runs
+            SET snapshot_date = (SELECT keep_date FROM merged_023
+                                 WHERE old_date = forecast_runs.snapshot_date)
+            WHERE snapshot_date IN (SELECT old_date FROM merged_023);
+        UPDATE goal_plans
+            SET from_snapshot_date = (SELECT keep_date FROM merged_023
+                                      WHERE old_date = goal_plans.from_snapshot_date)
+            WHERE from_snapshot_date IN (SELECT old_date FROM merged_023);
+        DELETE FROM balance_snapshots WHERE id IN (SELECT old_id FROM merged_023);
+        DROP TABLE earlier_023;
+        DROP TABLE merged_023;
+        CREATE UNIQUE INDEX balance_snapshots_one_per_month
+            ON balance_snapshots(substr(snapshot_date, 1, 7));
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")
