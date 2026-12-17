@@ -584,6 +584,11 @@ Specification: `docs/forecast.md` (schema 017).
 - [x] One balance-sheet snapshot per month (schema 023): a balance set on another day moves
   the month's snapshot to that day, after a backup; months with several merged. Equity plan:
   "Set the balance" button for the shares in the plan, as on Investments.
+- [x] Overview restyled in the table style: what is owned and owed as a table under its two
+  bars; the yearly change as a ruled table; how soon assets could be used as a ladder with
+  the amount usable by each step (the card bills deducted from Available now, the employer
+  shares by release date); the allocation grouped by family (stocks, real estate, pension,
+  cash, bonds, other) with bars to scale (they were all drawn full length).
 
 #### Phase 6 - Stochastic forecasting
 

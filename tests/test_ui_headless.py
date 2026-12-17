@@ -537,6 +537,17 @@ def test_overview_structure_charts(app) -> None:
     # Every bar segment carries its figures in a tooltip, so colour is never the only key.
     segments = [c for c in controls if isinstance(c, ft.Container) and c.tooltip]
     assert any("Cash: CHF 1'500.00" in str(c.tooltip) for c in segments)
+    # The tables: the ladder adds up, the allocation's bars have their own lengths.
+    assert "Usable by then" in texts and "Net worth" in texts
+    bars = [
+        c.content.width
+        for c in controls
+        if isinstance(c, ft.Container)
+        and c.alignment == ft.Alignment.CENTER_LEFT
+        and isinstance(c.content, ft.Container)
+        and c.content.height == 12
+    ]
+    assert len(bars) >= 2 and len(set(bars)) > 1 and max(bars) == 240
 
 
 def test_real_estate_screen(app) -> None:

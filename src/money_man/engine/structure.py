@@ -204,11 +204,37 @@ def liquidity(
     return buckets
 
 
+# Families of the allocation, each line belongs to one (the Overview groups by them).
+STOCKS, REAL_ESTATE, PENSION, CASH, BONDS, OTHER = (
+    "Stocks",
+    "Real estate",
+    "Pension funds",
+    "Cash and savings",
+    "Bonds",
+    "Other",
+)
+
+
+def asset_family(asset_class: str) -> str:
+    """The family of a position's asset class (free text: "Global stocks", "Crypto")."""
+    text = asset_class.lower()
+    if "stock" in text or "equit" in text or "share" in text:
+        return STOCKS
+    if "real estate" in text or "reit" in text:
+        return REAL_ESTATE
+    if "bond" in text:
+        return BONDS
+    if "cash" in text or "money market" in text:
+        return CASH
+    return OTHER
+
+
 @dataclass(frozen=True)
 class AllocationLine:
     label: str
     amount_minor: int
     detail: str = ""
+    family: str = OTHER
 
 
 def allocation(
@@ -225,10 +251,12 @@ def allocation(
     """
     totals: dict[str, int] = {}
     details: dict[str, str] = {}
+    families: dict[str, str] = {}
 
-    def add(label: str, amount: int, detail: str = "") -> None:
+    def add(label: str, amount: int, detail: str = "", family: str = OTHER) -> None:
         if amount:
             totals[label] = totals.get(label, 0) + amount
+            families.setdefault(label, family)
             if detail:
                 details.setdefault(label, detail)
 
@@ -238,7 +266,7 @@ def allocation(
             continue
         key = category(side, account_type)
         if key in ("cash", "savings"):
-            add("Cash and savings", amount, "bank accounts")
+            add("Cash and savings", amount, "bank accounts", CASH)
         elif key == "investment":
             held = [(c, v) for c, v in positions.get(account_id, ()) if v > 0]
             total = sum(v for _, v in held)
@@ -247,19 +275,22 @@ def allocation(
                 held[0] = (held[0][0], held[0][1] + amount - sum(v for _, v in held))
             for asset_class, value in held:
                 label = "Real estate funds" if asset_class.lower() == "real estate" else asset_class
-                add(label, value, "investment positions")
+                add(label, value, "investment positions", asset_family(asset_class))
             rest = amount - sum(v for _, v in held)
             add("Investments not itemised", rest, "accounts without positions")
         elif key == "employee_equity":
-            add("Employer shares", amount, "a single stock")
+            add("Employer shares", amount, "a single stock", STOCKS)
         elif key == "retirement":
-            add("Pension funds", amount, "pillar 2 and 3a: mix not known")
+            add("Pension funds", amount, "pillar 2 and 3a: mix not known", PENSION)
         elif key == "real_estate":
-            add("Real estate (direct)", amount, "SCPI and crowdfunding")
+            add("Real estate (direct)", amount, "SCPI and crowdfunding", REAL_ESTATE)
         else:
             add("Other assets", amount)
     return sorted(
-        (AllocationLine(label, amount, details.get(label, "")) for label, amount in totals.items()),
+        (
+            AllocationLine(label, amount, details.get(label, ""), families[label])
+            for label, amount in totals.items()
+        ),
         key=lambda line: -line.amount_minor,
     )
 

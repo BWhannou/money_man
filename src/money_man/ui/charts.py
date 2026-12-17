@@ -29,7 +29,6 @@ CATEGORICAL = (
     "#ec4647",  # 8 red
 )
 ORDINAL = ("#84b9f3", "#519ced", "#257de0", "#1b64be", "#0f4a96")  # blue 250 -> 650
-MAGNITUDE = "#257de0"
 
 CATEGORY_COLORS: dict[str, str] = {
     "cash": CATEGORICAL[0],
@@ -105,53 +104,6 @@ def segmented_bar(
             )
         )
     return ft.Row(cells, spacing=2, tight=True)
-
-
-def hbars(
-    rows: list[tuple[str, int, str, str]], label_width: int = 190, bar_width: int = 360
-) -> ft.Control:
-    """Labelled horizontal bars: (label, centimes, colour, detail), scaled to the largest."""
-    largest = max((amount for _, amount, _, _ in rows), default=0)
-    total = sum(max(amount, 0) for _, amount, _, _ in rows)
-    lines: list[ft.Control] = []
-    for label, amount, color, detail in rows:
-        width = round(bar_width * amount / largest) if largest > 0 and amount > 0 else 0
-        share = f"{amount / total:.0%}" if total else ""
-        lines.append(
-            ft.Row(
-                [
-                    ft.Text(label, size=13, color=TEXT_PRIMARY, width=label_width),
-                    ft.Container(
-                        ft.Container(
-                            width=max(width, 2 if amount > 0 else 0),
-                            height=18,
-                            bgcolor=color,
-                            border_radius=ft.BorderRadius.only(top_right=4, bottom_right=4),
-                            tooltip=f"{label}: {format_chf(amount)}",
-                        ),
-                        width=bar_width,
-                    ),
-                    ft.Text(
-                        format_chf(amount),
-                        size=13,
-                        color=TEXT_PRIMARY,
-                        width=130,
-                        text_align=ft.TextAlign.RIGHT,
-                    ),
-                    ft.Text(
-                        share,
-                        size=12,
-                        color=TEXT_SECONDARY,
-                        width=44,
-                        text_align=ft.TextAlign.RIGHT,
-                    ),
-                    ft.Text(detail, size=12, color=TEXT_SECONDARY),
-                ],
-                spacing=10,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            )
-        )
-    return ft.Column(lines, spacing=6)
 
 
 def _step(ticks: tuple[Tick, ...]) -> float | None:

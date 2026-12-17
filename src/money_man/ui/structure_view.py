@@ -5,18 +5,26 @@ from decimal import Decimal
 
 import flet as ft
 
-from ..engine.structure import ASSET_CATEGORIES, LABELS, LIABILITY_CATEGORIES
+from ..engine.structure import (
+    ASSET_CATEGORIES,
+    BONDS,
+    CASH,
+    LABELS,
+    LIABILITY_CATEGORIES,
+    OTHER,
+    PENSION,
+    REAL_ESTATE,
+    STOCKS,
+    AllocationLine,
+)
 from ..services import StructureSummary
 from .charts import (
     CATEGORY_COLORS,
     GRID,
-    MAGNITUDE,
     NEUTRAL,
     ORDINAL,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    hbars,
-    legend,
     section,
     segmented_bar,
     stack,
@@ -24,9 +32,24 @@ from .charts import (
 )
 from .overview import tile
 from .overview_model import format_chf
+from .table_style import dot, group_row, header_row, line_row, text_cell
 
 _ORDER = [key for key, _ in ASSET_CATEGORIES] + [key for key, _ in LIABILITY_CATEGORIES]
 _LIABILITIES = {key for key, _ in LIABILITY_CATEGORIES}
+
+# Tables of the Overview: a label column, then amounts.
+LABEL_W, AMOUNT_W, SHARE_W, BAR_W = 330, 130, 80, 240
+TABLE_W = LABEL_W + 2 * AMOUNT_W + SHARE_W + 3 * 8 + 16
+INDENT = 22
+FAMILY_COLORS = {
+    STOCKS: CATEGORY_COLORS["investment"],
+    REAL_ESTATE: CATEGORY_COLORS["real_estate"],
+    PENSION: CATEGORY_COLORS["retirement"],
+    CASH: CATEGORY_COLORS["cash"],
+    BONDS: CATEGORY_COLORS["savings"],
+    OTHER: NEUTRAL,
+}
+LINE_OPACITY = 0.5  # a family's lines: its colour, lighter
 
 
 def _pct(value: Decimal | None) -> str:
@@ -93,26 +116,13 @@ def structure_view(summary: StructureSummary) -> list[ft.Control]:
     controls.append(
         ft.Column(
             [
-                _bar_row("Assets", latest.assets_minor, segmented_bar(assets, scale)),
-                _bar_row(
-                    "Debts + net worth",
-                    latest.liabilities_minor + max(latest.net_worth_minor, 0),
-                    segmented_bar(claims, scale),
-                ),
+                _bar_row("Assets", segmented_bar(assets, scale, width=TABLE_W - 150)),
+                _bar_row("Debts + net worth", segmented_bar(claims, scale, width=TABLE_W - 150)),
             ],
             spacing=8,
         )
     )
-    total = latest.assets_minor or 1
-    controls.append(
-        legend(
-            [
-                (label, color, f"{format_chf(amount)} ({amount / total:.0%})")
-                for label, amount, color in assets + claims
-                if amount > 0
-            ]
-        )
-    )
+    controls.append(_owned_table(summary))
 
     # 3. Change per year by category -------------------------------------------------------
     if summary.years:
@@ -162,36 +172,10 @@ def structure_view(summary: StructureSummary) -> list[ft.Control]:
     controls.append(ft.Divider(color=GRID))
     controls += section(
         "How soon could you use it?",
-        "Assets by liquidity, from available today to illiquid. Debts are not deducted.",
+        "Assets in the order you could reach them; debts are not deducted, except the card "
+        "bills under Available now.",
     )
-    controls.append(
-        hbars(
-            [
-                (
-                    b.label,
-                    b.amount_minor,
-                    ORDINAL[i],
-                    b.detail
-                    + (
-                        ": " + ", ".join(f"{format_chf(v)} {when}" for when, v in b.parts)
-                        if b.parts
-                        else ""
-                    ),
-                )
-                for i, b in enumerate(summary.buckets)
-            ]
-        )
-    )
-    short = latest.liabilities.get("credit_card", 0)
-    if short:
-        controls.append(
-            ft.Text(
-                f"Credit cards due: {format_chf(short)}, against "
-                f"{format_chf(summary.buckets[0].amount_minor)} available now.",
-                size=12,
-                color=TEXT_SECONDARY,
-            )
-        )
+    controls += _liquidity(summary)
 
     # 5. Allocation ------------------------------------------------------------------------
     controls.append(ft.Divider(color=GRID))
@@ -200,55 +184,271 @@ def structure_view(summary: StructureSummary) -> list[ft.Control]:
         "Investment accounts are split by the asset class of their positions; pension funds "
         "are shown whole (their mix is not known).",
     )
-    controls.append(
-        hbars([(a.label, a.amount_minor, MAGNITUDE, a.detail) for a in summary.allocation])
-    )
+    controls.append(_allocation(summary.allocation))
     return controls
 
 
-def _bar_row(label: str, amount: int, bar: ft.Control) -> ft.Control:
+def _label(
+    text: str,
+    detail: str = "",
+    color: str | None = None,
+    indent: int = 0,
+    width: int = LABEL_W,
+) -> ft.Control:
+    """A label cell: a colour dot, the label and, under it, its detail in small grey."""
+    words: list[ft.Control] = [ft.Text(text, size=13, no_wrap=True)]
+    if detail:
+        words.append(ft.Text(detail, size=11, color=TEXT_SECONDARY, no_wrap=True))
+    parts: list[ft.Control] = [dot(color)] if color else [ft.Container(width=9)]
+    parts.append(ft.Column(words, spacing=0, tight=True))
+    return ft.Container(
+        ft.Row(parts, spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+        width=width - indent,
+    )
+
+
+def _bar(amount: int, largest: int, color: str) -> ft.Control:
+    """A bar as long as ``amount`` against ``largest``, left-aligned in its column."""
+    length = round(BAR_W * amount / largest) if largest > 0 and amount > 0 else 0
+    return ft.Container(
+        ft.Container(
+            width=max(length, 2 if amount > 0 else 0),
+            height=12,
+            bgcolor=color,
+            border_radius=ft.BorderRadius.only(top_right=3, bottom_right=3),
+        ),
+        width=BAR_W,
+        alignment=ft.Alignment.CENTER_LEFT,  # else the bar fills the column
+    )
+
+
+def _share(amount: int, total: int) -> str:
+    return f"{amount / total * 100:.1f} %" if total else "-"
+
+
+def _liquidity(summary: StructureSummary) -> list[ft.Control]:
+    latest = summary.latest
+    total = latest.assets_minor
+    width = TABLE_W
+    shown = [b for b in summary.buckets if b.amount_minor > 0 or b.key == "now"]
+    colors = {b.key: ORDINAL[i] for i, b in enumerate(summary.buckets)}
+    strip = segmented_bar(
+        [(b.label, b.amount_minor, colors[b.key]) for b in shown], total, width=width, height=16
+    )
+    rows: list[ft.Control] = [
+        ft.Container(strip, margin=ft.Margin.only(bottom=6)),
+        header_row(
+            [
+                text_cell("", LABEL_W),
+                text_cell("Amount", AMOUNT_W, muted=True, right=True, size=12),
+                text_cell("Usable by then", AMOUNT_W, muted=True, right=True, size=12),
+                text_cell("of assets", SHARE_W, muted=True, right=True, size=12),
+            ],
+            width,
+        ),
+    ]
+    reached = 0
+
+    def row(label: ft.Control, amount: int, indent: int = 0) -> ft.Control:
+        nonlocal reached
+        reached += amount
+        return line_row(
+            [
+                label,
+                text_cell(format_chf(amount), AMOUNT_W, right=True),
+                text_cell(format_chf(reached), AMOUNT_W, right=True, bold=True),
+                text_cell(_share(reached, total), SHARE_W, right=True, muted=True),
+            ],
+            width,
+            indent=indent,
+        )
+
+    for b in shown:
+        color = colors[b.key]
+        if b.parts:  # restricted shares: one line per release date
+            for i, (when, value) in enumerate(b.parts):
+                released = when.replace("until ", "released ")
+                if i == 0:
+                    label = _label(f"Employer shares, {released}", b.detail, color)
+                    rows.append(row(label, value))
+                else:
+                    rows.append(row(_label(released, indent=INDENT), value, INDENT))
+            continue
+        rows.append(row(_label(b.label, b.detail, color), b.amount_minor))
+        cards = latest.liabilities.get("credit_card", 0)
+        if b.key == "now" and cards:
+            rows.append(
+                line_row(
+                    [
+                        _label(f"after card bills ({format_chf(cards)})", indent=INDENT),
+                        text_cell(
+                            format_chf(b.amount_minor - cards), AMOUNT_W, right=True, muted=True
+                        ),
+                    ],
+                    width,
+                    indent=INDENT,
+                )
+            )
+    return [ft.Column(rows, spacing=0)]
+
+
+def _allocation(lines: list[AllocationLine]) -> ft.Control:
+    total = sum(line.amount_minor for line in lines)
+    width = LABEL_W + BAR_W + AMOUNT_W + SHARE_W + 3 * 8 + 16
+    families: dict[str, list[AllocationLine]] = {}
+    for line in lines:  # largest first already
+        families.setdefault(line.family, []).append(line)
+    order = sorted(families, key=lambda f: -sum(x.amount_minor for x in families[f]))
+    largest = max((sum(x.amount_minor for x in families[f]) for f in order), default=0)
+    rows: list[ft.Control] = [
+        header_row(
+            [
+                text_cell("", LABEL_W + BAR_W + 8),
+                text_cell("CHF", AMOUNT_W, muted=True, right=True, size=12),
+                text_cell("of assets", SHARE_W, muted=True, right=True, size=12),
+            ],
+            width,
+        )
+    ]
+    for family in order:
+        members = families[family]
+        amount = sum(x.amount_minor for x in members)
+        color = FAMILY_COLORS.get(family, NEUTRAL)
+        alone = len(members) == 1 and members[0].label == family
+        rows.append(
+            group_row(
+                [
+                    _label(family, members[0].detail if alone else "", color),
+                    _bar(amount, largest, color),
+                    text_cell(format_chf(amount), AMOUNT_W, right=True, bold=True),
+                    text_cell(_share(amount, total), SHARE_W, right=True),
+                ],
+                width,
+            )
+        )
+        if alone:
+            continue
+        for line in members:
+            # Employer shares keep their own colour: the concentration stays visible.
+            own = CATEGORY_COLORS["employee_equity"] if line.label == "Employer shares" else None
+            rows.append(
+                line_row(
+                    [
+                        _label(line.label, line.detail, indent=INDENT),
+                        _bar(
+                            line.amount_minor,
+                            largest,
+                            own or ft.Colors.with_opacity(LINE_OPACITY, color),
+                        ),
+                        text_cell(format_chf(line.amount_minor), AMOUNT_W, right=True),
+                        text_cell(
+                            _share(line.amount_minor, total), SHARE_W, right=True, muted=True
+                        ),
+                    ],
+                    width,
+                    indent=INDENT,
+                )
+            )
+    return ft.Column(rows, spacing=0)
+
+
+def _owned_table(summary: StructureSummary) -> ft.Control:
+    """What is owned and owed, by category, with each one's share of the assets."""
+    latest = summary.latest
+    total = latest.assets_minor
+    width = TABLE_W
+    label_w = TABLE_W - AMOUNT_W - SHARE_W - 2 * 8 - 16
+    rows: list[ft.Control] = [
+        header_row(
+            [
+                text_cell("", label_w),
+                text_cell("CHF", AMOUNT_W, muted=True, right=True, size=12),
+                text_cell("of assets", SHARE_W, muted=True, right=True, size=12),
+            ],
+            width,
+        )
+    ]
+
+    def group(label: str, amount: int, color: str | None = None) -> None:
+        rows.append(
+            group_row(
+                [
+                    _label(label, color=color, width=label_w),
+                    text_cell(format_chf(amount), AMOUNT_W, right=True, bold=True),
+                    text_cell(_share(amount, total), SHARE_W, right=True),
+                ],
+                width,
+            )
+        )
+
+    def lines(categories, amounts: dict[str, int]) -> None:
+        for key, _ in categories:
+            amount = amounts.get(key, 0)
+            if amount > 0:
+                rows.append(
+                    line_row(
+                        [
+                            _label(
+                                LABELS[key],
+                                color=CATEGORY_COLORS[key],
+                                indent=INDENT,
+                                width=label_w,
+                            ),
+                            text_cell(format_chf(amount), AMOUNT_W, right=True),
+                            text_cell(_share(amount, total), SHARE_W, right=True, muted=True),
+                        ],
+                        width,
+                        indent=INDENT,
+                    )
+                )
+
+    group("Assets", total)
+    lines(ASSET_CATEGORIES, latest.assets)
+    group("Debts", latest.liabilities_minor)
+    lines(LIABILITY_CATEGORIES, latest.liabilities)
+    group("Net worth", latest.net_worth_minor, NEUTRAL)
+    return ft.Column(rows, spacing=0)
+
+
+def _bar_row(label: str, bar: ft.Control) -> ft.Control:
     return ft.Row(
-        [
-            ft.Text(label, size=13, color=TEXT_PRIMARY, width=140),
-            bar,
-            ft.Text(format_chf(amount), size=13, color=TEXT_SECONDARY),
-        ],
+        [ft.Text(label, size=13, color=TEXT_PRIMARY, width=140), bar],
         spacing=10,
         vertical_alignment=ft.CrossAxisAlignment.CENTER,
     )
 
 
 def _year_table(summary: StructureSummary, keys: list[str]) -> ft.Control:
-    def cell(text: str, width: int, bold: bool = False) -> ft.Control:
-        return ft.Container(
-            ft.Text(
-                text,
-                size=12,
-                color=TEXT_PRIMARY,
-                weight=ft.FontWeight.W_600 if bold else None,
-                text_align=ft.TextAlign.RIGHT,
-            ),
-            width=width,
-            alignment=ft.Alignment.CENTER_RIGHT,
+    year_w, net_w, cell_w = 52, 108, 94
+    width = year_w + net_w + cell_w * len(keys) + 8 * (len(keys) + 1) + 16
+    rows: list[ft.Control] = [
+        header_row(
+            [text_cell("Year", year_w, muted=True, size=12)]
+            + [text_cell("Net worth", net_w, muted=True, right=True, size=12)]
+            + [text_cell(LABELS[k], cell_w, muted=True, right=True, size=12) for k in keys],
+            width,
         )
-
-    header = ft.Row(
-        [ft.Text("Year", size=12, weight=ft.FontWeight.W_600, width=60)]
-        + [cell("Net worth", 120, True)]
-        + [cell(LABELS[k], 112, True) for k in keys],
-        spacing=4,
-    )
-    rows: list[ft.Control] = [header]
+    ]
     for y in summary.years:
         rows.append(
-            ft.Row(
-                [ft.Text(f"{y.year}*" if y.partial else str(y.year), size=12, width=60)]
-                + [cell(format_chf(y.net_minor, signed=True), 120, True)]
+            line_row(
+                [text_cell(f"{y.year}*" if y.partial else str(y.year), year_w, size=12)]
                 + [
-                    cell(format_chf(y.changes[k], signed=True) if y.changes.get(k) else "-", 112)
+                    text_cell(
+                        format_chf(y.net_minor, signed=True), net_w, bold=True, right=True, size=12
+                    )
+                ]
+                + [
+                    text_cell(
+                        format_chf(y.changes[k], signed=True) if y.changes.get(k) else "-",
+                        cell_w,
+                        right=True,
+                        size=12,
+                        muted=not y.changes.get(k),
+                    )
                     for k in keys
                 ],
-                spacing=4,
+                width,
             )
         )
-    return ft.Column(rows, spacing=4)
+    return ft.Column(rows, spacing=0)

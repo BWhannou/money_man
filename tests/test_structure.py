@@ -92,6 +92,21 @@ def test_allocation_looks_through_positions() -> None:
     assert by_label["Investments not itemised"] == 500_00
     assert sum(by_label.values()) == 11_500_00
     assert lines[0].label == "Global stocks"
+    families = {line.label: line.family for line in lines}
+    assert families == {
+        "Global stocks": "Stocks",
+        "Real estate funds": "Real estate",
+        "Investments not itemised": "Other",
+        "Cash and savings": "Cash and savings",
+    }
+
+
+def test_asset_families() -> None:
+    from money_man.engine.structure import asset_family
+
+    assert asset_family("Swiss stocks") == asset_family("Emerging equities") == "Stocks"
+    assert asset_family("Government bonds") == "Bonds"
+    assert asset_family("Crypto") == "Other"
 
 
 def test_ratios() -> None:
