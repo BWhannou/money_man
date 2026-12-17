@@ -118,3 +118,24 @@ def test_ratios() -> None:
     assert r.monthly_outflows_minor == 1_500_00
     assert r.employer_share == Decimal("0.1905")  # 8'000 / 42'000
     assert ratios(latest, liquidity(latest), None).liquid_months is None
+
+
+def test_allocation_itemises_pension_accounts_with_units() -> None:
+    types = {"p2": (A, "retirement"), "3a": (A, "retirement"), "pot": (A, "investment")}
+    balances = {"p2": 80_000_00, "3a": 10_000_00, "pot": 1_000_00}
+    positions = {
+        "3a": [("Global stocks", 7_000_00), ("Swiss stocks", 2_500_00), ("Cash", 500_00)],
+        "pot": [("Global stocks", 1_000_00)],
+    }
+    lines = {
+        line.label: line
+        for line in allocation(types, balances, positions, {"p2": "Pillar 2", "3a": "3a"})
+    }
+    assert lines["Pillar 2"].amount_minor == 80_000_00
+    assert lines["Pillar 2"].family == "Pension, mix not known"
+    assert "3a" not in lines  # itemised from its units
+    assert lines["Global stocks"].amount_minor == 8_000_00
+    assert lines["Global stocks"].pension_minor == 7_000_00
+    assert lines["Cash in funds"].family == "Cash and savings"
+    assert lines["Cash in funds"].pension_minor == 500_00
+    assert sum(line.amount_minor for line in lines.values()) == 91_000_00

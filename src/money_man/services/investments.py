@@ -17,7 +17,7 @@ from ..engine.equity import (
     measured_withholding,
     vesting_calendar,
 )
-from ..engine.portfolio import AccountPortfolio, portfolios
+from ..engine.portfolio import AccountPortfolio, PositionRow, portfolios
 from ..models.account import AccountSide
 from ..models.equity_plan import EquityPlanSale
 from ..models.money import round_to_minor
@@ -30,6 +30,81 @@ LIQUID_TYPES = frozenset(
 
 def account_portfolios(repository: Repository) -> list[AccountPortfolio]:
     return portfolios(repository.list_positions(), latest_balances(repository))
+
+
+@dataclass(frozen=True)
+class FundHolding:
+    account_id: str
+    account: str
+    units: Decimal
+    value_minor: int
+    gain_minor: int
+
+
+@dataclass(frozen=True)
+class FundLine:
+    """One fund across the accounts that hold it."""
+
+    instrument_id: str
+    name: str
+    asset_class: str
+    expense_ratio: Decimal | None
+    ytd: Decimal | None  # the price's change since the last price of last year (CHF)
+    holdings: list[FundHolding]  # largest first
+
+    @property
+    def value_minor(self) -> int:
+        return sum(h.value_minor for h in self.holdings)
+
+    @property
+    def gain_minor(self) -> int:
+        return sum(h.gain_minor for h in self.holdings)
+
+    @property
+    def yearly_cost_minor(self) -> int | None:
+        if self.expense_ratio is None:
+            return None
+        return int((self.expense_ratio * self.value_minor).to_integral_value())
+
+
+def fund_lines(
+    positions: list[PositionRow], names: dict[str, str], year_start: dict[str, Decimal]
+) -> list[FundLine]:
+    """The priced positions held, grouped by fund, largest fund first."""
+    grouped: dict[str, list[PositionRow]] = {}
+    for p in positions:
+        if p.quantity and p.price is not None:
+            grouped.setdefault(p.instrument_id, []).append(p)
+    lines = []
+    for instrument_id, held in grouped.items():
+        first = held[0]
+        base = year_start.get(instrument_id)
+        ytd = None
+        if base and first.price is not None and first.price_date is not None:
+            ytd = first.price / base - 1
+        lines.append(
+            FundLine(
+                instrument_id,
+                first.name,
+                first.asset_class,
+                first.expense_ratio,
+                ytd,
+                sorted(
+                    (
+                        FundHolding(
+                            p.account_id,
+                            names.get(p.account_id, "?"),
+                            p.quantity,
+                            p.value_minor,
+                            p.gain_minor,
+                        )
+                        for p in held
+                    ),
+                    key=lambda h: -h.value_minor,
+                ),
+            )
+        )
+    return sorted(lines, key=lambda f: (-f.value_minor, f.instrument_id))
 
 
 @dataclass(frozen=True)

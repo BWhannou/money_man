@@ -17,7 +17,7 @@ from ..engine.structure import (
     STOCKS,
     AllocationLine,
 )
-from ..services.structure import StructureSummary
+from ..services.structure import FundCosts, StructureSummary
 from .charts import (
     CATEGORY_COLORS,
     GRID,
@@ -52,8 +52,8 @@ FAMILY_COLORS = {
 LINE_OPACITY = 0.5  # a family's lines: its colour, lighter
 
 
-def _pct(value: Decimal | None) -> str:
-    return "-" if value is None else f"{value * 100:.1f} %"
+def _pct(value: Decimal | None, places: int = 1) -> str:
+    return "-" if value is None else f"{value * 100:.{places}f} %"
 
 
 def ratio_tiles(summary: StructureSummary) -> ft.Control:
@@ -179,13 +179,113 @@ def structure_view(summary: StructureSummary) -> list[ft.Control]:
 
     # 5. Allocation ------------------------------------------------------------------------
     controls.append(ft.Divider(color=GRID))
+    mixes = (
+        " Mixed funds are split by their factsheet ("
+        + ", ".join(f"{d:%d.%m.%Y}" for d in summary.mixes_as_of)
+        + ")."
+        if summary.mixes_as_of
+        else ""
+    )
     controls += section(
         "What your assets are invested in",
-        "Investment accounts are split by the asset class of their positions; pension funds "
-        "are shown whole (their mix is not known).",
+        "Investment and pension accounts with units are split by the asset class of their "
+        "positions; the pension accounts whose holdings are not known are shown whole." + mixes,
     )
+    controls.append(_allocation_tiles(summary))
     controls.append(_allocation(summary.allocation))
+    if summary.costs.accounts:
+        controls += section(
+            "What the funds cost",
+            "Each fund's ongoing costs (TER, from its factsheet) on today's value, over a "
+            "year. They are taken from the fund's value, not charged to an account.",
+        )
+        controls.append(_costs_table(summary.costs))
     return controls
+
+
+def _allocation_tiles(summary: StructureSummary) -> ft.Control:
+    costs = summary.costs
+    assets = sum(line.amount_minor for line in summary.allocation)
+    unknown = sum(line.amount_minor for line in summary.allocation if line.family == PENSION)
+    largest = costs.accounts[0] if costs.accounts else None
+    return ft.Row(
+        [
+            tile(
+                "Fund costs",
+                f"≈ {_francs(costs.yearly_minor)} a year" if costs.accounts else "-",
+                f"{_pct(costs.ratio, 2)} of {_francs(costs.value_minor)} in funds"
+                if costs.accounts
+                else "no positions",
+            ),
+            tile(
+                "Largest cost",
+                largest.name if largest else "-",
+                f"≈ {_francs(largest.yearly_minor)} a year, {_pct(largest.ratio, 2)}"
+                if largest
+                else "",
+            ),
+            tile(
+                "Itemised",
+                f"{_pct(Decimal(assets - unknown) / assets) if assets else '-'} of assets",
+                f"{_francs(unknown)} in pension, mix not known",
+            ),
+        ],
+        wrap=True,
+        spacing=12,
+    )
+
+
+def _francs(minor: int) -> str:
+    """CHF 1'234 (rounded to the franc)."""
+    return format_chf(round(minor / 100) * 100)[:-3]
+
+
+def _costs_table(costs: FundCosts) -> ft.Control:
+    name_w, value_w, pct_w, year_w = 260, AMOUNT_W, SHARE_W + 20, AMOUNT_W
+    width = name_w + value_w + pct_w + year_w + 3 * 8 + 16
+    rows: list[ft.Control] = [
+        header_row(
+            [
+                text_cell("Account", name_w, muted=True, size=12),
+                text_cell("Value", value_w, muted=True, right=True, size=12),
+                text_cell("Ongoing costs", pct_w, muted=True, right=True, size=12),
+                text_cell("CHF a year", year_w, muted=True, right=True, size=12),
+            ],
+            width,
+        )
+    ]
+    for a in costs.accounts:
+        rows.append(
+            line_row(
+                [
+                    text_cell(a.name, name_w),
+                    text_cell(_francs(a.value_minor), value_w, right=True),
+                    text_cell(_pct(a.ratio, 2), pct_w, right=True, muted=True),
+                    text_cell(_francs(a.yearly_minor), year_w, right=True),
+                ],
+                width,
+            )
+        )
+    rows.append(
+        group_row(
+            [
+                text_cell("Total", name_w, bold=True),
+                text_cell(_francs(costs.value_minor), value_w, right=True, bold=True),
+                text_cell(_pct(costs.ratio, 2), pct_w, right=True),
+                text_cell(_francs(costs.yearly_minor), year_w, right=True, bold=True),
+            ],
+            width,
+        )
+    )
+    if costs.unknown:
+        rows.append(
+            ft.Text(
+                "Without a cost (counted as 0): " + ", ".join(costs.unknown),
+                size=12,
+                color=ft.Colors.ON_SURFACE_VARIANT,
+            )
+        )
+    return ft.Column(rows, spacing=0)
 
 
 def _label(
@@ -334,7 +434,7 @@ def _allocation(lines: list[AllocationLine]) -> ft.Control:
             rows.append(
                 line_row(
                     [
-                        _label(line.label, line.detail, indent=INDENT),
+                        _label(line.label, _detail(line), indent=INDENT),
                         _bar(
                             line.amount_minor,
                             largest,
@@ -350,6 +450,15 @@ def _allocation(lines: list[AllocationLine]) -> ft.Control:
                 )
             )
     return ft.Column(rows, spacing=0)
+
+
+def _detail(line: AllocationLine) -> str:
+    """A line's detail; the part held in pension accounts is told, so it stays visible."""
+    if not line.pension_minor:
+        return line.detail
+    if line.pension_minor >= line.amount_minor:
+        return "in pension accounts"
+    return f"{_francs(line.pension_minor)} in pension accounts"
 
 
 def _owned_table(summary: StructureSummary) -> ft.Control:

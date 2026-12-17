@@ -6,6 +6,7 @@ CHF per unit.
 
 import sqlite3
 import uuid
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
@@ -37,6 +38,15 @@ CASH_TYPE = "Cash"
 WHOLE_UNIT_TYPES = frozenset({"ETF", "STOCK"})  # bought in whole units only
 MONEY_IN_KEY = "investments.money_in."  # + account: how money put in is invested
 BY_HAND, BY_RULE = "by_hand", "rule"  # each fund bought by hand / split by the rule
+MIX_TOLERANCE = Decimal("0.0001")
+
+
+@dataclass(frozen=True)
+class InstrumentMix:
+    """A fund's split by asset class (weights add up to 1), from its factsheet of ``as_of``."""
+
+    as_of: date
+    parts: tuple[tuple[str, Decimal], ...]
 
 
 def _decimal(text: str | None) -> Decimal | None:
@@ -214,6 +224,23 @@ class PortfolioMixin:
                 )
         return len(updates)
 
+    def year_start_prices(self, year: int) -> dict[str, Decimal]:
+        """Each instrument's last CHF price before 1 January of ``year`` (the base of a
+        year-to-date change); an instrument without one is left out."""
+        return {
+            instrument_id: Decimal(price)
+            for instrument_id, price in self.connection.execute(
+                """
+                SELECT p.instrument_id, p.price FROM prices p
+                WHERE p.price_date = (
+                    SELECT MAX(x.price_date) FROM prices x
+                    WHERE x.instrument_id = p.instrument_id AND x.price_date < ?
+                )
+                """,
+                (f"{year:04d}-01-01",),
+            )
+        }
+
     def commit_price_history(self, prices: list[HistoryPrice]) -> int:
         """Store month-end closes; a price already stored on the same day is kept.
         Returns the number of prices added."""
@@ -270,6 +297,42 @@ class PortfolioMixin:
         return Decimal(row[0]), date.fromisoformat(row[1])
 
     # --- Positions -----------------------------------------------------------------------
+
+    def instrument_mixes(self) -> dict[str, InstrumentMix]:
+        """Each mixed fund's split by asset class, from its factsheet."""
+        mixes: dict[str, tuple[date, list[tuple[str, Decimal]]]] = {}
+        for instrument_id, asset_class, weight, as_of in self.connection.execute(
+            "SELECT instrument_id, asset_class, weight, as_of FROM instrument_mix "
+            "ORDER BY instrument_id, CAST(weight AS REAL) DESC"
+        ):
+            entry = mixes.setdefault(instrument_id, (date.fromisoformat(as_of), []))
+            entry[1].append((asset_class, Decimal(weight)))
+        return {k: InstrumentMix(as_of, tuple(parts)) for k, (as_of, parts) in mixes.items()}
+
+    def set_instrument_mix(
+        self, instrument_id: str, parts: list[tuple[str, Decimal]], as_of: date
+    ) -> None:
+        """Replace a fund's mix; no parts clears it (the fund counts as its asset class)."""
+        names = [c.strip() for c, _ in parts]
+        if any(not c for c in names) or len(set(n.lower() for n in names)) != len(names):
+            raise RefusedChangeError("Each part needs its own asset class.")
+        if any(not 0 < w <= 1 for _, w in parts):
+            raise RefusedChangeError("Each share must be above 0 % and at most 100 %.")
+        total = sum((w for _, w in parts), Decimal(0))
+        if parts and abs(total - 1) > MIX_TOLERANCE:
+            raise RefusedChangeError(f"The shares add up to {total * 100:.2f} %, not 100 %.")
+        with self.connection:
+            self.connection.execute(
+                "DELETE FROM instrument_mix WHERE instrument_id = ?", (instrument_id,)
+            )
+            self.connection.executemany(
+                "INSERT INTO instrument_mix (instrument_id, asset_class, weight, as_of) "
+                "VALUES (?, ?, ?, ?)",
+                [
+                    (instrument_id, c, str(w), as_of.isoformat())
+                    for c, (_, w) in zip(names, parts, strict=True)
+                ],
+            )
 
     def list_positions(self, account_id: str | None = None) -> list[PositionRow]:
         rows = self.connection.execute(

@@ -7,7 +7,7 @@ from decimal import Decimal
 import flet as ft
 
 from ..data.portfolio_store import BY_HAND, BY_RULE, CASH_ID
-from ..engine.portfolio import AccountPortfolio
+from ..engine.portfolio import AccountPortfolio, PositionRow
 from .forms import parse_amount, parse_date
 from .overview_model import format_chf
 from .shell import AppContext, dropdown, note, text_field
@@ -77,6 +77,61 @@ def rule_dialog(ctx: AppContext, portfolio: AccountPortfolio, name: str) -> None
                 "get none; what they hold stays (nothing is rebalanced)."
             ),
             *fields.values(),
+        ],
+        save,
+    )
+
+
+MIX_ROWS = 5
+
+
+def mix_dialog(ctx: AppContext, p: PositionRow) -> None:
+    """A fund's split by asset class, from its factsheet: the Overview uses it."""
+    mix = ctx.read(lambda r: r.instrument_mixes().get(p.instrument_id))
+    parts = list(mix.parts) if mix else []
+    when = text_field(
+        "Factsheet date (dd.mm.yyyy)", f"{(mix.as_of if mix else date.today()):%d.%m.%Y}"
+    )
+    rows = [
+        (
+            text_field("Asset class", parts[i][0] if i < len(parts) else "", width=300),
+            text_field(
+                "Share",
+                f"{parts[i][1] * 100:.2f}".rstrip("0").rstrip(".") if i < len(parts) else "",
+                width=120,
+                suffix="%",
+            ),
+        )
+        for i in range(MIX_ROWS)
+    ]
+
+    def save() -> bool:
+        chosen: list[tuple[str, Decimal]] = []
+        for cls, share in rows:
+            text = (share.value or "").replace("%", "").replace(",", ".").strip()
+            if (cls.value or "").strip() or text:
+                if not text:
+                    raise ValueError(f"Give the share of {cls.value}.")
+                chosen.append(((cls.value or "").strip(), Decimal(text) / 100))
+        as_of = parse_date(when.value or "")
+        return (
+            ctx.change(
+                lambda r: r.set_instrument_mix(p.instrument_id, chosen, as_of) or True,
+                f"Mix of {p.name[:40]} saved." if chosen else f"Mix of {p.name[:40]} cleared.",
+            )
+            is not None
+        )
+
+    ctx.form(
+        f"What {p.instrument_id} holds",
+        [
+            note(
+                f"{p.name}. From the fund's factsheet, adding up to 100 % (for example Swiss "
+                "stocks, Global stocks, Cash). The Overview splits the fund this way; leave "
+                f"every line empty to count it whole as {p.asset_class}."
+            ),
+            when,
+            *(ft.Row([cls, share], spacing=8) for cls, share in rows),
         ],
         save,
     )

@@ -243,3 +243,38 @@ def test_december_asks_for_this_years_export(repo) -> None:
     later = {s.key: s for s in month_checklist(repository, "2027-12", date(2027, 12, 5))}
     assert later["ubs_export"].status == TODO and "Pot" in later["ubs_export"].detail
     assert "ubs_export" not in {s.key for s in month_checklist(repository, "2027-11", D)}
+
+
+def test_fund_mix_splits_a_fund_and_costs_follow_value(repo) -> None:
+    from money_man.services.structure import fund_costs, look_through
+
+    repository, ids = repo
+    repository.upsert_instrument("MIX", "Mixed fund", "Fund", "CHF", Decimal("0.01"))
+    repository.set_price("MIX", date(2026, 12, 15), Decimal(100))
+    repository.save_position(ids["pot"], "MIX", Decimal(10), 900_00, "Global stocks")
+    day = date(2026, 12, 1)
+    with pytest.raises(RefusedChangeError, match="add up to 90.00 %"):
+        repository.set_instrument_mix("MIX", [("Swiss stocks", Decimal("0.9"))], day)
+    with pytest.raises(RefusedChangeError, match="its own asset class"):
+        repository.set_instrument_mix(
+            "MIX", [("Cash", Decimal("0.5")), ("cash", Decimal("0.5"))], day
+        )
+    parts = [
+        ("Swiss stocks", Decimal("0.3833")),
+        ("Global stocks", Decimal("0.5949")),
+        ("Cash", Decimal("0.0218")),
+    ]
+    repository.set_instrument_mix("MIX", parts, day)
+    mix = repository.instrument_mixes()["MIX"]
+    assert mix.as_of == day and mix.parts[0] == ("Global stocks", Decimal("0.5949"))
+
+    held = [p for p in repository.list_positions(ids["pot"]) if p.instrument_id == "MIX"]
+    split = dict(look_through(held, repository.instrument_mixes())[ids["pot"]])
+    assert split == {"Global stocks": 594_90, "Swiss stocks": 383_30, "Cash": 21_80}
+
+    costs = fund_costs(held, {ids["pot"]: "Pot"})
+    assert costs.yearly_minor == 10_00 and costs.ratio == Decimal("0.01")
+    assert costs.accounts[0].name == "Pot" and costs.unknown == []
+
+    repository.set_instrument_mix("MIX", [], day)  # cleared: counted whole again
+    assert "MIX" not in repository.instrument_mixes()

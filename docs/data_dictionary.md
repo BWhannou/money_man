@@ -107,6 +107,12 @@ wins. Rules are applied on import and when one is added, to uncategorized rows o
 
 Schema 006 rebuilt these tables (they were empty).
 
+- `instrument_mix` (schema 025): what a mixed fund holds, from its factsheet:
+  `instrument_id`, `asset_class`, `weight` (decimal string; a fund's weights add up to 1),
+  `as_of` (the factsheet date). The Overview splits the fund's value this way (Vitainvest:
+  Swiss stocks, Global stocks, Cash); a fund without a mix counts whole as its position's
+  asset class. Set with the pie button on a position (Investments).
+
 - `instruments`: `id` is the ticker symbol (`VT`, `UBSG`); `name`, `instrument_type`,
   `listing_currency` (informative only), `expense_ratio` (decimal string, 0.0006 = 0.06 %),
   `quote_symbol` (schema 009: the Yahoo Finance symbol the price is fetched under, e.g.

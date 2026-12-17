@@ -332,7 +332,7 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
         quotes["USDCHF=X"] = Quote("USDCHF=X", "USD/CHF", "CHF", Decimal("0.9"), date.today())
         return quotes.get(symbol)
 
-    fetch_prices_dialog(context, fake)
+    fetch_prices_dialog(context, fake, lambda symbol: None)
     preview = next(c for c in walk(page.open_alert) if isinstance(c, ft.Text) and c.selectable)
     assert "Sample World ETF" in str(preview.value) and "540.0000" in str(preview.value)
     press(find(page.open_alert, ft.FilledButton, "Save"))
@@ -787,3 +787,47 @@ def test_investments_tabs_follow_the_way_money_is_invested(app, tmp_path: Path) 
     find(context.body, ft.TextButton, "Buy")
     with pytest.raises(AssertionError):
         find(context.body, ft.FilledButton, "Invest by the rule")
+
+
+def test_investments_by_fund_across_accounts(app) -> None:
+    from decimal import Decimal
+
+    from money_man.ui.fund_table import OPEN_KEY
+    from money_man.ui.investments_page import BY_ACCOUNT, VIEW_KEY
+
+    context, page, ids = app
+    fund = ids["fund"]
+    year = date.today().year
+
+    def setup(r) -> None:
+        pot = r.create_account("Pot", AccountSide.ASSET, "investment", "Bank")
+        r.upsert_instrument("AAA", "Fund A", "Fund", "CHF", Decimal("0.01"))
+        r.set_price("AAA", date(year - 1, 12, 30), Decimal(100))
+        r.set_price("AAA", date.today(), Decimal(110))
+        r.save_position(fund, "AAA", Decimal(2), 150_00, "Stocks")
+        r.save_position(pot, "AAA", Decimal(1), 100_00, "Stocks")
+
+    context.change(setup)
+    context.show(view("Investments"))
+    texts = [str(c.value) for c in walk(context.body) if isinstance(c, ft.Text)]
+    assert "Fund A" in texts and "+10.0 %" in texts  # one line, its year-to-date change
+    assert "CHF 330" in texts and "+CHF 80" in texts  # 3 units at 110; cost 250
+    assert "Fund · Pot" not in texts  # two accounts: opened on a click
+
+    chevron = next(
+        c
+        for c in walk(context.body)
+        if isinstance(c, ft.IconButton) and c.tooltip == "Show the accounts"
+    )
+    chevron.on_click(None)
+    assert "AAA" in context.state.extra[OPEN_KEY]
+    texts = [str(c.value) for c in walk(context.body) if isinstance(c, ft.Text)]
+    assert any(t.startswith("Pot  ·  1 units") for t in texts)
+    assert "67 % of it" in texts  # the fund's main account holds 2 of its 3 units
+
+    switch = next(c for c in walk(context.body) if isinstance(c, ft.SegmentedButton))
+    switch.selected = [BY_ACCOUNT]
+    switch.on_change(type("E", (), {"control": switch})())
+    assert context.state.extra[VIEW_KEY] == BY_ACCOUNT
+    texts = [str(c.value) for c in walk(context.body) if isinstance(c, ft.Text)]
+    assert "Valued by" in texts

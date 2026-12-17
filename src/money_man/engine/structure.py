@@ -208,7 +208,7 @@ def liquidity(
 STOCKS, REAL_ESTATE, PENSION, CASH, BONDS, OTHER = (
     "Stocks",
     "Real estate",
-    "Pension funds",
+    "Pension, mix not known",
     "Cash and savings",
     "Bonds",
     "Other",
@@ -235,30 +235,58 @@ class AllocationLine:
     amount_minor: int
     detail: str = ""
     family: str = OTHER
+    pension_minor: int = 0  # the part held in pension accounts (pillar 3a funds)
 
 
 def allocation(
     account_types: Mapping[str, tuple[AccountSide, str]],
     balances: Mapping[str, int],
     positions: Mapping[str, Sequence[tuple[str, int]]],
+    names: Mapping[str, str] | None = None,
 ) -> list[AllocationLine]:
     """Assets by what they hold, largest first; the lines add up to the assets.
 
     ``balances``: each account's amount in the latest snapshot. ``positions``: per investment
-    account, (asset class, CHF value) of its positions. Those accounts are split by asset
-    class (scaled down to the balance if the prices are newer; any rest stays "not
-    itemised"); other investment accounts are "not itemised".
+    or pension account, (asset class, CHF value) of its positions (a mixed fund already
+    split by its factsheet). Those accounts are split by asset class (scaled down to the
+    balance if the prices are newer; any rest stays "not itemised"); other investment
+    accounts are "not itemised", and a pension account without positions is a line of its
+    own (named from ``names``) under "Pension, mix not known".
     """
     totals: dict[str, int] = {}
     details: dict[str, str] = {}
     families: dict[str, str] = {}
+    pension: dict[str, int] = {}
 
-    def add(label: str, amount: int, detail: str = "", family: str = OTHER) -> None:
+    def add(
+        label: str, amount: int, detail: str = "", family: str = OTHER, in_pension: bool = False
+    ) -> None:
         if amount:
             totals[label] = totals.get(label, 0) + amount
             families.setdefault(label, family)
             if detail:
                 details.setdefault(label, detail)
+            if in_pension:
+                pension[label] = pension.get(label, 0) + amount
+
+    def itemise(account_id: str, amount: int, in_pension: bool) -> None:
+        held = [(c, v) for c, v in positions.get(account_id, ()) if v > 0]
+        total = sum(v for _, v in held)
+        if total > amount:  # prices newer than the balance: scale to the balance
+            held = [(c, v * amount // total) for c, v in held]
+            held[0] = (held[0][0], held[0][1] + amount - sum(v for _, v in held))
+        for asset_class, value in held:
+            text = asset_class.lower()
+            label = (
+                "Real estate funds"
+                if text == "real estate"
+                else "Cash in funds"
+                if text == "cash"
+                else asset_class
+            )
+            add(label, value, "investment positions", asset_family(asset_class), in_pension)
+        rest = amount - sum(v for _, v in held)
+        add("Investments not itemised", rest, "accounts without positions", OTHER, in_pension)
 
     for account_id, amount in balances.items():
         side, account_type = account_types[account_id]
@@ -268,27 +296,24 @@ def allocation(
         if key in ("cash", "savings"):
             add("Cash and savings", amount, "bank accounts", CASH)
         elif key == "investment":
-            held = [(c, v) for c, v in positions.get(account_id, ()) if v > 0]
-            total = sum(v for _, v in held)
-            if total > amount:  # prices newer than the balance: scale to the balance
-                held = [(c, v * amount // total) for c, v in held]
-                held[0] = (held[0][0], held[0][1] + amount - sum(v for _, v in held))
-            for asset_class, value in held:
-                label = "Real estate funds" if asset_class.lower() == "real estate" else asset_class
-                add(label, value, "investment positions", asset_family(asset_class))
-            rest = amount - sum(v for _, v in held)
-            add("Investments not itemised", rest, "accounts without positions")
+            itemise(account_id, amount, False)
         elif key == "employee_equity":
             add("Employer shares", amount, "a single stock", STOCKS)
         elif key == "retirement":
-            add("Pension funds", amount, "pillar 2 and 3a: mix not known", PENSION)
+            if any(v > 0 for _, v in positions.get(account_id, ())):
+                itemise(account_id, amount, True)
+            else:
+                name = (names or {}).get(account_id, "Pension funds")
+                add(name, amount, "holdings not known", PENSION)
         elif key == "real_estate":
             add("Real estate (direct)", amount, "SCPI and crowdfunding", REAL_ESTATE)
         else:
             add("Other assets", amount)
     return sorted(
         (
-            AllocationLine(label, amount, details.get(label, ""), families[label])
+            AllocationLine(
+                label, amount, details.get(label, ""), families[label], pension.get(label, 0)
+            )
             for label, amount in totals.items()
         ),
         key=lambda line: -line.amount_minor,

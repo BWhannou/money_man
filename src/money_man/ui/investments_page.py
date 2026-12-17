@@ -7,15 +7,25 @@ from typing import Any
 import flet as ft
 
 from ..cli import format_price_fetch
-from ..data.market_prices import Fetch, stage_prices, yahoo_quote
+from ..data.market_prices import (
+    Fetch,
+    FetchHistory,
+    HistoryFetch,
+    stage_history,
+    stage_prices,
+    yahoo_history,
+    yahoo_quote,
+)
 from ..data.portfolio_store import BY_RULE, CASH_ID
 from ..engine.portfolio import AccountPortfolio, PositionRow
 from ..services.balances import latest_balances
 from ..services.forecast import record_forecast_run
-from ..services.investments import account_portfolios
+from ..services.investments import account_portfolios, fund_lines
 from .forms import parse_amount, parse_date
+from .fund_table import fund_table
 from .investment_rules import (
     invest_dialog,
+    mix_dialog,
     money_in_mode,
     rule_adds_up,
     rule_dialog,
@@ -156,6 +166,8 @@ def _accounts_table(
 
 TAB_KEY = "investments_tab"
 ALL = "all"
+VIEW_KEY = "investments_all_view"
+BY_FUND, BY_ACCOUNT = "fund", "account"
 
 
 def short_name(name: str) -> str:
@@ -163,13 +175,16 @@ def short_name(name: str) -> str:
 
 
 def investments_page(ctx: AppContext) -> list[ft.Control]:
-    portfolios, accounts, balances, exports, modes = ctx.read(
+    year = date.today().year
+    portfolios, accounts, balances, exports, modes, positions, year_start = ctx.read(
         lambda r: (
             account_portfolios(r),
             r.list_accounts(),
             latest_balances(r),
             r.ubs_export_dates(),
             r.money_in_modes(),
+            r.list_positions(),
+            r.year_start_prices(year),
         )
     )
     names = {a.id: a.name for a in accounts}
@@ -227,7 +242,43 @@ def investments_page(ctx: AppContext) -> list[ft.Control]:
         ),
     ]
     if chosen == ALL:
-        controls.extend(_accounts_table(accounts, portfolios, balances, exports, modes))
+        view = ctx.state.extra.get(VIEW_KEY, BY_FUND)
+
+        def switch(e: Any) -> None:
+            ctx.state.extra[VIEW_KEY] = next(iter(e.control.selected), BY_FUND)
+            ctx.render()
+
+        controls.append(
+            ft.SegmentedButton(
+                selected=[view],
+                segments=[
+                    ft.Segment(value=BY_FUND, label="By fund"),
+                    ft.Segment(value=BY_ACCOUNT, label="By account"),
+                ],
+                on_change=switch,
+                show_selected_icon=False,
+            )
+        )
+        if view == BY_ACCOUNT:
+            controls.extend(_accounts_table(accounts, portfolios, balances, exports, modes))
+        else:
+            itemised = {
+                p.account_id
+                for p in portfolios
+                if any(x.quantity and x.instrument_id != CASH_ID for x in p.positions)
+            }
+            typed = [
+                (a.name, balances.get(a.id, (0,))[0])
+                for a in accounts
+                if a.active
+                and a.account_type in INVESTED_TYPES
+                and a.id not in itemised
+                and balances.get(a.id, (0,))[0]
+            ]
+            lines = fund_lines(
+                [p for p in positions if p.account_id in itemised], names, year_start
+            )
+            controls.extend(fund_table(ctx, lines, sorted(typed, key=lambda t: -t[1]), year))
         if not portfolios:
             controls.append(note("No positions yet."))
         return controls
@@ -405,6 +456,12 @@ def _position(
             *buy,
             ft.TextButton(
                 content="Sell", on_click=lambda _: sell_dialog(ctx, p), disabled=not p.quantity
+            ),
+            ft.IconButton(
+                icon=ft.Icons.PIE_CHART_OUTLINE,
+                tooltip="What the fund holds (for the Overview)",
+                on_click=lambda _: mix_dialog(ctx, p),
+                visible=p.instrument_id != CASH_ID,
             ),
             ft.IconButton(
                 icon=ft.Icons.EDIT,
@@ -596,14 +653,27 @@ def position_dialog(ctx: AppContext, position: PositionRow | None, accounts: lis
     )
 
 
-def fetch_prices_dialog(ctx: AppContext, fetch: Fetch = yahoo_quote) -> None:
-    """Fetch the latest prices, preview them in CHF, save on confirmation."""
-    instruments = ctx.read(lambda r: r.price_instruments())
+def fetch_prices_dialog(
+    ctx: AppContext, fetch: Fetch = yahoo_quote, fetch_history: FetchHistory = yahoo_history
+) -> None:
+    """Fetch the latest prices, preview them in CHF, save on confirmation. A held fund
+    without a price at the end of last year also gets its month-end history (the base of
+    the year-to-date change)."""
+    year = date.today().year
+    instruments, held, based = ctx.read(
+        lambda r: (
+            r.price_instruments(),
+            {p.instrument_id for p in r.list_positions() if p.quantity},
+            set(r.year_start_prices(year)),
+        )
+    )
     if not instruments:
         ctx.notify("No instrument to price: add positions first.", error=True)
         return
     ctx.notify(f"Fetching {len(instruments)} prices from Yahoo Finance...")
     fetched = stage_prices(instruments, fetch)
+    unbased = [i for i in instruments if i.id in held and i.id not in based]
+    history = stage_history(unbased, fetch_history) if unbased else HistoryFetch()
     if not fetched.updates:
         ctx.notify("No price found: check the internet connection.", error=True)
         return
@@ -628,22 +698,40 @@ def fetch_prices_dialog(ctx: AppContext, fetch: Fetch = yahoo_quote) -> None:
         if ctx.change(apply) is not None:
             fetch_prices_dialog(ctx, fetch)
 
+    def commit(r) -> tuple[int, int]:
+        return r.commit_prices(fetched.updates), r.commit_price_history(history.prices)
+
     def save() -> bool:
         return (
             ctx.change(
-                lambda r: r.commit_prices(fetched.updates),
+                commit,
                 lambda n: (
-                    f"{n} price(s) saved. Set the balances on the Balance sheet "
-                    "(Monthly update) or below."
+                    f"{n[0]} price(s) saved"
+                    + (f", and {n[1]} month-end prices for the year-to-date change" if n[1] else "")
+                    + ". Set the balances on the Balance sheet (Monthly update) or below."
                 ),
             )
             is not None
         )
 
+    based_now = {p.instrument_id for p in history.prices if p.day.year < year}
+    history_note = (
+        f"Also month-end prices for {len(based_now)} fund(s) without a {year - 1} price "
+        "(the base of the year-to-date change)."
+        + (
+            " Not found: " + ", ".join(i.id for i in unbased if i.id not in based_now) + "."
+            if len(based_now) < len(unbased)
+            else ""
+        )
+        if unbased
+        else ""
+    )
+
     form = ctx.form(
         "Prices from Yahoo Finance",
         [
             ft.Text(format_price_fetch(fetched), font_family="Consolas", size=11, selectable=True),
+            *([note(history_note)] if history_note else []),
             note(
                 "Only the ticker symbols are sent to Yahoo. Prices are the latest close, "
                 "converted to CHF at Yahoo's rate; check the names before saving."

@@ -931,6 +931,20 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         CREATE UNIQUE INDEX instruments_isin ON instruments(isin) WHERE isin IS NOT NULL;
         """,
     ),
+    (
+        "025_instrument_mix",
+        """
+        -- What a fund holds, by asset class, from its factsheet (weights add up to 1), so the
+        -- Overview splits a mixed fund (Vitainvest: Swiss and global stocks, cash).
+        CREATE TABLE instrument_mix (
+            instrument_id TEXT NOT NULL REFERENCES instruments(id) ON DELETE CASCADE,
+            asset_class TEXT NOT NULL,
+            weight TEXT NOT NULL,
+            as_of TEXT NOT NULL,
+            PRIMARY KEY (instrument_id, asset_class)
+        );
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

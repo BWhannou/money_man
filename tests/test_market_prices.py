@@ -1,6 +1,6 @@
 """Price fetching with a fake Yahoo: symbol choice, CHF conversion, storage. Invented data."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -108,7 +108,8 @@ def test_buy_and_sell_units_record_trades(tmp_path: Path) -> None:
     with Database(tmp_path / "m.sqlite3") as database:
         database.migrate()
         repo = Repository(database)
-        assert repo.trades_tracked_from() == date.today()  # set by the migration
+        # Set by the migration with SQLite's date('now'), which is in UTC.
+        assert repo.trades_tracked_from() == datetime.now(UTC).date()
         account = repo.create_account("Fund", AccountSide.ASSET, "investment", "X")
         repo.save_position(account, "BBB", Decimal(10), 1000_00, "Equity")
         [position] = repo.list_positions()

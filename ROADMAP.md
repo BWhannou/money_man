@@ -596,6 +596,14 @@ Specification: `docs/forecast.md` (schema 017).
   (valued from units, or typed: pillar 2, AXA 3a); the yearly export in December's checklist.
   One tab per account; money put in fund by fund for House (Buy and Sell per ETF), split by
   the rule for every other account (Invest by the rule, Sell per fund).
+- [x] Overview from the positions: the UBS 3a itemised (only pillar 2 and the AXA 3a stay
+  "mix not known", by name), mixed funds split by their factsheet (`instrument_mix`), the
+  part of each line held in pension accounts, and the funds' yearly costs (TER x value)
+  per account.
+- [x] Investments "All accounts": By fund (one line per fund across accounts, opened onto
+  its accounts; price year to date, gain on cost, ongoing costs; the typed pension
+  accounts after) or By account (balance check, rule, last UBS export). Fetch prices also
+  adds month-end history for a held fund without a price at the end of last year.
 - [x] The workbook is no longer used: its import buttons removed (Investments, Real estate,
   Goals; the command-line importers remain); the file pickers open in "Net Worth Data".
 
