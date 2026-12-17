@@ -252,32 +252,64 @@ def line_chart(
     series: list[tuple[str, list[tuple[float, float, str]], str, bool]],
     x_labels: dict[float, str],
     height: int = 260,
+    band: tuple[float, float, str] | None = None,
+    markers: dict[float, str] | None = None,
 ) -> ft.Control:
-    """Lines: (name, [(x, y, tooltip)], colour, dashed). One value axis (same unit)."""
+    """Lines: (name, [(x, y, tooltip)], colour, dashed). One value axis (same unit).
+    ``band``: (low, high, colour), a shaded strip across the chart; ``markers``: x -> colour,
+    a dot on the first line at that x."""
     values = [y for _, points, _, _ in series for _, y, _ in points]
     ticks = value_ticks(min(values + [0.0]), max(values + [0.0]))
     xs = [x for _, points, _, _ in series for x, _, _ in points]
     step = _step(ticks)
-    return fc.LineChart(
-        data_series=[
+    marked = markers or {}
+
+    def dot(index: int, x: float) -> fc.ChartCirclePoint | None:
+        if index or x not in marked:
+            return None
+        return fc.ChartCirclePoint(color=marked[x], radius=4, stroke_color=SURFACE, stroke_width=1)
+
+    lines = [
+        fc.LineChartData(
+            points=[
+                fc.LineChartDataPoint(
+                    x=x,
+                    y=y,
+                    point=dot(i, x),
+                    tooltip=fc.LineChartDataPointTooltip(
+                        text=text, text_style=ft.TextStyle(color=TEXT_PRIMARY, size=12)
+                    ),
+                )
+                for x, y, text in points
+            ],
+            color=color,
+            stroke_width=2,
+            dash_pattern=[6, 4] if dashed else None,
+            # No dots, except the markers (a hidden dot by default lets a point show one).
+            point=fc.ChartCirclePoint(radius=0, color=ft.Colors.TRANSPARENT)
+            if marked and i == 0
+            else False,
+        )
+        for i, (_, points, color, dashed) in enumerate(series)
+    ]
+    if band is not None:
+        low, high, shade = band
+        lines.insert(
+            0,
             fc.LineChartData(
                 points=[
-                    fc.LineChartDataPoint(
-                        x=x,
-                        y=y,
-                        tooltip=fc.LineChartDataPointTooltip(
-                            text=text, text_style=ft.TextStyle(color=TEXT_PRIMARY, size=12)
-                        ),
-                    )
-                    for x, y, text in points
+                    fc.LineChartDataPoint(x=x, y=high, show_tooltip=False)
+                    for x in (min(xs), max(xs))
                 ],
-                color=color,
-                stroke_width=2,
-                dash_pattern=[6, 4] if dashed else None,
+                color=shade,
+                stroke_width=1,
+                below_line_bgcolor=shade,
+                below_line_cutoff_y=low,
                 point=False,
-            )
-            for _, points, color, dashed in series
-        ],
+            ),
+        )
+    return fc.LineChart(
+        data_series=lines,
         min_y=ticks[0].value,
         max_y=ticks[-1].value,
         min_x=min(xs),

@@ -7,7 +7,7 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from ..engine.cash_projection import PlannedFlow
+from ..engine.cash_projection import PlannedFlow, add_months
 from ..engine.fixed_costs import (
     CATEGORIES,
     FREQUENCIES,
@@ -276,16 +276,40 @@ class IncomeMixin:
                 "UPDATE fixed_costs SET target_account_id = ? WHERE id = ?", (account_id, cost_id)
             )
 
-    # --- Planned one-off flows (cash projection) --------------------------------------------
+    # --- Planned payments (cash projection): one-off, or a plan of instalments -------------
 
     def planned_flows(self) -> list[PlannedFlow]:
         rows = self.connection.execute(
-            "SELECT id, flow_date, label, amount_minor, direction FROM planned_flows "
-            "ORDER BY flow_date, label"
+            "SELECT id, flow_date, label, amount_minor, direction, COALESCE(plan_id, id), "
+            "estimated FROM planned_flows ORDER BY flow_date, label, id"
         ).fetchall()
-        return [PlannedFlow(r[0], date.fromisoformat(r[1]), r[2], r[3], r[4]) for r in rows]
+        plans: dict[str, list[tuple]] = {}
+        for row in rows:
+            plans.setdefault(row[5], []).append(row)
+        place = {
+            row[0]: (i + 1, len(members))
+            for members in plans.values()
+            for i, row in enumerate(members)
+        }
+        return [
+            PlannedFlow(
+                r[0], date.fromisoformat(r[1]), r[2], r[3], r[4], r[5], bool(r[6]), *place[r[0]]
+            )
+            for r in rows
+        ]
 
-    def add_planned_flow(self, day: date, label: str, amount_minor: int, direction: str) -> str:
+    def add_planned_plan(
+        self,
+        first: date,
+        label: str,
+        amount_minor: int,
+        direction: str,
+        count: int = 1,
+        every_months: int = 1,
+        estimated: bool = False,
+    ) -> str:
+        """``count`` payments of ``amount_minor``, the first on ``first``, then every
+        ``every_months`` months (a day past a month's end falls on its last day)."""
         label = label.strip()
         if not label:
             raise RefusedChangeError("Give the payment a label.")
@@ -293,18 +317,61 @@ class IncomeMixin:
             raise RefusedChangeError("The amount must be positive.")
         if direction not in ("inflow", "outflow"):
             raise RefusedChangeError(f"Unknown direction {direction!r}.")
-        flow_id = str(uuid.uuid4())
+        if not 1 <= count <= 120:
+            raise RefusedChangeError("The number of payments must be between 1 and 120.")
+        if every_months not in (1, 3, 12):
+            raise RefusedChangeError("Payments are monthly, quarterly or yearly.")
+        plan_id = str(uuid.uuid4())
+        rows = [
+            (
+                plan_id if i == 0 else str(uuid.uuid4()),
+                add_months(first, i * every_months).isoformat(),
+                label,
+                amount_minor,
+                direction,
+                plan_id,
+                int(estimated),
+            )
+            for i in range(count)
+        ]
+        with self.connection:
+            self.connection.executemany(
+                "INSERT INTO planned_flows(id, flow_date, label, amount_minor, direction, "
+                "plan_id, estimated) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+        return plan_id
+
+    def add_planned_flow(self, day: date, label: str, amount_minor: int, direction: str) -> str:
+        """A one-off payment: a plan of one."""
+        return self.add_planned_plan(day, label, amount_minor, direction)
+
+    def update_planned_flow(self, flow_id: str, day: date, amount_minor: int) -> None:
+        """Change one payment's date or amount (an instalment whose schedule is known)."""
+        if amount_minor <= 0:
+            raise RefusedChangeError("The amount must be positive.")
         with self.connection:
             self.connection.execute(
-                "INSERT INTO planned_flows(id, flow_date, label, amount_minor, direction) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (flow_id, day.isoformat(), label, amount_minor, direction),
+                "UPDATE planned_flows SET flow_date = ?, amount_minor = ? WHERE id = ?",
+                (day.isoformat(), amount_minor, flow_id),
             )
-        return flow_id
+
+    def set_plan_estimated(self, plan_id: str, estimated: bool) -> None:
+        with self.connection:
+            self.connection.execute(
+                "UPDATE planned_flows SET estimated = ? WHERE COALESCE(plan_id, id) = ?",
+                (int(estimated), plan_id),
+            )
 
     def delete_planned_flow(self, flow_id: str) -> None:
         with self.connection:
             self.connection.execute("DELETE FROM planned_flows WHERE id = ?", (flow_id,))
+
+    def delete_planned_plan(self, plan_id: str) -> None:
+        with self.connection:
+            self.connection.execute(
+                "DELETE FROM planned_flows WHERE COALESCE(plan_id, id) = ?", (plan_id,)
+            )
 
     def latest_balance(self, account_id: str) -> tuple[date, int] | None:
         """The account's balance in the latest snapshot that has it: (date, amount)."""

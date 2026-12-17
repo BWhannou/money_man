@@ -10,7 +10,8 @@ S + 12 months, is applied:
 - the card bill: month M's card spending, debited on ``CARD_DEBIT_DAY`` of M + 1. A past
   month: its actual spending; the running month: the higher of the actual so far and the
   3-month average; a future month: the average of the last 3 complete months;
-- one-off planned flows;
+- planned payments: one-off amounts or a plan of instalments (e.g. a licence paid in 10
+  monthly payments), each on its date, "(est.)" when the plan is an estimate;
 - top-ups of the loan account (``project_loan_account``): the account paying the SCPI loan
   lives on the SCPI distributions; when its balance would fall below one instalment, a
   transfer from the projected account brings it back to one instalment plus the
@@ -53,10 +54,19 @@ class PlannedFlow:
     label: str
     amount_minor: int  # positive
     direction: str  # inflow or outflow
+    plan_id: str = ""  # the payments of one plan share it; a one-off is a plan of one
+    estimated: bool = False  # the plan's amounts may still change
+    number: int = 1  # this payment's place in its plan, from 1
+    count: int = 1  # the plan's number of payments
 
     @property
     def signed_minor(self) -> int:
         return self.amount_minor if self.direction == "inflow" else -self.amount_minor
+
+    @property
+    def title(self) -> str:
+        """The label, with "(3/10)" for an instalment."""
+        return self.label if self.count == 1 else f"{self.label} ({self.number}/{self.count})"
 
 
 @dataclass(frozen=True)
@@ -238,7 +248,7 @@ def project(
 
     for p in planned:
         if keep(p.flow_date):
-            flows.append(Flow(p.flow_date, p.label, p.signed_minor, "planned"))
+            flows.append(Flow(p.flow_date, p.title, p.signed_minor, "planned", p.estimated))
 
     if loan is not None:
         for day, amount in loan.top_ups:

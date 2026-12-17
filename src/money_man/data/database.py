@@ -840,6 +840,19 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         CREATE INDEX goal_plans_goal ON goal_plans(goal_id, active);
         """,
     ),
+    (
+        "021_planned_payment_plans",
+        """
+        -- Planned payments in instalments (docs/cash_projection.md): the payments of one plan
+        -- share a plan_id (a one-off is a plan of one payment); an estimated plan's amounts
+        -- may still change. Still counted only in the cash projection and the forecast.
+        ALTER TABLE planned_flows ADD COLUMN plan_id TEXT;
+        UPDATE planned_flows SET plan_id = id;
+        ALTER TABLE planned_flows ADD COLUMN estimated INTEGER NOT NULL DEFAULT 0
+            CHECK (estimated IN (0, 1));
+        CREATE INDEX idx_planned_flows_plan ON planned_flows(plan_id, flow_date);
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

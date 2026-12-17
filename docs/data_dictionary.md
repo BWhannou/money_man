@@ -167,7 +167,10 @@ SCPI loan schedule: see [monthly_routine.md](monthly_routine.md).
 
 `planned_flows`: one-off amounts in or out of the projected cash account (the final tax bill
 or refund, an expected expense): `flow_date`, `label`, `amount_minor` (positive),
-`direction` (`inflow`, `outflow`). Setting `cash_projection.account_id`: the account
+`direction` (`inflow`, `outflow`). Schema 021: `plan_id`, shared by the payments of one plan
+of instalments (a one-off is a plan of one; older rows got their own id), and `estimated`
+(0/1, the plan's amounts may change: "(est.)" in the projection). Setting
+`cash_projection.account_id`: the account
 projected (default: the first active cash account). Setting `cash_projection.loan_account_id`: the account paying the
 SCPI loan, projected for its top-ups (none: the loan is left out).
 

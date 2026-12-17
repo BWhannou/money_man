@@ -57,9 +57,15 @@ about CHF 5'200 extra). A month counts as a bonus month only if it is at least 1
 the median. Assumption: last year's bonus net of withholding tax; under ordinary
 taxation the tax on it comes later as a tax bill (one-off).
 
-**One-off flows.** A new list of dated amounts entered by hand: label, date, amount, in or
-out. Examples: the final yearly tax bill or refund under ordinary taxation, an expected
-expense, a known refund. A past one-off disappears from the projection after its date.
+**Planned payments** (one-off flows, in instalments since 2026-12-17). Dated amounts entered
+by hand: label, in or out, the amount of each payment, the first date, the number of
+payments (1: a one-off) and how often (monthly, quarterly, yearly; a day past a month's end
+falls on its last day). Examples: the final yearly tax bill or refund under ordinary
+taxation, a known refund, a course paid in instalments (the Private Pilot License, from
+2027). A plan can be marked **estimated**: its payments show "(est.)". One payment can be
+changed later (date, amount) once the schedule is known. A past payment stops counting after
+its date. Planned payments count here and in the forecast, never in the Cash flow statement:
+a payment that is certain and recurring belongs in the fixed costs instead.
 
 ## The SCPI loan account (added 2026-12-15)
 
@@ -109,26 +115,29 @@ Constants: `CEILING_FACTOR`, `SWEEP_MINIMUM`, `SWEEP_ROUNDING` in
 
 ## Results
 
-- **Chart**: the projected daily balance over 12 months, after the planned transfers, with
-  the reserve and the ceiling as dashed lines.
+- **Chart**: the projected daily balance over 12 months, after the planned transfers (green
+  dots), with a band from the reserve to the ceiling.
 - **Shortfall warning**: the first day the balance goes below the reserve, by how much, and
   the lowest point (date, amount). Also any day below zero.
 - **Next transfer to investments**: its date and amount, and the total over 12 months.
 - **Top-up needed**: if the balance would fall below the reserve, the amount (min over the
   horizon of balance - reserve) and the first day it happens.
-- **Upcoming outflows**: the next payments by date (fixed costs, tax, card bills,
-  one-offs), with the balance after each.
+- **Payments by month**: each month's money in, out, to investments and its lowest balance
+  (red below the reserve). A click opens the month: each payment with the balance after it,
+  and each transfer to investments split by the Forecast's allocation weights (the same
+  split as the forecast's).
 
 ## Screen
 
 A new screen **Cash projection** in the navigation: account picker (once), the start
-(snapshot date and balance), the results above, and the one-off flows (add, delete).
+(snapshot date and balance), the results above, and the planned payments (add, change one
+payment, mark estimated or certain, delete a plan).
 
 ## Data changes
 
 - `fixed_costs.day_of_month` INTEGER NOT NULL DEFAULT 1, CHECK 1-31 (new migration).
 - `planned_flows`: id, flow_date, label, amount_minor (> 0), direction (in, out),
-  created_at (new migration).
+  created_at (new migration); `plan_id` and `estimated` (schema 021).
 - Setting `cash_projection.account_id`.
 
 ## Not in scope

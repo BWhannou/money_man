@@ -116,18 +116,45 @@ def test_cash_projection_screen(app) -> None:  # noqa: F811
     )
     context.show(view("Cash projection"))
     texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
-    assert "Reserve (one month of outflows)" in texts and "Upcoming payments" in texts
+    assert "Reserve (one month of outflows)" in texts and "Payments by month" in texts
     assert any(t.startswith("Ceiling (1.1 x the reserve)") for t in texts)
     assert any(t in ("Top-up needed", "Next transfer to investments") for t in texts)
 
-    press(find(context.body.content, ft.OutlinedButton, "Add one-off payment"))
-    find(page.open_alert, ft.TextField, "Date (YYYY-MM-DD)").value = "2027-03-31"
-    find(page.open_alert, ft.TextField, "Label (e.g. Tax bill 2026)").value = "Tax bill"
-    find(page.open_alert, ft.TextField, "Amount (CHF)").value = "4'000"
-    press(find(page.open_alert, ft.FilledButton, "Save"))
+    def add(label: str, amount: str, first: str, count: str = "1", estimated: bool = False):
+        press(find(context.body.content, ft.OutlinedButton, "Add planned payment"))
+        form = page.open_alert
+        find(form, ft.TextField, "Label (e.g. Private Pilot License, Tax bill 2026)").value = label
+        find(form, ft.TextField, "Amount each time (CHF)").value = amount
+        find(form, ft.TextField, "First date (YYYY-MM-DD)").value = first
+        find(form, ft.TextField, "Number of payments").value = count
+        find(form, ft.Checkbox, "Estimated: the amounts may still change").value = estimated
+        press(find(form, ft.FilledButton, "Save"))
+
+    add("Tax bill", "4'000", "2027-03-31")
     assert page.last_message == "Tax bill added."
+    add("Pilot licence", "2'500", "2027-03-31", "10", estimated=True)
+    assert page.last_message == (
+        "Pilot licence: 10 payments, CHF 25'000.00 from 2027-03-31 to 2027-12-31."
+    )
     texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
-    assert "Tax bill" in texts
+    assert "Tax bill" in texts and "Pilot licence" in texts and "estimated" in texts
+    assert "10 payments, 10 left" in texts
+    flows = context.read(lambda r: r.planned_flows())
+    pilot = [f for f in flows if f.label == "Pilot licence"]
+    assert [f.flow_date.month for f in pilot] == list(range(3, 13))
+    assert pilot[1].flow_date == date(2027, 4, 30)  # the 31st falls on the month's last day
+    assert pilot[2].title == "Pilot licence (3/10)" and all(f.estimated for f in pilot)
+
+    # One payment changed once the schedule is known; the whole plan deleted at once.
+    context.change(lambda r: r.update_planned_flow(pilot[0].id, date(2027, 3, 15), 3000_00))
+    first = context.read(lambda r: r.planned_flows())[0]
+    assert (first.label, first.flow_date, first.amount_minor) == (
+        "Pilot licence",
+        date(2027, 3, 15),
+        3000_00,
+    )
+    context.change(lambda r: r.delete_planned_plan(pilot[0].plan_id))
+    assert [f.label for f in context.read(lambda r: r.planned_flows())] == ["Tax bill"]
 
 
 def test_loan_account_top_ups() -> None:
@@ -218,3 +245,40 @@ def test_transfers_to_investments_keep_the_low_point_under_the_ceiling() -> None
     held = project(date(2026, 12, 14), 30000_00, date(2026, 12, 15), salary, [rent], {}, [bill])
     assert sum(t.amount_minor for t in held.transfers) > sum(t.amount_minor for t in transfers)
     assert held.lowest[1] >= held.reserve_minor
+
+
+def test_estimated_instalments_in_the_projection() -> None:
+    from money_man.engine.cash_projection import Flow, PlannedFlow
+
+    licence = PlannedFlow(
+        "p", date(2027, 3, 31), "Pilot licence", 2500_00, "outflow", "plan", True, 2, 10
+    )
+    assert licence.title == "Pilot licence (2/10)"
+    assert Flow(licence.flow_date, licence.title, licence.signed_minor, "planned", True).estimated
+
+
+def test_old_one_offs_become_plans_of_one(tmp_path: Path) -> None:
+    from money_man.data.database import MIGRATIONS
+
+    with Database(tmp_path / "old.sqlite3") as database:
+        database.migrate([m for m in MIGRATIONS if m[0] < "021"])
+        database.connection.execute(
+            "INSERT INTO planned_flows(id, flow_date, label, amount_minor, direction) "
+            "VALUES ('x', '2027-05-31', 'Tax bill', 320000, 'outflow')"
+        )
+        database.connection.commit()
+        assert database.migrate()[0] == "021_planned_payment_plans"
+        flows = Repository(database).planned_flows()
+    assert [(f.plan_id, f.count, f.estimated) for f in flows] == [("x", 1, False)]
+
+
+def test_transfers_are_split_like_the_forecast() -> None:
+    from money_man.ui.cash_projection_page import _split
+
+    weights = [("House", 88.0), ("Investment for PPL", 10.0), ("Investment for Driving", 2.0)]
+    assert _split(6000_00, weights) == [
+        ("House", 5280_00),
+        ("Investment for PPL", 600_00),
+        ("Investment for Driving", 120_00),
+    ]
+    assert sum(part for _, part in _split(1001_01, weights)) == 1001_01  # the rest goes last

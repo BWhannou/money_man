@@ -571,6 +571,11 @@ Specification: `docs/forecast.md` (schema 017).
   cards; the explanations folded under "How this is computed"; fixed costs grouped by
   category with their monthly total and their actions in a menu; categories with their share
   of the card's spending. Shared look in `ui/table_style.py`.
+- [x] Cash projection: planned payments in instalments (schema 021; a one-off is a plan of
+  one), estimated or certain, one payment changeable; payments grouped by month (in, out, to
+  investments, lowest balance; a click opens the month), transfers split by the Forecast's
+  allocation; the chart's reserve-to-ceiling band and transfer dots; the table style; the
+  assumptions folded.
 
 #### Phase 6 - Stochastic forecasting
 

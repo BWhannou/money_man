@@ -66,8 +66,9 @@ distributions, fixed costs and card spending by category, ordinary income tax, w
 then saving (kept in cash and savings accounts) and investment (everything else, with the
 employer's pension contribution and vested matching shares), each role's share of after-tax
 income (docs/cash_flow.md); the fixed costs; the card's spending categories), **Cash projection** (the cash account day by day over 12
-months: salary, bonus, fixed costs, card bills, one-off payments; a reserve of one month of
-outflows, the amount free to move out, the shortfall date, the upcoming payments), **Forecast**
+months: salary, bonus, fixed costs, card bills, planned payments one-off or in instalments; a
+reserve of one month of outflows, the amount free to move out, the shortfall date, the
+payments by month), **Forecast**
 (net worth month by month over 10 years, adjustable, in pessimistic, baseline, optimistic and
 saved scenarios; goals with progress and the month each scenario reaches them; assumptions,
 allocation of the surplus, growth method per account, yearly audit per account), **Transactions** (import a Swisscard,

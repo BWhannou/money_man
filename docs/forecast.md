@@ -53,7 +53,8 @@ Each month after the latest balance sheet, in this order:
 4. the SCPI loan: the year's distributions (last 12 months / 12) in, interest and insurance
    out, principal from cash to the loan; the loan's closing balance is the schedule's, at
    the latest EUR/CHF rate;
-4b. one-off planned flows of the Cash projection screen (a final tax bill, a refund), in
+4b. the planned payments of the Cash projection screen (a final tax bill, a refund, each
+   instalment of a plan), in
    their month; one dated after the balance sheet in its month counts in the first forecast
    month;
 5. matching shares vesting that month: their value after withholding at today's price,

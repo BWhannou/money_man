@@ -50,7 +50,7 @@ transfer or top-up.
    repayment): record it on Transfers. Otherwise the Flows screen counts it as saving or
    spending.
 6. **Payslip.** On Cash flow, "Import payslips" with the month's payslip PDF.
-7. **SCPI income.** When a distribution arrives (quarterly), on Cash flow "Add SCPI income":
+7. **SCPI income.** When a distribution arrives (quarterly), on Cash flow, ⋮ "Add SCPI income":
    the date and the amount in EUR. It is converted at the month's EUR/CHF close from Yahoo,
    or at a rate you type.
 8. **SC card statement** (the discretionary spending): import it on Transactions. Each
@@ -60,7 +60,7 @@ transfer or top-up.
    learned at import. Correct a transaction's category on Transactions if needed. Money into the card (repayments) is marked "not income or spending" at
    import; a credit that a rule puts in an expense category (a refund) still lowers spending.
 9. **Fixed costs.** Only when one changes: on Cash flow, under "Fixed costs", add a new one,
-   give one a new amount from a month, or end it. Each is entered once with how often it is
+   give one a new amount from a month, or end it (its ⋮ menu). Each is entered once with how often it is
    paid (monthly, quarterly, yearly). Spending has a category: Housing (rent, charges,
    electricity, Serafe), Health insurance, Moto insurance, Other insurance (household,
    liability), Telecom, Subscriptions, Transport. Income-tax instalments of ordinary
@@ -71,7 +71,8 @@ transfer or top-up.
 10. **Check** the Cash flow screen's statement and the Overview.
 11. **Cash projection.** After the balance-sheet update: on payday, make the planned
    transfer to investments (the excess over the ceiling, 1.1 x one month of outflows, at
-   the month's low point), or top up before the date shown. Record the buy on Investments. Add known one-off payments (the final tax bill) when they are known.
+   the month's low point), or top up before the date shown. Record the buy on Investments. Add known planned payments when they are known: the final tax bill, or a plan of
+   instalments (the pilot licence), marked estimated until the amounts are final.
 12. **Goals.** Look at where each goal stands against its plan and what this month needs
    (Goals screen; the invested goal's monthly need is also in the checklist's cash step).
    In December, enter next year's goals and "Make the plan" before 1 January. Once a year,
