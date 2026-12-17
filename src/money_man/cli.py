@@ -3,6 +3,7 @@
 import argparse
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -10,13 +11,29 @@ from pathlib import Path
 from .config import database_path, default_workbook_path
 from .data.budget_import import BudgetImport, read_budget
 from .data.database import Database
-from .data.equity_import import EquityImport, read_portfolio_details
+from .data.equity_import import INSTRUMENT_ID, INSTRUMENT_NAME, EquityImport, read_portfolio_details
 from .data.equity_sale_import import SaleConfirmation, allocate_lots, read_sale_confirmation
+from .data.income_import import ReceiptsImport, convert, read_scpi_distributions
 from .data.investments_import import InvestmentsImport, read_investments
+from .data.market_prices import (
+    Fetch,
+    FetchHistory,
+    InstrumentRef,
+    PriceFetch,
+    PriceUpdate,
+    stage_prices,
+    yahoo_history,
+    yahoo_quote,
+)
+from .data.payslip_import import Payslip, read_payslip
+from .data.real_estate_import import RealEstateImport, read_real_estate
 from .data.repository import Repository
 from .data.statement_import import Statement, UnknownStatementError, read_statement
 from .data.workbook_import import WorkbookImport, read_workbook
-from .services import refresh_estimated_flows
+from .engine.loan import status as loan_status
+from .engine.real_estate import Holding, Loan
+from .models.money import round_to_minor
+from .services.flows import refresh_estimated_flows
 
 
 def _chf(minor: int) -> str:
@@ -213,7 +230,8 @@ def import_statement(argv: Sequence[str] | None = None) -> int:
         refresh_estimated_flows(repository)
     print(
         f"\nImported into {account.name}: {result.inserted} new, {result.duplicates} already "
-        f"there, {result.categorized} categorized, {result.linked} linked to transfers."
+        f"there, {result.categorized} categorized, {result.linked} linked to transfers, "
+        f"{result.ignored} card credit(s) ignored (not income)."
     )
     if result.backup_path:
         print(f"Backup: {result.backup_path}")
@@ -397,7 +415,85 @@ def format_equity_preview(staged: EquityImport) -> str:
     return "\n".join(lines)
 
 
-def import_equity(argv: Sequence[str] | None = None) -> int:
+def fetch_share_price(repository: Repository, fetch: Fetch) -> PriceUpdate | None:
+    """The employer share's latest close from Yahoo (UBSG.SW), or None if unreachable."""
+    known = {i.id: i for i in repository.price_instruments()}
+    instrument = known.get(INSTRUMENT_ID) or InstrumentRef(
+        INSTRUMENT_ID, INSTRUMENT_NAME, "Stock", None, None, None
+    )
+    fetched = stage_prices([instrument], fetch)
+    return fetched.updates[0] if fetched.updates else None
+
+
+@dataclass(frozen=True)
+class SharesBalance:
+    """The export's shares valued for the balance sheet, and where the value would go."""
+
+    day: date
+    current: int | None  # balance-sheet amount on or before ``day``
+    shares: Decimal
+    price: Decimal
+    price_source: str
+    yahoo: PriceUpdate | None  # saved with the import
+
+    @property
+    def value_minor(self) -> int:
+        return round_to_minor(self.shares * self.price)[0]
+
+    @property
+    def note(self) -> str:
+        return f"{self.shares.normalize():f} shares at CHF {self.price} ({self.price_source})"
+
+
+def shares_balance_plan(
+    repository: Repository, staged: EquityImport, account_id: str, yahoo: PriceUpdate | None
+) -> SharesBalance | None:
+    """Value the shares held at Yahoo's price; without it, the latest stored price, then
+    the export's own price. The day is that of the export month's update."""
+    stored = repository.latest_price(INSTRUMENT_ID)
+    if yahoo is not None:
+        price, source = yahoo.chf_price, f"Yahoo close of {yahoo.quote.day}"
+    elif stored is not None:
+        price, source = stored[0], f"Yahoo unreachable: stored price of {stored[1]}"
+    elif staged.market_price is not None:
+        price, source = staged.market_price, "Yahoo unreachable: portal price"
+    else:
+        return None
+    day = repository.month_snapshot_day(staged.export_date or date.today())
+    current = None
+    for row in repository.entry_rows():
+        if row.account_id == account_id and row.snapshot_date <= day:
+            current = row.amount_minor
+    return SharesBalance(day, current, staged.held_shares, price, source, yahoo)
+
+
+def format_shares_balance(plan: SharesBalance, account_name: str) -> str:
+    value = plan.value_minor
+    line = f"{account_name} on {plan.day}: {plan.note} = CHF {_chf(value).strip()}"
+    if plan.current is None:
+        return line + " (not on the balance sheet yet)"
+    if plan.current == value:
+        return line + " (the balance sheet already shows it)"
+    change = f"{(value - plan.current) / 100:+,.2f}".replace(",", "'")
+    return line + f" (balance sheet: CHF {_chf(plan.current).strip()}, {change})"
+
+
+def commit_equity_import(
+    repository: Repository,
+    account_id: str,
+    staged: EquityImport,
+    plan: SharesBalance | None,
+    set_balance: bool,
+) -> str:
+    """Save Yahoo's share price first (so the portal price is not stored), then the plan
+    and, if asked, the balance. Returns the backup path."""
+    if plan is not None and plan.yahoo is not None:
+        repository.commit_prices([plan.yahoo])
+    balance = (plan.day, plan.value_minor, plan.note) if plan and set_balance else None
+    return repository.commit_equity_plan(account_id, staged, balance)
+
+
+def import_equity(argv: Sequence[str] | None = None, fetch: Fetch = yahoo_quote) -> int:
     parser = argparse.ArgumentParser(
         prog="money-man-import-equity",
         description="Preview, then commit, the UBS equity portal export PortfolioDetails.csv.",
@@ -412,6 +508,11 @@ def import_equity(argv: Sequence[str] | None = None) -> int:
         "--account",
         help="account of the purchased shares (default: the only employee-equity account)",
     )
+    parser.add_argument(
+        "--keep-balance",
+        action="store_true",
+        help="do not set the account's balance to the value of the shares held",
+    )
     parser.add_argument("--commit", action="store_true", help="write it (default: preview)")
     _database_argument(parser)
     args = parser.parse_args(argv)
@@ -423,23 +524,34 @@ def import_equity(argv: Sequence[str] | None = None) -> int:
     if staged.errors:
         print(f"\n{len(staged.errors)} error(s): nothing can be imported.", file=sys.stderr)
         return 1
-    if not args.commit:
-        print("\nPreview only. Run again with --commit to write it.")
-        return 0
     path = args.database or database_path()
     with Database(path) as database:
         database.migrate()
         repository = Repository(database)
         account = _find_account(repository, args.account, "employee_equity")
+        plan = None
+        if account is not None:
+            yahoo = fetch_share_price(repository, fetch)
+            plan = shares_balance_plan(repository, staged, account.id, yahoo)
+        if account is not None and plan is not None:
+            keep = " (kept: --keep-balance)" if args.keep_balance else ""
+            print("\n" + format_shares_balance(plan, account.name) + keep)
+        if not args.commit:
+            print("\nPreview only. Run again with --commit to write it.")
+            return 0
         if account is None:
             print("Give the account with --account. Accounts:", file=sys.stderr)
             print(_account_names(repository), file=sys.stderr)
             return 2
-        backup = repository.commit_equity_plan(account.id, staged)
+        set_balance = plan is not None and not args.keep_balance
+        backup = commit_equity_import(repository, account.id, staged, plan, set_balance)
     print(
         f"\nEquity plan written to {account.name}: {len(staged.purchases)} purchases, "
         f"{len(staged.awards)} awards."
     )
+    if set_balance and plan is not None:
+        value = _chf(plan.value_minor).strip()
+        print(f"Balance of {account.name} on {plan.day} set to CHF {value}.")
     print(f"Backup: {backup}")
     return 0
 
@@ -536,5 +648,280 @@ def import_equity_sale(argv: Sequence[str] | None = None) -> int:
     return 1 if failed else 0
 
 
+def _amount(value: Decimal) -> str:
+    return f"{value:,.2f}".replace(",", "'")
+
+
+def format_real_estate_preview(staged: RealEstateImport, on: date) -> str:
+    cur = staged.currency
+    lines = [f"Real estate in {staged.source_file}"]
+    if staged.value is not None:
+        lines.append(
+            f"  {staged.asset_name}: {staged.units} units x {cur} {staged.unit_value} "
+            f"less {staged.haircut:.1%} haircut = {cur} {_amount(staged.value)}"
+        )
+    if staged.terms is not None:
+        t = staged.terms
+        state = loan_status(t, on)
+        lines.append(
+            f"  {staged.loan_name}: {cur} {_amount(t.principal)} at {t.annual_rate:.2%} from "
+            f"{t.start_date}; {t.term_months} months, {t.deferral_months} deferred; "
+            f"insurance {cur} {_amount(t.monthly_insurance)} a month"
+        )
+        lines.append(
+            f"  balance in {on:%b %Y}: {cur} {_amount(state.balance)}; payment "
+            f"{cur} {_amount(state.monthly_payment)} a month; paid off {state.payoff_date}"
+        )
+    if staged.rate is not None:
+        lines.append(f"  {cur}/CHF {staged.rate}")
+        if staged.value is not None:
+            lines.append(f"  asset CHF {_amount(staged.value * staged.rate)}")
+    lines.extend(f"  [error] {e}" for e in staged.errors)
+    lines.extend(f"  [warning] {w}" for w in staged.warnings)
+    return "\n".join(lines)
+
+
+def import_real_estate(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="money-man-import-real-estate",
+        description="Preview, then commit, the SCPI holding and its loan from the workbook.",
+    )
+    parser.add_argument("workbook", nargs="?", type=Path, default=default_workbook_path())
+    parser.add_argument("--commit", action="store_true", help="write it (default: preview)")
+    _database_argument(parser)
+    args = parser.parse_args(argv)
+    if not args.workbook.is_file():
+        print(f"Workbook not found: {args.workbook}", file=sys.stderr)
+        return 2
+    today = date.today()
+    staged = read_real_estate(args.workbook, today)
+    print(format_real_estate_preview(staged, today))
+    if staged.errors or staged.terms is None or staged.value is None:
+        print("\nNothing can be imported.", file=sys.stderr)
+        return 1
+    if not args.commit:
+        print("\nPreview only. Run again with --commit to write it.")
+        return 0
+    with Database(args.database or database_path()) as database:
+        database.migrate()
+        repository = Repository(database)
+        asset = _find_account(repository, staged.asset_name)
+        loan_account = _find_account(repository, staged.loan_name)
+        if asset is None or loan_account is None:
+            print(
+                f"Accounts {staged.asset_name!r} and {staged.loan_name!r} are needed. Accounts:",
+                file=sys.stderr,
+            )
+            print(_account_names(repository), file=sys.stderr)
+            return 2
+        backup = repository.commit_real_estate(
+            Holding(
+                account_id=asset.id,
+                name=staged.asset_name,
+                units=staged.units,  # type: ignore[arg-type]
+                unit_value=staged.unit_value,  # type: ignore[arg-type]
+                currency=staged.currency,
+                haircut=staged.haircut,  # type: ignore[arg-type]
+                value_date=today,
+                loan_account_id=loan_account.id,
+            ),
+            Loan(loan_account.id, staged.currency, staged.terms),
+            (today, staged.rate) if staged.rate is not None else None,
+        )
+    print(f"\nWritten: {asset.name} and {loan_account.name}. Backup: {backup}")
+    return 0
+
+
 if __name__ == "__main__":
     sys.exit(import_workbook())
+
+
+def format_price_fetch(fetched: PriceFetch) -> str:
+    lines = [
+        f"{'Instrument':<11}{'Yahoo symbol':<13}{'Close':>12} {'Cur':<4}{'Date':<11}"
+        f"{'CHF price':>12}{'Previous':>12}{'Change':>8}  Yahoo name"
+    ]
+    for u in fetched.updates:
+        previous = u.instrument.previous
+        change = "" if u.change is None else f"{u.change:+.1%}"
+        lines.append(
+            f"{u.instrument.id:<11}{u.quote.symbol:<13}{u.quote.price:>12.4f} "
+            f"{u.quote.currency:<4}{u.quote.day.isoformat():<11}{u.chf_price:>12.4f}"
+            f"{'' if previous is None else f'{previous:.4f}':>12}{change:>8}  {u.quote.name[:40]}"
+        )
+    for instrument, tried in fetched.missing:
+        lines.append(f"{instrument.id:<11}not found (tried {', '.join(tried)})")
+    lines.extend(f"[warning] {w}" for w in fetched.warnings())
+    return "\n".join(lines)
+
+
+def fetch_prices(argv: Sequence[str] | None = None, fetch: Fetch = yahoo_quote) -> int:
+    parser = argparse.ArgumentParser(
+        prog="money-man-fetch-prices",
+        description="Fetch the latest prices from Yahoo Finance (only ticker symbols are "
+        "sent), preview them in CHF, then save them with --commit.",
+    )
+    parser.add_argument(
+        "--symbol",
+        action="append",
+        default=[],
+        metavar="ID=SYMBOL",
+        help="use this Yahoo symbol for an instrument (saved), e.g. NUCL=NUCL.SW",
+    )
+    parser.add_argument("--commit", action="store_true", help="save them (default: preview)")
+    _database_argument(parser)
+    args = parser.parse_args(argv)
+    path = args.database or database_path()
+    with Database(path) as database:
+        database.migrate()
+        repository = Repository(database)
+        for pair in args.symbol:
+            instrument_id, _, symbol = pair.partition("=")
+            if not symbol:
+                print(f"--symbol {pair!r}: expected ID=SYMBOL", file=sys.stderr)
+                return 2
+            repository.set_quote_symbol(instrument_id.strip().upper(), symbol)
+        instruments = repository.price_instruments()
+        if not instruments:
+            print("No instrument to price: add positions first.")
+            return 0
+        fetched = stage_prices(instruments, fetch)
+        print(format_price_fetch(fetched))
+        if not fetched.updates:
+            print("\nNothing found (no network?): nothing to save.", file=sys.stderr)
+            return 1
+        if not args.commit:
+            print("\nPreview only. Run again with --commit to save these prices.")
+            return 0
+        saved = repository.commit_prices(fetched.updates)
+        refresh_estimated_flows(repository)
+    print(f"\n{saved} price(s) saved.")
+    return 0
+
+
+def payslip_replacements(slips: list[Payslip], stored: set[date]) -> list[str]:
+    """What a payslip import supersedes: months already stored, and repeated months in the
+    files chosen (the last file wins)."""
+    notes = []
+    months = [s.month for s in slips if not s.errors]
+    replaced = sorted({m for m in months if m in stored})
+    if replaced:
+        notes.append(
+            "Replaces the stored payslip of " + ", ".join(m.isoformat()[:7] for m in replaced)
+        )
+    repeated = sorted({m for m in months if months.count(m) > 1})
+    if repeated:
+        notes.append(
+            "Several files for "
+            + ", ".join(m.isoformat()[:7] for m in repeated)
+            + ": the last one is kept"
+        )
+    return notes
+
+
+def format_payslip_preview(slips: list[Payslip]) -> str:
+    lines = [
+        f"{'Month':<9}{'Gross':>12}{'Social':>11}{'Pension':>10}{'Tax':>11}{'Equity':>10}"
+        f"{'Other':>9}{'Net pay':>12}  Paid"
+    ]
+    for s in sorted(slips, key=lambda s: s.month):
+        if s.errors:
+            lines.append(f"{s.source_ref or '?':<9} " + "; ".join(s.errors))
+            continue
+        lines.append(
+            f"{s.month.isoformat()[:7]:<9}{_amount(Decimal(s.gross_minor) / 100):>12}"
+            f"{_amount(Decimal(s.social_excl_pension_minor) / 100):>11}"
+            f"{_amount(Decimal(s.pension_minor) / 100):>10}"
+            f"{_amount(Decimal(s.tax_minor) / 100):>11}"
+            f"{_amount(Decimal(s.equity_minor) / 100):>10}"
+            f"{_amount(Decimal(s.other_minor) / 100):>9}"
+            f"{_amount(Decimal(s.net_pay_minor) / 100):>12}  {s.pay_date or ''}"
+        )
+        lines.extend(f"  [{sev}] {msg}" for sev, msg in s.issues if sev != "error")
+    return "\n".join(lines)
+
+
+def stage_scpi_income(
+    repository: Repository, workbook: Path, fetch: FetchHistory | None
+) -> ReceiptsImport:
+    """The workbook's SCPI distributions valued in CHF (nothing is written)."""
+    holdings = repository.real_estate_holdings()
+    currency = holdings[0].currency if holdings else "EUR"
+    staged = read_scpi_distributions(workbook)
+    return convert(
+        staged, currency, fetch, repository.fx_rate(currency), f"workbook {workbook.name}"
+    )
+
+
+def format_receipts_preview(staged: ReceiptsImport) -> str:
+    lines = [f"{'Date':<12}{'Amount':>12} {'Cur':<4}{'Rate':>9}{'CHF':>12}"]
+    for r in staged.receipts:
+        rate = "" if r.fx_rate is None else f"{r.fx_rate:.4f}"
+        lines.append(
+            f"{r.receipt_date.isoformat():<12}{_amount(r.amount):>12} {r.currency:<4}{rate:>9}"
+            f"{_amount(Decimal(r.chf_minor) / 100):>12}"
+        )
+    total = sum(r.chf_minor for r in staged.receipts)
+    lines.append(f"{len(staged.receipts)} distribution(s), CHF {_amount(Decimal(total) / 100)}")
+    lines.extend(f"[{severity}] {message}" for severity, message in staged.issues)
+    return "\n".join(lines)
+
+
+def import_payslips(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="money-man-import-payslip",
+        description="Preview, then commit, UBS payslip PDFs. Only the pay lines are read.",
+    )
+    parser.add_argument("payslips", nargs="+", type=Path)
+    parser.add_argument("--commit", action="store_true", help="write them (default: preview)")
+    _database_argument(parser)
+    args = parser.parse_args(argv)
+    slips = [read_payslip(path) for path in args.payslips]
+    print(format_payslip_preview(slips))
+    good = [s for s in slips if not s.errors]
+    if not good:
+        print("\nNo payslip can be imported.", file=sys.stderr)
+        return 1
+    if not args.commit:
+        print("\nPreview only. Run again with --commit to write them.")
+        return 0
+    with Database(args.database or database_path()) as database:
+        database.migrate()
+        repository = Repository(database)
+        stored = {s.month for s in repository.payslips()}
+        notes = payslip_replacements(good, stored)
+        count, backup = repository.commit_payslips(good)
+        refresh_estimated_flows(repository)
+    print("".join(f"\n{n}." for n in notes))
+    print(f"\n{count} payslip(s) written.\nBackup: {backup}")
+    return 0
+
+
+def import_scpi_income(
+    argv: Sequence[str] | None = None, fetch: FetchHistory | None = yahoo_history
+) -> int:
+    parser = argparse.ArgumentParser(
+        prog="money-man-import-scpi-income",
+        description="Preview, then commit, the SCPI distributions of the workbook's snapshots "
+        "sheet, valued in CHF at each month's EUR/CHF close (Yahoo).",
+    )
+    parser.add_argument("workbook", nargs="?", type=Path, default=default_workbook_path())
+    parser.add_argument("--commit", action="store_true", help="write them (default: preview)")
+    _database_argument(parser)
+    args = parser.parse_args(argv)
+    if not args.workbook.is_file():
+        print(f"Workbook not found: {args.workbook}", file=sys.stderr)
+        return 2
+    with Database(args.database or database_path()) as database:
+        database.migrate()
+        repository = Repository(database)
+        staged = stage_scpi_income(repository, args.workbook, fetch)
+        print(format_receipts_preview(staged))
+        if not staged.receipts:
+            return 1
+        if not args.commit:
+            print("\nPreview only. Run again with --commit to write them.")
+            return 0
+        added = repository.commit_income_receipts(staged.receipts)
+    print(f"\n{added} distribution(s) added; {len(staged.receipts) - added} already stored.")
+    return 0

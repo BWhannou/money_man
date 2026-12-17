@@ -15,7 +15,7 @@ from money_man.data.repository import RefusedChangeError, Repository
 from money_man.engine.equity import annualize
 from money_man.models.account import AccountSide
 from money_man.models.equity_plan import AwardKind, AwardStatus, LotSource
-from money_man.services import equity_summary
+from money_man.services.investments import equity_summary
 
 AS_OF = date(2026, 12, 14)
 HEADER = (
@@ -87,6 +87,64 @@ def test_export_parser_classifies_rows_and_skips_the_preamble() -> None:
     ]
     assert staged.awards[0].purchase_id == staged.purchases[0].id
     assert "Jane" not in repr(staged) and "X0000000" not in repr(staged)
+
+
+def test_export_values_the_shares_held() -> None:
+    staged = parse_portfolio_details(export_text())
+    # Only the 2025 purchase is outstanding; unvested restricted stock units are not shares.
+    assert staged.held_shares == 20
+
+    # Delivered shares still available in the plan count too.
+    text = export_text().replace(
+        "1 Mar 2026,1 Mar 2026,31 Dec 2999,12.000,0.000,0,",
+        "1 Mar 2026,1 Mar 2026,31 Dec 2999,12.000,0.000,12,",
+    )
+    assert parse_portfolio_details(text).held_shares == 32
+
+
+def test_commit_sets_the_shares_balance_on_the_months_snapshot(tmp_path: Path) -> None:
+    with Database(tmp_path / "m.sqlite3") as database:
+        database.migrate()
+        repo = Repository(database)
+        shares = repo.create_account("Employer shares", AccountSide.ASSET, "employee_equity", "X")
+        assert repo.month_snapshot_day(AS_OF) == AS_OF
+        repo.set_balance(date(2026, 12, 1), shares, 55000)
+        assert repo.month_snapshot_day(AS_OF) == date(2026, 12, 1)
+
+        staged = parse_portfolio_details(export_text())
+        repo.commit_equity_plan(shares, staged, (repo.month_snapshot_day(AS_OF), 60000, "n"))
+        rows = [(r.snapshot_date, r.amount_minor) for r in repo.entry_rows()]
+        assert rows == [(date(2026, 12, 1), 60000)]
+        # No other price: the portal's is kept as the fallback.
+        assert repo.latest_price("UBSG") == (Decimal("30.00"), AS_OF)
+
+        repo.commit_equity_plan(shares, staged)  # no balance: it is left alone
+        assert [r.amount_minor for r in repo.entry_rows()] == [60000]
+
+        # A price on or after the export date (from Yahoo) is not replaced by the portal's.
+        repo.set_price("UBSG", AS_OF, Decimal("31"), "yahoo")
+        repo.commit_equity_plan(shares, staged)
+        assert repo.latest_price("UBSG") == (Decimal("31"), AS_OF)
+        repo.set_price("UBSG", AS_OF, Decimal("30.00"), "portal")
+
+        # The monthly update suggests the plan's shares at the latest price.
+        from money_man.services.monthly_update import suggested_balances
+
+        suggestion = suggested_balances(repo)[shares]
+        assert suggestion.amount_minor == 60000
+        assert suggestion.source == "20 shares in the plan at CHF 30.00 of 2026-12-14"
+
+
+def test_export_with_the_renamed_price_column() -> None:
+    renamed = export_text().replace("Strike price / Cost basis", "Strike or acquisition price")
+    staged = parse_portfolio_details(renamed)
+    assert staged.errors == [] and [p.price for p in staged.purchases][0] == Decimal("20.000")
+
+    missing = parse_portfolio_details(export_text().replace("Strike price / Cost basis", "Cost"))
+    assert missing.errors == [
+        "No purchase price column: expected one of Strike or acquisition price, "
+        "Strike price / Cost basis."
+    ]
 
 
 def test_export_without_header_is_an_error() -> None:

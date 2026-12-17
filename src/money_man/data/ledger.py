@@ -14,6 +14,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from ..engine.budget import RuleSpec, TransactionRow, match_category
+from ..engine.card_categories import CATEGORY_NAMES, default_category
 from .budget_import import BudgetImport
 from .database import Database
 from .errors import RefusedChangeError
@@ -68,6 +69,7 @@ class StatementResult:
     duplicates: int
     categorized: int
     linked: int
+    ignored: int = 0  # money into a credit card, marked as neither income nor expense
 
 
 @dataclass(frozen=True)
@@ -179,6 +181,17 @@ class LedgerMixin:
             for r in rows
         ]
 
+    def import_days(self, source_format: str) -> list[date]:
+        """The days (UTC) on which files of this format were imported, newest first."""
+        return [
+            date.fromisoformat(r[0])
+            for r in self.connection.execute(
+                "SELECT DISTINCT substr(imported_at, 1, 10) FROM import_batches "
+                "WHERE source_format = ? ORDER BY 1 DESC",
+                (source_format,),
+            )
+        ]
+
     def statement_coverage(self) -> dict[str, list[tuple[date, date]]]:
         """Per account, the date ranges covered by imported statements."""
         coverage: dict[str, list[tuple[date, date]]] = {}
@@ -226,6 +239,9 @@ class LedgerMixin:
             else:
                 new_rows.append((print_, row))
 
+        self.learn_bank_categories(
+            {r.source_category for r in statement.rows if r.direction == OUTFLOW}
+        )
         rules = self._rule_specs()
         batch_id = str(uuid.uuid4())
         period = statement.period
@@ -274,9 +290,30 @@ class LedgerMixin:
                     ),
                 )
         linked = sum(self._link_existing_transfer(t) for t in inserted_ids)
+        ignored = self._ignore_card_inflows(account_id, inserted_ids)
         return StatementResult(
-            batch_id, backup_path, len(new_rows), duplicates, categorized, linked
+            batch_id, backup_path, len(new_rows), duplicates, categorized, linked, ignored
         )
+
+    def _ignore_card_inflows(self, account_id: str, transaction_ids: list[str]) -> int:
+        """Money into a credit card is a repayment, not income: mark it as neither income
+        nor expense. Kept: credits linked to a transfer, and refunds that a rule put in an
+        expense category. Undo one on the Transactions screen."""
+        card = self.connection.execute(
+            "SELECT 1 FROM accounts WHERE id = ? AND account_type = 'credit_card'", (account_id,)
+        ).fetchone()
+        if not card or not transaction_ids:
+            return 0
+        marks = ",".join("?" * len(transaction_ids))
+        with self.connection:
+            cursor = self.connection.execute(
+                f"UPDATE transactions SET excluded = 1, updated_at = CURRENT_TIMESTAMP "
+                f"WHERE id IN ({marks}) AND direction = 'inflow' AND transfer_id IS NULL "
+                "AND excluded = 0 AND (category_id IS NULL OR category_id IN "
+                "(SELECT id FROM categories WHERE kind = 'income'))",
+                transaction_ids,
+            )
+        return cursor.rowcount
 
     def delete_import_batch(self, batch_id: str) -> Path:
         """Undo a statement import: its transactions go; transfers recorded stay."""
@@ -562,6 +599,64 @@ class LedgerMixin:
                     )
                     changed += 1
         return changed
+
+    # --- Default card categories ---------------------------------------------------------
+
+    def learn_bank_categories(self, extra: set[str | None] | None = None) -> int:
+        """Add a bank-category rule for each card merchant type of a purchase that has none,
+        to its default category (engine.card_categories), if that category exists. Merchant
+        types are learned from purchases only, so a repayment ("Payment") never gets one.
+        Returns the number of rules added."""
+        names = {c.name.lower(): c.id for c in self.list_categories() if c.kind == "expense"}
+        if not names:
+            return 0
+        known = {r.pattern for r in self.list_rules() if r.match_field == SOURCE_CATEGORY}
+        types = {
+            r[0]
+            for r in self.connection.execute(
+                "SELECT DISTINCT source_category FROM transactions WHERE direction = 'outflow' "
+                "AND source_category IS NOT NULL"
+            )
+        } | {t for t in (extra or set()) if t}
+        added = 0
+        for merchant_type in sorted(types):
+            target = default_category(merchant_type)
+            if merchant_type.strip().lower() in known or target is None:
+                continue
+            if target.lower() in names:
+                self.add_rule(SOURCE_CATEGORY, merchant_type, names[target.lower()])
+                known.add(merchant_type.strip().lower())
+                added += 1
+        return added
+
+    def setup_default_categories(self) -> tuple[int, int, int, Path]:
+        """Create the default card categories that do not exist yet, a rule for each merchant
+        type of the card's purchases, and categorize the transactions without a category.
+        A merchant refund ignored as "money into the card" counts again, in its category.
+        Returns (categories created, rules added, transactions categorized, backup)."""
+        backup = self.database.backup("pre-default-categories")
+        existing = {c.name.lower() for c in self.list_categories()}
+        created = 0
+        for name in CATEGORY_NAMES:
+            if name.lower() not in existing:
+                self.create_category(name, "expense")
+                created += 1
+        rules = self.learn_bank_categories()
+        learned = {r.pattern for r in self.list_rules() if r.match_field == SOURCE_CATEGORY}
+        with self.connection:
+            for t in self.list_transactions():
+                if (
+                    t.excluded
+                    and t.direction == INFLOW
+                    and not t.transfer_id
+                    and (t.source_category or "").strip().lower() in learned
+                ):
+                    self.connection.execute(
+                        "UPDATE transactions SET excluded = 0, updated_at = CURRENT_TIMESTAMP "
+                        "WHERE id = ?",
+                        (t.id,),
+                    )
+        return created, rules, self.apply_rules(), backup
 
     # --- Budgets -------------------------------------------------------------------------
 

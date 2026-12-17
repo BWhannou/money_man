@@ -28,29 +28,59 @@ In VS Code, select `%LOCALAPPDATA%\venvs\money_man\Scripts\python.exe` as the in
 
 ## Run
 
-Double-click `money-man.cmd` in this folder, or from a terminal with the environment
-activated:
+Double-click `money-man.cmd` in this folder (`money-man-web.cmd` for the browser), or from a
+terminal with the environment activated:
 
 ```powershell
 money-man-import                # preview the import of ..\Net Worth Data\Personal_Finance.xlsm
 money-man-import --commit       # write it (backs up an existing database first)
 money-man                       # open the app (or: python -m money_man.app)
+money-man-web                   # the same app in the browser, http://localhost:8551 (--port N);
+                                # same database: do not edit in both at once
 money-man-backup                # copy the database to ..\financial_database\backups\
 money-man-restore               # list backups; money-man-restore <file> restores one
 money-man-export                # CSV of accounts, balances, transfers, transactions to ..\financial_database\exports\
-money-man-import-budget         # preview the categories and budgets of the Budget sheet (--commit)
+money-man-import-budget         # preview the categories and card rules of the Budget sheet (--commit)
 money-man-import-statement FILE --account "SC credit card"   # preview, then add --commit
 money-man-import-investments    # preview the Investments sheet's positions (--account House --commit)
 money-man-import-equity         # preview ..\Net Worth Data\PortfolioDetails.csv (--commit)
 money-man-import-equity-sale    # preview the Equatex sale confirmations (PDF) in ..\Net Worth Data (--commit)
+money-man-import-real-estate    # preview the SCPI holding and its loan from the workbook (--commit)
+money-man-fetch-prices          # preview the latest prices from Yahoo Finance in CHF (--commit)
+money-man-import-payslip FILE.pdf ...  # preview UBS payslips (--commit)
+money-man-import-scpi-income    # preview the workbook's SCPI distributions in CHF (--commit)
+                                # prices only come from Yahoo; positions change with Buy/Sell
 ```
 
-The app has nine screens: **Overview** (net worth and history), **Balance sheet** (update a
-balance with the pencil icon, manage accounts with the settings icon), **Budget** (a month's
-income, spending, saving rate, budget versus actual), **Transactions** (import a Swisscard,
+The app has fourteen screens: **Overview** (net worth, quarterly change, key ratios, and the structure of the
+balance sheet: owned and owed, yearly change, liquidity, allocation), **This month** (the monthly
+routine as a checklist: each step done, to do, or not due yet, found from the data where the app
+can see it, else ticked; a button to each step's screen), **Goals** (each yearly goal
+against a plan made from the forecast: ahead, on track or behind, saved versus market, the
+landing at year end, what this month needs; Year, Quarter and Month views; re-plan with a
+reason; long-term goals), **Balance sheet** ("Monthly
+update": every account in one form on one date, pre-filled where the app can compute the
+value; update one balance with the pencil icon; manage accounts with the settings icon), **Cash flow** (a cash flow statement
+for the month and the year to date: salary from the payslips down to net pay, SCPI
+distributions, fixed costs and card spending by category, ordinary income tax, what was
+then saving (kept in cash and savings accounts) and investment (everything else, with the
+employer's pension contribution and vested matching shares), each role's share of after-tax
+income (docs/cash_flow.md); the fixed costs; the card's spending categories), **Cash projection** (the cash account day by day over 12
+months: salary, bonus, fixed costs, card bills, planned payments one-off or in instalments; a
+reserve of one month of outflows, the amount free to move out, the shortfall date, the
+payments by month), **Forecast**
+(net worth month by month over 10 years, adjustable, in pessimistic, baseline, optimistic and
+saved scenarios; goals with progress and the month each scenario reaches them; assumptions,
+allocation of the surplus, growth method per account, yearly audit per account), **Transactions** (import a Swisscard,
 UBS card, or Revolut statement; categorize; mark transfers), **Investments** (positions,
-allocation versus target, prices, reconciliation with the balance sheet), **Equity plan**
-(UBS Equity Plus: return per plan year, vesting calendar, amount at risk, concentration),
+allocation versus target, prices fetched from Yahoo with their quote currency, Buy and Sell,
+reconciliation with the balance sheet, the quarterly change of the account split into money
+in or out and value change once trades are recorded, the trades, and today's units at past
+month-end prices), **Equity plan**
+(UBS Equity Plus: return per plan year, sales, vesting calendar, amount at risk,
+concentration; UBS risk: stress cases, the chance of a loss, and switching to MSCI World,
+from the share's history since 1995, docs/employer_risk.md), **Real estate** (SCPI value
+after haircut, its loan's schedule and cost, equity in the operation),
 **Transfers** (money moved between your own accounts), **Flows** (estimated saving per
 period, net of transfers), and **Data** (backup, restore, export).
 
@@ -69,4 +99,8 @@ migrations run on start; an existing database is backed up to `backups\` first.
 - Recorded transactions and snapshot-derived estimates remain separate.
 - Synthetic fixtures only; personal data, databases, and backups are never committed.
 
-See [docs/data_dictionary.md](docs/data_dictionary.md) and [docs/privacy.md](docs/privacy.md).
+- Every buy and sale of an investment is recorded in the app (Buy and Sell), with its cash:
+  it splits an investment account's change into money in or out and value change.
+
+See [docs/monthly_routine.md](docs/monthly_routine.md) for keeping the balance sheet up to
+date, [docs/data_dictionary.md](docs/data_dictionary.md) and [docs/privacy.md](docs/privacy.md).

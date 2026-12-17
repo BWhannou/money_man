@@ -5,8 +5,11 @@
 - The database is a single file, by default
   `money_management/financial_database/money_man.sqlite3`, outside the git repository.
   Set `MONEY_MAN_DB` to use another path.
-- The folder is synchronized by the user's own Dropbox account. The app makes no other
-  network calls and has no analytics or telemetry.
+- The folder is synchronized by the user's own Dropbox account. The only other network
+  call is the price fetch (Investments screen, `money-man-fetch-prices`), and only when the
+  user starts it: it sends ticker symbols (e.g. `VT`, `NUCL.SW`, `EURCHF=X`) to Yahoo
+  Finance through the `yfinance` library, never quantities, values, or account details.
+  No analytics or telemetry.
 - Open the database from one PC at a time. The app closes the file when it is not writing.
 - SQLite runs with the rollback journal, never WAL, so Dropbox never has to sync side files.
 - The file is integrity-checked on every open.
@@ -18,7 +21,9 @@
 - Synthetic test data stays in `tests/fixtures/` and must never be replaced by real data.
 - Importers keep only financial figures: the equity export's participant header, and the
   sale confirmations' name, address, user ID, payee bank account, and file name (which holds
-  the user ID), are never stored.
+  the user ID), are never stored. Payslips: only the pay lines and the pay month are read;
+  the name, address, personnel number and bank account are never read or stored, and a
+  payslip is stored as "Payslip YYYY-MM". Keep the payslip PDFs outside the repository.
 
 ## Restore
 

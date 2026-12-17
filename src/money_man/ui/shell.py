@@ -14,7 +14,7 @@ import flet as ft
 
 from ..data.database import Database
 from ..data.repository import RefusedChangeError, Repository
-from ..services import refresh_estimated_flows
+from ..services.flows import refresh_estimated_flows
 from .overview import GRID, SURFACE, TEXT_PRIMARY, TEXT_SECONDARY
 
 T = TypeVar("T")

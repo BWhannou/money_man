@@ -1,8 +1,9 @@
 """Everything the Overview screen shows, computed without any UI code (testable headless)."""
 
 import math
-from dataclasses import dataclass
-from datetime import date
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
 
 from ..data.repository import EntryRow
 from ..engine.balance_sheet import (
@@ -31,6 +32,83 @@ class Tick:
 
 
 @dataclass(frozen=True)
+class QuarterChange:
+    """Net worth from the last snapshot of the previous quarter (or the first snapshot) to the
+    last snapshot of this quarter."""
+
+    year: int
+    quarter: int
+    start: date
+    end: date
+    start_minor: int
+    end_minor: int
+    complete: bool = True  # False: the latest quarter, whose last snapshot is before its end
+
+    @property
+    def label(self) -> str:
+        return f"Q{self.quarter} {self.year}"
+
+    @property
+    def change_minor(self) -> int:
+        return self.end_minor - self.start_minor
+
+    @property
+    def relative(self) -> float | None:
+        """Change over the starting net worth; None when that is zero or negative."""
+        if self.start_minor <= 0:
+            return None
+        return self.change_minor / self.start_minor
+
+    @property
+    def partial(self) -> bool:
+        """Starts at the first snapshot, inside the quarter."""
+        return (self.start.year, (self.start.month - 1) // 3 + 1) == (self.year, self.quarter)
+
+
+def quarterly_changes(points: Sequence[ChartPoint]) -> list[QuarterChange]:
+    def key(day: date) -> tuple[int, int]:
+        return day.year, (day.month - 1) // 3 + 1
+
+    last_of: dict[tuple[int, int], ChartPoint] = {}
+    for point in points:
+        last_of[key(point.snapshot_date)] = point
+    changes = []
+    previous = points[0] if points else None
+    for quarter, end in sorted(last_of.items()):
+        if previous is not None and end.snapshot_date > previous.snapshot_date:
+            changes.append(
+                QuarterChange(
+                    quarter[0],
+                    quarter[1],
+                    previous.snapshot_date,
+                    end.snapshot_date,
+                    previous.net_worth_minor,
+                    end.net_worth_minor,
+                )
+            )
+        previous = end
+    if changes:
+        last = changes[-1]
+        quarter_end = date(last.year + (last.quarter == 4), last.quarter * 3 % 12 + 1, 1)
+        if last.end < quarter_end - timedelta(days=1):
+            changes[-1] = replace(last, complete=False)
+    return changes
+
+
+def percent_ticks(low: float, high: float) -> tuple[Tick, ...]:
+    """Axis ticks for ratios (0.05 = 5 %), always including zero."""
+    low, high = min(low, 0.0), max(high, 0.0)
+    step = nice_step(high - low or 0.01)
+    start = math.floor(low / step) * step
+    end = math.ceil(high / step) * step
+    count = round((end - start) / step)
+    return tuple(
+        Tick(start + i * step, f"{(start + i * step) * 100:.{0 if step >= 0.01 else 1}f} %")
+        for i in range(count + 1)
+    )
+
+
+@dataclass(frozen=True)
 class OverviewModel:
     as_of: date
     net_worth_minor: int
@@ -42,6 +120,7 @@ class OverviewModel:
     y_ticks: tuple[Tick, ...]
     x_ticks: tuple[Tick, ...]
     sheet: BalanceSheet
+    quarters: tuple[QuarterChange, ...] = ()
 
 
 def build_overview(rows: list[EntryRow]) -> OverviewModel | None:
@@ -71,6 +150,7 @@ def build_overview(rows: list[EntryRow]) -> OverviewModel | None:
         y_ticks=value_ticks(min(p.y for p in points), max(p.y for p in points)),
         x_ticks=year_ticks(points[0].snapshot_date, points[-1].snapshot_date),
         sheet=sheet,
+        quarters=tuple(quarterly_changes(points)),
     )
 
 

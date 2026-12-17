@@ -5,10 +5,12 @@ from typing import Any
 
 import flet as ft
 
+from ..config import import_folder
 from ..data.ledger import DESCRIPTION
 from ..data.repository import AccountRecord
 from ..data.statement_import import Statement, UnknownStatementError, read_statement
 from ..engine.budget import TransactionRow
+from ..engine.card_categories import CATEGORY_NAMES
 from .overview import GRID, TEXT_SECONDARY
 from .overview_model import format_chf
 from .shell import AppContext, dropdown, heading, money_cell, note, subheading
@@ -115,6 +117,26 @@ def transactions_page(ctx: AppContext) -> list[ft.Control]:
 
     if not rows:
         controls.append(note("No transactions here."))
+    if rows and not categories:
+        controls.append(
+            ft.Row(
+                [
+                    ft.Icon(ft.Icons.INFO_OUTLINE, size=18, color=TEXT_SECONDARY),
+                    ft.Text(
+                        "No categories yet, so there is nothing to pick. Set up the default "
+                        "categories (they also sort the card's transactions by merchant type) "
+                        "or add your own.",
+                        size=13,
+                        width=560,
+                    ),
+                    ft.FilledButton(
+                        content="Set up the default categories",
+                        on_click=lambda _: setup_categories(ctx),
+                    ),
+                ],
+                spacing=8,
+            )
+        )
     category_options = [
         (c.id, f"{c.name} ({'in' if c.kind == 'income' else 'out'})") for c in categories
     ]
@@ -266,6 +288,7 @@ async def pick_statement(ctx: AppContext) -> None:
     try:
         files = await picker.pick_files(
             dialog_title="Statement to import",
+            initial_directory=str(import_folder()),
             allowed_extensions=["csv", "xlsx"],
         )
     finally:
@@ -332,9 +355,28 @@ def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) ->
             lambda r: r.commit_statement(chosen, statement),
             lambda res: (
                 f"{res.inserted} new, {res.duplicates} already there, "
-                f"{res.categorized} categorized, {res.linked} linked to transfers."
+                f"{res.categorized} categorized, {res.linked} linked to transfers, "
+                f"{res.ignored} card credit(s) ignored (not income)."
             ),
         )
         return result is not None
 
     opened.append(ctx.form("Import a statement", lines, save))
+
+
+def setup_categories(ctx: AppContext) -> None:
+    """Create the default card categories and sort the card's transactions into them."""
+    ctx.confirm(
+        "Set up the default categories?",
+        "Creates " + ", ".join(CATEGORY_NAMES) + ", then sorts the card's purchases into them "
+        "by merchant type (restaurants, department stores, petrol stations...). Change any "
+        "transaction's category afterwards. A backup is made first.",
+        lambda: ctx.change(
+            lambda r: r.setup_default_categories(),
+            lambda result: (
+                f"{result[0]} categories created, {result[1]} merchant types learned, "
+                f"{result[2]} transactions categorized."
+            ),
+        ),
+        "Set up",
+    )

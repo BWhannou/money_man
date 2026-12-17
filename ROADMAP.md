@@ -21,7 +21,7 @@ The app does not execute Excel macros or VBA. It reproduces the workbook's accou
 | **Stage 1 (v1)** | Desktop (Flet, Windows) | SQLite file in the local PC folder | Workbook replaced for day-to-day use |
 | **Stage 2** | Desktop + Android (Flet) | PostgreSQL hosted by Supabase | Same data on phone and PC |
 
-v1 is complete at the end of Phase 5. Stage 2 starts only after v1 is in regular use.
+v1 is complete at the end of Phase 5; Phase 6 (stochastic forecasting) closes Stage 1. Stage 2 starts only after v1 is in regular use.
 
 ### Simplifying assumptions
 
@@ -90,7 +90,7 @@ money_man/
       workbook_import.py
       csv_import.py
     engine/          balance_sheet, cash_flow, forecast, allocation, equity_plan
-    valuation/       base, deterministic, (stochastic in Stage 2)
+    valuation/       base, deterministic, stochastic (Phase 6)
     ui/              pages/, components/, theme.py
   tests/
     fixtures/
@@ -272,7 +272,7 @@ The schema is designed for SQLite now and PostgreSQL (Supabase) in Stage 2. Port
 |---|---|---|
 | `schema_migrations` | version, applied_at | exists |
 | `accounts` | id, name, side, account_type, currency (`CHF`), institution, active | exists |
-| `balance_snapshots` | id, snapshot_date (unique), source, note | exists |
+| `balance_snapshots` | id, snapshot_date (unique, one per month since schema 023), source, note | exists |
 | `balance_entries` | snapshot_id, account_id, amount_minor, source | exists |
 | `transactions` | id, account_id, date, amount_minor, direction, category_id, counterparty, description, fingerprint (unique), import_batch_id, transfer_id | extend existing table |
 | `transfers` | id, date, from_account_id, to_account_id, amount_minor, note, source | new |
@@ -348,13 +348,13 @@ apply fees or taxes
 return closing value and audit breakdown
 ```
 
-### Stochastic valuation (Stage 2)
+### Stochastic valuation (Phase 6)
 
 After deterministic forecasting is stable: Monte Carlo on asset-class aggregates with log-normal returns, volatility, correlation, rebalancing, and seeded reproducible runs. Output: median path, percentile bands, probability of reaching a goal or ending below a floor, and drawdown summaries, alongside the deterministic baseline.
 
 ## 9. Screens
 
-1. **Overview:** current net worth, month and year changes, asset/liability totals, net-worth history chart, saving rate, as-of date, goal progress.
+1. **Overview:** current net worth, month and year changes, asset/liability totals, quarterly relative change in net worth, balance-sheet structure charts and key ratios, saving rate, as-of date, goal progress.
 2. **Balance Sheet:** grouped assets and liabilities, snapshot changes, quick single-account update, record transfers, inferred flows for review, account management.
 3. **Cash Flow:** monthly income and expenses, exact versus estimated versus transfer flows, budget versus actual, saving and investment rate, transaction list, import status.
 4. **Investments:** positions, cost basis, allocation versus target, unrealized gain/loss, manual prices.
@@ -416,7 +416,7 @@ centime per rounded amount).
 - [x] statement import (Swisscard CSV, UBS credit-card CSV, Revolut XLSX/CSV) with preview,
   fingerprint deduplication, import batches, and undo; CHF rows only;
 - [x] categories, budgets (from the workbook's Budget sheet or the app), category rules,
-  monthly actuals, saving and investment rate (Budget screen);
+  monthly actuals, saving and investment rate (Budget screen, since replaced by Cash flow);
 - [x] transaction legs linked to transfers (automatically when a transfer is recorded, or
   "Mark as transfer"); exact and estimated flows side by side on the Flows screen, saving
   totals from balances only, so nothing is counted twice.
@@ -453,18 +453,165 @@ screen lists them).
 
 **Exit criteria:** portfolio total reconciles to the investment accounts on the balance sheet; equity-plan returns per cycle match a hand-calculated fixture.
 
+#### Phase 4b - Balance-sheet structure and real estate (done)
+
+- [x] Overview: the net-worth history line replaced by the quarterly relative change (bars,
+  the quarter in progress lighter, average compounded growth); key ratios (debt to assets, loan to value, cash reserve in months of
+  outflows (the Cash projection's reserve, since 2026-12-17; before: card spending only), employer shares, liquid assets); what is owned and owed (assets against debts
+  plus net worth); change in
+  net worth per year by category; liquidity buckets (now, days, restricted until a date,
+  pension, illiquid); allocation looking through investment positions;
+- [x] Real estate screen: the SCPI valued as units x withdrawal value less a liquidity haircut,
+  in EUR converted at a stored EUR/CHF rate; the financing loan from its terms (deferral with
+  capitalized interest, annuity, insurance), its balance, cost, yearly schedule and
+  break-even against today's value; check and update of both balance-sheet lines; import
+  from the workbook's Amortization and Balance sheet sheets (schema 008).
+
+- [x] Monthly update form (every account on one date, computed values pre-filled); prices
+  only from Yahoo Finance (schema 009-010: symbol per instrument, quoted price and
+  currency), including the UBS share at the portal-export import; Buy and Sell on positions;
+  Investments: the quarterly change of the account, today's units at past month-end
+  prices; buys and sales recorded with their cash and transfer (schema 011), splitting each
+  quarter from then on into money in or out and value change (Modified Dietz return). The
+  workbook never recorded investment cash flows, so earlier quarters stay unsplit. Routine
+  in `docs/monthly_routine.md`.
+- [x] Cash flow screen (replaces the Budget screen; budget versus actual removed): a personal
+  cash flow statement (earned, spent, saved) for the month and the year to date, from
+  payslips (PDF import, schema 012), the SCPI distributions (entered by hand, valued at each
+  month's EUR/CHF), the SC card's discretionary spending by category (money into the card
+  ignored, schema 013), fixed costs by category with ordinary income tax and pillar 3a
+  (schema 014-015), the recorded trades and the SCPI loan schedule; pension and equity-plan
+  contributions count as saved.
+
+Limit: the yearly change shows where net worth changed, not how much was saving versus market
+movement: that split needs the valuation models of Phase 5.
+
+Possible improvements (not scheduled):
+
+- Longer "today's units at past prices" history: Yahoo's line for the UBS Core MSCI World
+  ETF (`WRDUSW.SW`) starts in July 2025, which sets the chart's start. Before an
+  instrument's first price, a proxy on the same index (iShares Core MSCI World Acc,
+  `SWDA.SW`, since 2009) could be scaled to that first price, with the estimated months
+  marked on the chart.
+- Cash flow statement, information it does not see yet. The inputs (payslips, SCPI
+  distributions, the SC card, fixed costs) miss three kinds of money:
+  1. one-off payments from the bank account (a repair or a trip paid by transfer, medical
+     costs not refunded, money given, cash withdrawals);
+  2. money in outside the payslip and the SCPI (equity-plan sale proceeds, dividends,
+     interest, tax or insurance refunds);
+  3. the final yearly tax bill or refund under ordinary taxation, which differs from the
+     instalments entered as fixed costs.
+
+  Proposal: a check rather than another monthly input. Compare the statement's "Left in
+  cash" (what should have stayed in the accounts) with the actual change of the cash and
+  savings accounts' balances between two monthly snapshots; show the gap as "Not
+  explained". Add a form "Add one-off income or spending" (date, amount, label, income or
+  spending, category), like the SCPI form, to record what the gap reveals.
+
+- [x] Cash projection screen (schema 016): 12-month daily projection of the UBS cash account (salary,
+  bonus, fixed costs with a day of month, card bill on the 25th, one-off flows), a reserve
+  of one month of outflows, the shortfall warning, the amount free to move out, the
+  upcoming payments. Specification: `docs/cash_projection.md`.
+
 #### Phase 5 - Deterministic forecasting and goals (completes v1)
 
-- valuation interface and deterministic implementations;
-- monthly cash-flow sequencing, including equity-plan purchases and vesting;
-- three scenarios, saved scenarios, comparison;
-- goals imported from `2026 Objectives` with progress and projected date.
+Specification: `docs/forecast.md` (schema 017).
+
+- [x] valuation methods per account (interest, equities, employer shares, pillar 2, pillar
+  3a, property, loan schedule, unchanged), default from the account type, editable with an
+  own rate;
+- [x] Flows screen: for investment accounts, the valuation change of a period from the
+  recorded trades (balance change - net money in), instead of 0, from
+  `investments.trades_tracked_from`;
+- [x] monthly cash-flow sequencing: salary and bonus, pension and equity-plan contributions,
+  fixed costs and card spending, SCPI loan and distributions, vesting of matching shares,
+  the surplus above the cash ceiling invested by target weights;
+- [x] three scenarios (returns, salary growth, spending growth), saved scenarios,
+  comparison, yearly audit per account;
+- [x] goals imported from `2026 Objectives` with progress and projected month (target and
+  stretch).
 
 **Exit criteria:** formula-level tests for each valuation method; scenario changes produce auditable account-level results.
 
+#### Phase 5b - Monthly routine and goals
+
+- [x] This month screen: the routine of `docs/monthly_routine.md` as a checklist, each step's
+  status found from the data (portal export, prices, balance sheet, payslip, SCPI
+  distribution, card statement, cash projection) or ticked by hand (setting
+  `checklist.YYYY-MM`; no schema change);
+- [x] Goals screen (`docs/goals.md`, schema 019): yearly goals with quarterly and monthly
+  milestones from a plan per goal (made in December, or from the latest balance sheet when
+  added later; re-plan with a reason), effort goals (invested, saved, saving rate, spending
+  cap, money given), the saved/market split, the landing at year end, the monthly action
+  (also in the checklist), the December "Plan next year" checklist step, long-term goals.
+  Not built: the small chart per goal of the Year view;
+- [x] forecast trust, step 1: the one-off flows of the cash projection and the employer's
+  pension contribution (pension fund certificate, a setting) in the forecast; the audit kept
+  per month;
+- [x] forecast runs (schema 018): the baseline forecast from each monthly update's balance
+  sheet, 24 months, frozen once a newer balance sheet exists;
+- [ ] forecast trust, next: the forecast check (expected against actual, split into saving
+  and market), once three months of runs exist.
+- [x] the "not explained" check (`docs/cash_flow.md`): the cash flow statement's saving
+  against the change of the cash and savings accounts less the cards on the balance sheets,
+  month and year to date.
+- [x] Overview: the balance sheet table removed; the account detail is on the Balance sheet
+  screen.
+- [x] Balance sheet screen restyled: net worth, assets and liabilities tiles; how many accounts
+  were updated since the previous snapshot; groups shaded with their share of the side;
+  changes in green or red by their effect on net worth; "not updated" as a badge; zero
+  balances greyed; the less used actions in a "More" menu.
+- [x] Balance sheet: the accounts the app computes (investment positions, employer shares,
+  SCPI and its loan) marked "computed", with today's value when it differs; the progress line
+  counts only the accounts typed by hand. Computed values are still confirmed in the Monthly
+  update.
+- [x] Cash flow screen restyled: after-tax income with one bar in the three roles' colours;
+  the statement as a table with shaded section totals, the fixed costs and the card folded
+  (a click opens their categories); the check and the contingent shares in
+  cards; the explanations folded under "How this is computed"; fixed costs grouped by
+  category with their monthly total and their actions in a menu; categories with their share
+  of the card's spending. Shared look in `ui/table_style.py`.
+- [x] Cash projection: planned payments in instalments (schema 021; a one-off is a plan of
+  one), estimated or certain, one payment changeable; payments grouped by month (in, out, to
+  investments, lowest balance; a click opens the month), transfers split by the Forecast's
+  allocation; the chart's reserve-to-ceiling band and transfer dots; the table style; the
+  assumptions folded.
+- [x] Overview: the cash reserve in months of the Cash projection's outflows (it was card
+  spending only).
+- [x] Equity plan: UBS risk section (docs/employer_risk.md, schema 022): what depends on
+  UBS, three stress cases with job loss, loss odds from a block bootstrap of the share's
+  history since 1995, and switching to MSCI World over 12 months, with its costs.
+- [x] One balance-sheet snapshot per month (schema 023): a balance set on another day moves
+  the month's snapshot to that day, after a backup; months with several merged. Equity plan:
+  "Set the balance" button for the shares in the plan, as on Investments.
+- [x] Overview restyled in the table style: what is owned and owed as a table under its two
+  bars; the yearly change as a ruled table; how soon assets could be used as a ladder with
+  the amount usable by each step (the card bills deducted from Available now, the employer
+  shares by release date); the allocation grouped by family (stocks, real estate, pension,
+  cash, bonds, other) with bars to scale (they were all drawn full length).
+- [x] Investments from units: the UBS positions export imported per portfolio (schema 024:
+  instruments by ISIN, Yahoo symbol found by ISIN, UBS's cost), every key4 pot valued from
+  units x Yahoo prices like House; an allocation rule per account and "Invest by the rule"
+  (new money only, whole units for ETFs); a table of every investment and pension account
+  (valued from units, or typed: pillar 2, AXA 3a); the yearly export in December's checklist.
+  One tab per account; money put in fund by fund for House (Buy and Sell per ETF), split by
+  the rule for every other account (Invest by the rule, Sell per fund).
+- [x] The workbook is no longer used: its import buttons removed (Investments, Real estate,
+  Goals; the command-line importers remain); the file pickers open in "Net Worth Data".
+
+#### Phase 6 - Stochastic forecasting
+
+Moved from Stage 2: it needs the Phase 5 engine, not the cloud or the phone.
+
+- Monte Carlo engine (§8) on asset-class aggregates, with percentile bands, goal
+  probabilities, and drawdowns; return, volatility, and correlation per asset class are
+  editable long-run assumptions (the history is too short to estimate them).
+
+**Exit criteria:** seeded runs are reproducible; percentile and drawdown calculations are tested.
+
 ### Stage 2 - Cloud and Android
 
-#### Phase 6 - Supabase backend
+#### Phase 7 - Supabase backend
 
 - PostgreSQL schema with `user_id` and RLS;
 - Supabase repository implementation and authentication;
@@ -473,19 +620,13 @@ screen lists them).
 
 **Exit criteria:** the desktop app runs against Supabase with identical totals to the SQLite version for every snapshot.
 
-#### Phase 7 - Android client
+#### Phase 8 - Android client
 
 - start with a packaging spike: a signed APK that authenticates, reads from Supabase, and draws one chart;
 - adapt layouts for narrow screens; offline read cache if needed;
 - test cold start, rotation, large history, and low memory.
 
 **Exit criteria:** a signed APK installs, signs in, and shows the same Overview as the desktop app.
-
-#### Phase 8 - Stochastic forecasting
-
-- Monte Carlo engine (§8) with percentile bands and goal probabilities.
-
-**Exit criteria:** seeded runs are reproducible; percentile and drawdown calculations are tested.
 
 ## 11. Verification
 
@@ -526,9 +667,9 @@ Reconciliation against the workbook is exact to the centime unless a test docume
 | Employer-stock concentration underestimated | Concentration metric on Overview and Equity Plan screens |
 | SQLite → PostgreSQL drift | Portability rules (§6); parity tests in Stage 2 |
 | Forecast false precision | Show assumptions and ranges; label projections |
-| Android packaging instability | Packaging spike at the start of Phase 7; pinned Flet version |
+| Android packaging instability | Packaging spike at the start of Phase 8; pinned Flet version |
 | Personal data leakage | Synthetic fixtures; secret scanning; RLS in Stage 2 |
 
 ## 14. Next Step
 
-Phase 5: deterministic forecasting and goals (completes v1). Do not start forecasting until imported balance-sheet totals reconcile exactly to the workbook fixture.
+v1 is complete with Phase 5. Next: use it monthly; then Phase 6 (stochastic forecasting).

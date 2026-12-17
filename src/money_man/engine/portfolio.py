@@ -12,7 +12,7 @@ difference  = positions total - the account's latest balance-sheet balance
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_EVEN, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_EVEN, Decimal
 
 from ..models.money import round_to_minor
 
@@ -32,6 +32,8 @@ class PositionRow:
     price: Decimal | None
     price_date: date | None
     expense_ratio: Decimal | None = None
+    quote_price: Decimal | None = None  # as quoted, in quote_currency (fetched prices)
+    quote_currency: str | None = None
 
     @property
     def value_minor(self) -> int:
@@ -85,7 +87,7 @@ class AccountPortfolio:
 
     @property
     def missing_prices(self) -> tuple[str, ...]:
-        return tuple(p.instrument_id for p in self.positions if p.price is None)
+        return tuple(p.instrument_id for p in self.positions if p.price is None and p.quantity)
 
     @property
     def oldest_price(self) -> date | None:
@@ -138,3 +140,161 @@ def portfolios(
             )
         )
     return result
+
+
+@dataclass(frozen=True)
+class Backtest:
+    """Today's units valued at past month-end prices (CHF)."""
+
+    points: tuple[tuple[date, int], ...]  # (latest price date of the month, value), oldest first
+    limited_by: str | None  # the instrument whose history starts last, if it set the start
+
+
+def backtest(units: dict[str, Decimal], history: dict[str, list[tuple[date, Decimal]]]) -> Backtest:
+    """Value ``units`` in every month in which each instrument has a price (its last one in
+    that month). Months before an instrument's first price are left out, not valued without
+    it."""
+    held = {i: q for i, q in units.items() if q}
+    monthly: dict[str, dict[str, tuple[date, Decimal]]] = {}
+    for instrument_id in held:
+        months: dict[str, tuple[date, Decimal]] = {}
+        for day, price in history.get(instrument_id, []):
+            months[day.isoformat()[:7]] = (day, price)
+        monthly[instrument_id] = months
+    if not held or any(not months for months in monthly.values()):
+        return Backtest((), None)
+    firsts = {i: min(months) for i, months in monthly.items()}
+    start = max(firsts.values())
+    every = sorted({m for months in monthly.values() for m in months if m >= start})
+    points = []
+    for month in every:
+        if not all(month in monthly[i] for i in held):
+            continue
+        day = max(monthly[i][month][0] for i in held)
+        value = sum(held[i] * monthly[i][month][1] for i in held)
+        points.append((day, round_to_minor(value)[0]))
+    earliest = min(firsts.values())
+    limited = max(firsts, key=lambda i: firsts[i]) if start > earliest else None
+    return Backtest(tuple(points), limited)
+
+
+# --- Trades: money in and out, and value change ---------------------------------------------
+
+
+@dataclass(frozen=True)
+class Trade:
+    """A buy (units > 0, cash in) or sell (units < 0, cash out) recorded in the app."""
+
+    id: str
+    account_id: str
+    instrument_id: str
+    trade_date: date
+    units: Decimal
+    cash_minor: int  # CHF put in (+, cost of a buy) or taken out (-, proceeds of a sale)
+    cost_basis_change_minor: int
+
+
+@dataclass(frozen=True)
+class PeriodSplit:
+    """A balance change split into money in or out and value change.
+
+    The return is Modified Dietz: the value change over the starting balance plus each flow
+    weighted by the share of the period it was invested."""
+
+    start: date
+    end: date
+    start_minor: int
+    end_minor: int
+    net_flow_minor: int  # buys - sales
+    bought_minor: int
+    sold_minor: int  # proceeds, positive
+    weighted_capital_minor: int
+
+    @property
+    def value_change_minor(self) -> int:
+        return self.end_minor - self.start_minor - self.net_flow_minor
+
+    @property
+    def value_return(self) -> Decimal | None:
+        if self.weighted_capital_minor <= 0:
+            return None
+        return Decimal(self.value_change_minor) / Decimal(self.weighted_capital_minor)
+
+
+def split_period(
+    start: date, end: date, start_minor: int, end_minor: int, trades: Iterable[Trade]
+) -> PeriodSplit:
+    """Trades after ``start`` up to and including ``end`` are this period's flows."""
+    length = (end - start).days
+    inside = [t for t in trades if start < t.trade_date <= end]
+    weighted = Decimal(start_minor)
+    for t in inside:
+        share = Decimal((end - t.trade_date).days) / length if length else Decimal(0)
+        weighted += t.cash_minor * share
+    return PeriodSplit(
+        start,
+        end,
+        start_minor,
+        end_minor,
+        sum(t.cash_minor for t in inside),
+        sum(t.cash_minor for t in inside if t.cash_minor > 0),
+        -sum(t.cash_minor for t in inside if t.cash_minor < 0),
+        int(weighted.to_integral_value()),
+    )
+
+
+UNIT_PLACES = Decimal("0.001")  # key4 fund units are kept to three decimals
+RULE_TOLERANCE = Decimal("0.0001")
+
+
+@dataclass(frozen=True)
+class RulePart:
+    """One fund's share of a purchase made by the account's allocation rule."""
+
+    instrument_id: str
+    cost_minor: int
+    units: Decimal
+
+
+def split_by_rule(
+    amount_minor: int, rule: list[tuple[str, Decimal, Decimal, bool]]
+) -> tuple[list[RulePart], int]:
+    """Split money put into an account by its allocation rule (the positions' target
+    weights; new money only, nothing is rebalanced).
+
+    ``rule``: (instrument, weight, CHF price, whole units only). The weights add up to 1.
+    Each fund gets weight x amount (in centimes, the last fund takes the rounding) and
+    units = its money / price, down to 0.001 unit. A fund bought in whole units only (an
+    ETF) gets whole units; what they leave is returned as cash, kept in the account.
+    Returns (the parts with units, the cash left).
+    """
+    if amount_minor <= 0:
+        raise ValueError("The amount to invest must be positive.")
+    if not rule:
+        raise ValueError("This account has no allocation rule.")
+    if abs(sum(w for _, w, _, _ in rule) - 1) > RULE_TOLERANCE:
+        raise ValueError("The allocation rule does not add up to 100 %.")
+    parts: list[RulePart] = []
+    cash = 0
+    given = 0
+    for index, (instrument_id, weight, price, whole) in enumerate(rule):
+        if price <= 0:
+            raise ValueError(f"No price for {instrument_id}.")
+        money = (
+            amount_minor - given
+            if index == len(rule) - 1
+            else int((amount_minor * weight).to_integral_value(ROUND_HALF_EVEN))
+        )
+        given += money
+        if whole:
+            units = (Decimal(money) / 100 / price).to_integral_value(ROUND_DOWN)
+            cost = round_to_minor(units * price)[0]
+            cash += money - cost
+        else:
+            units = (Decimal(money) / 100 / price).quantize(UNIT_PLACES, ROUND_DOWN)
+            cost = money
+        if units > 0:
+            parts.append(RulePart(instrument_id, cost, units))
+        else:
+            cash += cost
+    return parts, cash

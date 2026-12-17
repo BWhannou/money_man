@@ -47,9 +47,15 @@ transfers, prices, and equity-plan cycles only, plus the expected totals the tes
    each row matched to a recorded transfer of the same account, direction, and amount up to
    4 days apart. One import batch per file; "Undo" removes its rows.
 
-A card repayment arrives as money into the card account. Mark it as a transfer from the
-paying account: an existing matching transfer is reused, otherwise one is recorded, and the
-paying account's line is linked too if its statement was imported.
+6. Into a credit-card account, money in (repayments, cashback) is marked excluded, neither
+   income nor expense. Kept as they are: a credit linked to a transfer, and a refund that a
+   rule puts in an expense category (it lowers spending). "Count as income or spending" on
+   Transactions undoes it for one row. Migration 013 applied the same rule to the card
+   credits imported before.
+
+A card repayment can also be marked as a transfer from the paying account: an existing
+matching transfer is reused, otherwise one is recorded, and the paying account's line is
+linked too if its statement was imported.
 
 ## Budget import (`money-man-import-budget`)
 
@@ -70,6 +76,43 @@ dividend equivalents; `shares`/`Award` = delivery at vesting. Nothing outstandin
 vested if the vesting date has passed, forfeited otherwise. The preview shows, per plan year,
 shares bought and still restricted, matched, dividend equivalents, delivered, and the
 measured withholding. The commit replaces the plan, after a backup.
+
+The export also gives the employer-shares balance: the outstanding plus available quantities
+of the `shares` rows (purchases and delivered shares; RSUs are not counted, as they are not
+shares yet) times the UBS share price, fetched from Yahoo (`UBSG.SW`) during the import and
+saved with it. If Yahoo cannot be reached, the latest stored price is used, then the
+export's own price, and the preview says which. The preview shows that value next to the
+balance-sheet amount, and the commit records it as the account's balance on the day of the
+export month's update: the latest snapshot in that month, or the export date if the month
+has none. So a fresh export each month updates the new month's balance sheet.
+`--keep-balance` (or unticking the box on the screen) leaves the balance alone.
+
+## Payslip import (`money-man-import-payslip`, Cash flow screen "Import payslips")
+
+Reads UBS payslip PDFs ("Décompte de paie"). Only the pay lines below the "Libellé" column
+header and the pay month in the title are read: the name, address, personnel number and bank
+account are never read or stored. From the summary lines: `BRUT` (gross), `Charges sociales`
+(of which `Plan de rentes`, the pillar 2 contribution), `Impôt à la source` less `Impôt à la
+source payé` (the month's withholding tax), `Contribution salaire EP` and `Contribution Cash A. EP` (equity plan, from salary and as a cash buy-in),
+`Indemnités et retenues` (any rest is "other"), `Net à payer` and its value date. The
+importer checks gross - social charges - deductions = net pay and refuses a payslip that does
+not add up. The preview lists each month; the commit (after a backup) stores them. A new
+payslip supersedes the one stored for its month (for example a corrected payslip), and the
+preview and the result say which months are replaced. Of several files for one month in the
+same import, the last one is kept.
+
+## SCPI income (Cash flow screen, ⋮ "Add SCPI income")
+
+Each distribution is entered by hand when it arrives: the date and the amount in EUR. It is
+valued in CHF at the EUR/CHF close of its month (Yahoo history, `EURCHF=X`), else at the
+latest stored rate (the message says so), or at a rate typed in the form. The form lists the
+latest distributions, each with a delete button. The same date and amount are stored once.
+
+Past distributions can be imported once from the workbook with `money-man-import-scpi-income`, which
+reads the distributions table of the workbook's `snapshots` sheet (columns `dateOp`, `label`,
+`amount`, in EUR) and values each in CHF at the EUR/CHF close of its month (Yahoo history,
+`EURCHF=X`), else at the latest stored rate (the preview says so). Distributions already
+stored are kept, so it can be re-run after adding a row to the workbook.
 
 ## Equity sale import (`money-man-import-equity-sale`, Equity plan screen)
 
@@ -93,8 +136,58 @@ employer share (UBSG) is left to the equity plan; rows without units and without
 skipped. The preview compares the total with the chosen account's balance; `--account` and
 `--as-of` (price date) apply on `--commit`, which replaces that account's positions.
 
+## UBS positions export (Investments screen, "Import UBS export")
+
+In UBS e-banking, export each portfolio's positions (CSV; a key4 pot, a custody account).
+One or more files at once. Each portfolio goes into an account, chosen once and remembered
+(setting `ubs.portfolio.<number>`). Each security is matched with an instrument the app
+knows: by ISIN; by the symbol Yahoo's search gives for the ISIN (a ticker such as `VT`); by
+the same number of units in the account; else a new instrument named by its ISIN. The
+preview shows each match, units and cost before and after.
+
+The import sets each position's units and cost to UBS's (cost value in CHF, whole francs),
+keeps the allocation rules and asset classes, sets a fund no longer listed to 0 units, and
+keeps the fund account's cash as `CASH-CHF`. UBS's price is stored on its date unless one
+is already there (a foreign security at the export's exchange rate). A backup is made first.
+The import is recorded per account (`import_batches`, format `ubs_positions`): the accounts
+table shows the date, and December's checklist asks for this year's export. Between
+exports, units come from purchases (by the rule or by hand): estimates the export corrects.
+
+## Real-estate import (`money-man-import-real-estate`, Real estate screen)
+
+Reads the workbook's Amortization sheet (loan amount, annual rate, total term, deferral, monthly
+insurance, and the first schedule date) and, on the Balance sheet, the values next to
+"Haircut" (the multiplier 0.945 means a 5.5 % haircut), "Valeur de retrait" and "Number of
+shares", the row whose loan cell refers to the Amortization sheet (asset name in column A,
+loan name left of the loan cell), and the linked EUR/CHF rate. The preview compares the
+computed CHF values with the balance sheet's. The commit stores the holding, the loan terms,
+and the rate, after a backup; the accounts are matched by name.
+
 ## Snapshots
 
 For accounts without transaction detail, users enter the current value. Consecutive
 snapshots derive an estimated net balance change. The UI must label the result as an
 estimate and exclude it from exact transaction totals until reconciled.
+
+## Price fetch (`money-man-fetch-prices`, Investments screen "Fetch prices (Yahoo)")
+
+Fetches the latest daily close from Yahoo Finance for the held positions, the FX rates
+(`EURCHF` and the like) and the employer share. Only the ticker symbols are sent. Each
+instrument remembers the Yahoo symbol it was found under; without one, the SIX listing
+`<ID>.SW` is tried before the bare `<ID>` (a bare European ETF ticker can be an unrelated US
+security), and FX instruments use `<ID>=X`. Quotes in another currency are converted with
+Yahoo's `<CUR>CHF=X` rate of the same fetch (pence are divided by 100). The preview shows
+Yahoo's name, the close, the CHF price and the change since the stored price, and warns
+about moves above 15 %, often a wrong listing. Correct a symbol with
+`--symbol ID=SYMBOL` or the dialog's "Symbol corrections". Saving writes the prices dated by
+the close, source `yahoo`; balances are then set with Monthly update or the "Set the balance" button of the
+Investments or Equity plan screen.
+
+"Fetch price history (Yahoo, 5 years)" on the Investments screen stores the last close of
+each month for the account's held positions, converted to CHF at the same month's
+`<CUR>CHF=X` close. It feeds the chart "Today's units at past prices": the units held today
+at each month's prices, from the first month in which every held instrument has a price
+(the chart names the instrument whose history starts last). Above it, "Quarterly change in
+value" shows the relative change of the account's balance per quarter, and "Money in and out
+versus value change" splits it from the day trades are recorded in the app (see
+[monthly_routine.md](monthly_routine.md)).

@@ -108,3 +108,15 @@ def loaded_database(tmp_path: Path, fixture_data: dict[str, Any]):
         database.migrate()
         load_fixture(database, fixture_data)
         yield database
+
+
+@pytest.fixture(autouse=True)
+def offline_yahoo(monkeypatch):
+    """No test reaches Yahoo Finance: yfinance fails as if offline unless a test passes its
+    own fake ``fetch``."""
+    import yfinance
+
+    def offline(*args, **kwargs):
+        raise ConnectionError("tests run offline")
+
+    monkeypatch.setattr(yfinance, "Ticker", offline)

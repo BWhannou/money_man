@@ -449,6 +449,488 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         CREATE INDEX idx_equity_plan_sale_lots_year ON equity_plan_sale_lots(plan_year);
         """,
     ),
+    (
+        "008_real_estate_and_loans",
+        """
+        -- A real-estate holding valued from units x unit value less a liquidity haircut (SCPI
+        -- shares: the withdrawal value). Decimals as text; amounts in ``currency``, converted
+        -- to CHF with the latest price of the instrument '<currency>CHF' (CHF per unit).
+        CREATE TABLE real_estate_holdings (
+            account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            units TEXT NOT NULL,
+            unit_value TEXT NOT NULL,
+            currency TEXT NOT NULL DEFAULT 'CHF',
+            haircut TEXT NOT NULL DEFAULT '0',
+            value_date TEXT,
+            purchase_unit_price TEXT,
+            purchase_date TEXT,
+            loan_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- Terms of an amortizing loan (deferral months capitalize interest); the schedule is
+        -- computed, not stored.
+        CREATE TABLE loans (
+            account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+            currency TEXT NOT NULL DEFAULT 'CHF',
+            principal TEXT NOT NULL,
+            annual_rate TEXT NOT NULL,
+            term_months INTEGER NOT NULL CHECK (term_months > 0),
+            deferral_months INTEGER NOT NULL DEFAULT 0
+                CHECK (deferral_months >= 0 AND deferral_months < term_months),
+            start_date TEXT NOT NULL,
+            monthly_insurance TEXT NOT NULL DEFAULT '0',
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        """,
+    ),
+    (
+        "009_quote_symbols",
+        """
+        -- The Yahoo Finance symbol an instrument's price is fetched under (e.g. NUCL.SW).
+        ALTER TABLE instruments ADD COLUMN quote_symbol TEXT;
+        """,
+    ),
+    (
+        "010_quote_prices",
+        """
+        -- A fetched price as quoted (e.g. 144.65 USD) next to its CHF value in ``price``.
+        ALTER TABLE prices ADD COLUMN quote_price TEXT;
+        ALTER TABLE prices ADD COLUMN quote_currency TEXT;
+        """,
+    ),
+    (
+        "011_investment_trades",
+        """
+        -- Buys and sells recorded in the app: the cash that went into (positive) or out of
+        -- (negative) an investment account, so a change in its balance splits into money
+        -- in or out and value change. ``cost_basis_change_minor`` is what the trade added
+        -- to (buy) or removed from (sell) the cost basis, so a trade can be undone exactly.
+        -- ``transfer_id``: the transfer recorded with it, from the account that paid (buy) or
+        -- into the account that received the proceeds (sell), if one was named.
+        CREATE TABLE investment_trades (
+            id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL REFERENCES accounts(id),
+            instrument_id TEXT NOT NULL REFERENCES instruments(id),
+            trade_date TEXT NOT NULL,
+            units TEXT NOT NULL,
+            cash_minor INTEGER NOT NULL,
+            cost_basis_change_minor INTEGER NOT NULL,
+            transfer_id TEXT REFERENCES transfers(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE INDEX idx_investment_trades_account ON investment_trades(account_id, trade_date);
+
+        -- Trades are recorded from this day on: earlier quarters have no split.
+        INSERT OR IGNORE INTO settings(key, value)
+            VALUES ('investments.trades_tracked_from', date('now'));
+        """,
+    ),
+    (
+        "012_payslips_and_income",
+        """
+        -- One payslip per month: amounts in centimes, deductions positive. No name, address,
+        -- personnel number or bank account is stored. gross - social - tax - equity - other
+        -- = net pay (checked by the importer).
+        CREATE TABLE payslips (
+            pay_month TEXT PRIMARY KEY,  -- YYYY-MM
+            pay_date TEXT,
+            gross_minor INTEGER NOT NULL,
+            social_minor INTEGER NOT NULL,  -- social charges, pension included
+            pension_minor INTEGER NOT NULL,  -- employee pillar 2 contribution (saved)
+            tax_minor INTEGER NOT NULL,  -- withholding tax of the month
+            equity_minor INTEGER NOT NULL,  -- equity-plan contribution (saved)
+            other_minor INTEGER NOT NULL DEFAULT 0,
+            net_pay_minor INTEGER NOT NULL,
+            source_ref TEXT NOT NULL,
+            CHECK (gross_minor - social_minor - tax_minor - equity_minor - other_minor
+                   = net_pay_minor)
+        );
+
+        -- Income received outside the payslip, e.g. the SCPI's quarterly distributions:
+        -- the amount as received and its CHF value at the month's exchange rate.
+        CREATE TABLE income_receipts (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL CHECK (kind IN ('scpi_distribution')),
+            receipt_date TEXT NOT NULL,
+            amount TEXT NOT NULL,
+            currency TEXT NOT NULL,
+            chf_minor INTEGER NOT NULL,
+            fx_rate TEXT,
+            source TEXT NOT NULL,
+            UNIQUE (kind, receipt_date, amount)
+        );
+        """,
+    ),
+    (
+        "013_ignore_card_credits",
+        """
+        -- Money into a credit card (mostly repayments) is neither income nor expense by
+        -- default. Kept as they are: credits linked to a transfer and refunds in an expense
+        -- category. New imports do the same (Repository.commit_statement).
+        UPDATE transactions SET excluded = 1, updated_at = CURRENT_TIMESTAMP
+        WHERE direction = 'inflow' AND transfer_id IS NULL AND excluded = 0
+          AND account_id IN (SELECT id FROM accounts WHERE account_type = 'credit_card')
+          AND (category_id IS NULL
+               OR category_id IN (SELECT id FROM categories WHERE kind = 'income'));
+        """,
+    ),
+    (
+        "014_fixed_costs",
+        """
+        -- Costs paid outside the credit card (rent, phone, subscriptions) and income tax
+        -- under ordinary taxation. Entered once; due every 1, 3 or 12 months from
+        -- start_month (YYYY-MM) until end_month. A new amount from a month ends the old row
+        -- the month before and starts a new one, so past months keep their amounts.
+        CREATE TABLE fixed_costs (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            kind TEXT NOT NULL CHECK (kind IN ('spending', 'tax')),
+            amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+            frequency TEXT NOT NULL CHECK (frequency IN ('monthly', 'quarterly', 'yearly')),
+            start_month TEXT NOT NULL,
+            end_month TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (end_month IS NULL OR end_month >= start_month)
+        );
+        """,
+    ),
+    (
+        "015_fixed_cost_categories",
+        """
+        -- Fixed costs get a category (spending only: engine.fixed_costs.CATEGORIES) and a
+        -- third kind, saving (pillar 3a and other fixed saving, shown as saved). SQLite
+        -- cannot change a CHECK, so the table is rebuilt; rows entered before get a category
+        -- from their name, to be corrected on the Budget screen if wrong.
+        CREATE TABLE fixed_costs_new (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            kind TEXT NOT NULL CHECK (kind IN ('spending', 'tax', 'saving')),
+            category TEXT,
+            amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+            frequency TEXT NOT NULL CHECK (frequency IN ('monthly', 'quarterly', 'yearly')),
+            start_month TEXT NOT NULL,
+            end_month TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (end_month IS NULL OR end_month >= start_month),
+            CHECK ((kind = 'spending') = (category IS NOT NULL))
+        );
+        INSERT INTO fixed_costs_new(id, name, kind, category, amount_minor, frequency,
+            start_month, end_month, created_at)
+        SELECT id, name, kind,
+            CASE
+                WHEN kind <> 'spending' THEN NULL
+                WHEN lower(name) LIKE '%moto%' THEN 'Moto insurance'
+                WHEN lower(name) LIKE '%health%' OR lower(name) LIKE '%sant%'
+                    OR lower(name) LIKE '%lamal%' OR lower(name) LIKE '%maladie%'
+                    THEN 'Health insurance'
+                WHEN lower(name) LIKE '%insurance%' OR lower(name) LIKE '%assurance%'
+                    THEN 'Other insurance'
+                WHEN lower(name) LIKE '%phone%' OR lower(name) LIKE '%wifi%'
+                    OR lower(name) LIKE '%internet%' OR lower(name) LIKE '%mobile%'
+                    OR lower(name) LIKE '%salt%' OR lower(name) LIKE '%swisscom%'
+                    OR lower(name) LIKE '%sunrise%' THEN 'Telecom'
+                WHEN lower(name) LIKE '%rent%' OR lower(name) LIKE '%loyer%'
+                    OR lower(name) LIKE '%charges%' OR lower(name) LIKE '%electric%'
+                    OR lower(name) LIKE '%serafe%' THEN 'Housing'
+                WHEN lower(name) LIKE '%transport%' OR lower(name) LIKE '%sbb%'
+                    OR lower(name) LIKE '%cff%' OR lower(name) LIKE '%parking%'
+                    THEN 'Transport'
+                ELSE 'Subscriptions'
+            END,
+            amount_minor, frequency, start_month, end_month, created_at
+        FROM fixed_costs;
+        DROP TABLE fixed_costs;
+        ALTER TABLE fixed_costs_new RENAME TO fixed_costs;
+        """,
+    ),
+    (
+        "016_cash_projection",
+        """
+        -- Cash projection (docs/cash_projection.md). A fixed cost is paid on a day of the
+        -- month (a day past the month's end falls on its last day). Planned flows: one-off
+        -- amounts in or out of the projected cash account (e.g. the final tax bill).
+        ALTER TABLE fixed_costs ADD COLUMN day_of_month INTEGER NOT NULL DEFAULT 1
+            CHECK (day_of_month BETWEEN 1 AND 31);
+        CREATE TABLE planned_flows (
+            id TEXT PRIMARY KEY,
+            flow_date TEXT NOT NULL,
+            label TEXT NOT NULL CHECK (length(trim(label)) > 0),
+            amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+            direction TEXT NOT NULL CHECK (direction IN ('inflow', 'outflow')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX idx_planned_flows_date ON planned_flows(flow_date);
+        """,
+    ),
+    (
+        "017_forecast",
+        """
+        -- Deterministic forecast (ROADMAP Phase 5, docs/forecast.md).
+        -- Valuation method per account (default from its type, editable): interest,
+        -- equities, employer_shares, pension_2, pension_3a, property, loan, flat.
+        -- annual_rate: decimal text, e.g. '0.03'; NULL = the scenario's rate for the method
+        -- (for interest: the rate in the account's name, else 0).
+        CREATE TABLE account_valuation (
+            account_id TEXT PRIMARY KEY REFERENCES accounts(id),
+            method TEXT NOT NULL CHECK (method IN ('interest', 'equities', 'employer_shares',
+                'pension_2', 'pension_3a', 'property', 'loan', 'flat')),
+            annual_rate TEXT,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        -- A fixed cost of type saving is paid into an account (pillar 3a, a pot).
+        ALTER TABLE fixed_costs ADD COLUMN target_account_id TEXT REFERENCES accounts(id);
+        -- Goals: two metrics more (an increase or a growth over a period from period_start),
+        -- and a stretch target. The table is empty before this migration.
+        DROP TABLE goals;
+        CREATE TABLE goals (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            metric TEXT NOT NULL CHECK (metric IN ('net_worth', 'net_worth_increase',
+                'account_balance', 'account_growth', 'debt_balance')),
+            account_id TEXT REFERENCES accounts(id),
+            target_minor INTEGER NOT NULL,
+            stretch_minor INTEGER,
+            period_start TEXT,
+            deadline TEXT,
+            note TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (metric NOT IN ('account_balance', 'account_growth', 'debt_balance')
+                OR account_id IS NOT NULL),
+            CHECK (metric NOT IN ('net_worth_increase', 'account_growth')
+                OR period_start IS NOT NULL)
+        );
+        """,
+    ),
+    (
+        "018_forecast_runs",
+        """
+        -- The baseline forecast as made on each monthly update (docs/goals.md, "Trusting the
+        -- forecast"): one per balance-sheet date, remade while that balance sheet is the
+        -- latest, then frozen. assumptions: JSON as the setting forecast.assumptions.
+        -- months: JSON {"opening_net_worth": n, "months": [[YYYY-MM, net worth, income,
+        -- spending, valuation change], ...]}, amounts in centimes, 24 months.
+        CREATE TABLE forecast_runs (
+            id TEXT PRIMARY KEY,
+            snapshot_date TEXT NOT NULL UNIQUE,
+            made_on TEXT NOT NULL,
+            assumptions TEXT NOT NULL,
+            months TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        """,
+    ),
+    (
+        "019_goals_by_year",
+        """
+        -- Goals by calendar year, effort metrics, and the plan of each yearly goal
+        -- (docs/goals.md). year: the goal runs from 1 January to 31 December of it; NULL: a
+        -- long-term goal. category: the spending category of spending_cap (NULL: all
+        -- spending) and money_given. saving_rate targets are in hundredths of a percent.
+        CREATE TABLE goals_019 (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            metric TEXT NOT NULL CHECK (metric IN ('net_worth', 'net_worth_increase',
+                'account_balance', 'account_growth', 'debt_balance', 'invested', 'saved',
+                'saving_rate', 'spending_cap', 'money_given')),
+            account_id TEXT REFERENCES accounts(id),
+            category TEXT,
+            year INTEGER,
+            target_minor INTEGER NOT NULL,
+            stretch_minor INTEGER,
+            period_start TEXT,
+            deadline TEXT,
+            note TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (metric NOT IN ('account_balance', 'account_growth', 'debt_balance')
+                OR account_id IS NOT NULL),
+            CHECK (metric NOT IN ('net_worth_increase', 'account_growth')
+                OR period_start IS NOT NULL),
+            CHECK (metric NOT IN ('invested', 'saved', 'saving_rate', 'spending_cap',
+                'money_given') OR year IS NOT NULL),
+            CHECK (metric <> 'money_given' OR category IS NOT NULL)
+        );
+        INSERT INTO goals_019(id, name, metric, account_id, year, target_minor, stretch_minor,
+            period_start, deadline, note, created_at)
+        SELECT id, name, metric, account_id,
+            CASE WHEN substr(deadline, 6) = '12-31'
+                AND (period_start IS NULL OR period_start = substr(deadline, 1, 4) || '-01-01')
+                THEN CAST(substr(deadline, 1, 4) AS INTEGER) END,
+            target_minor, stretch_minor, period_start, deadline, note, created_at
+        FROM goals;
+        DROP TABLE goals;
+        ALTER TABLE goals_019 RENAME TO goals;
+
+        -- One plan per yearly goal in use (active = 1); earlier ones kept (active = 0).
+        -- months: JSON [[YYYY-MM, share of the way, forecast saving since the start or
+        -- null], ...] for the year's month-ends after from_snapshot_date's month.
+        CREATE TABLE goal_plans (
+            id TEXT PRIMARY KEY,
+            goal_id TEXT NOT NULL REFERENCES goals(id),
+            year INTEGER NOT NULL,
+            made_on TEXT NOT NULL,
+            from_snapshot_date TEXT NOT NULL,
+            start_change_minor INTEGER NOT NULL,
+            months TEXT NOT NULL,
+            linear INTEGER NOT NULL CHECK (linear IN (0, 1)),
+            reason TEXT,
+            active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX goal_plans_goal ON goal_plans(goal_id, active);
+        """,
+    ),
+    (
+        "020_goal_role_shares",
+        """
+        -- The three roles of the cash flow statement (docs/cash_flow.md): goals on the
+        -- investment share and the spending share of after-tax income, besides the saving
+        -- share (saving_rate). goal_plans references goals, so both are rebuilt.
+        CREATE TABLE goals_020 (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            metric TEXT NOT NULL CHECK (metric IN ('net_worth', 'net_worth_increase',
+                'account_balance', 'account_growth', 'debt_balance', 'invested', 'saved',
+                'saving_rate', 'investment_rate', 'spending_rate', 'spending_cap',
+                'money_given')),
+            account_id TEXT REFERENCES accounts(id),
+            category TEXT,
+            year INTEGER,
+            target_minor INTEGER NOT NULL,
+            stretch_minor INTEGER,
+            period_start TEXT,
+            deadline TEXT,
+            note TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (metric NOT IN ('account_balance', 'account_growth', 'debt_balance')
+                OR account_id IS NOT NULL),
+            CHECK (metric NOT IN ('net_worth_increase', 'account_growth')
+                OR period_start IS NOT NULL),
+            CHECK (metric NOT IN ('invested', 'saved', 'saving_rate', 'investment_rate',
+                'spending_rate', 'spending_cap', 'money_given') OR year IS NOT NULL),
+            CHECK (metric <> 'money_given' OR category IS NOT NULL)
+        );
+        INSERT INTO goals_020(id, name, metric, account_id, category, year, target_minor,
+            stretch_minor, period_start, deadline, note, created_at)
+        SELECT id, name, metric, account_id, category, year, target_minor, stretch_minor,
+            period_start, deadline, note, created_at
+        FROM goals;
+        CREATE TABLE goal_plans_020 (
+            id TEXT PRIMARY KEY,
+            goal_id TEXT NOT NULL REFERENCES goals_020(id),
+            year INTEGER NOT NULL,
+            made_on TEXT NOT NULL,
+            from_snapshot_date TEXT NOT NULL,
+            start_change_minor INTEGER NOT NULL,
+            months TEXT NOT NULL,
+            linear INTEGER NOT NULL CHECK (linear IN (0, 1)),
+            reason TEXT,
+            active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        INSERT INTO goal_plans_020 SELECT id, goal_id, year, made_on, from_snapshot_date,
+            start_change_minor, months, linear, reason, active, created_at FROM goal_plans;
+        DROP TABLE goal_plans;
+        DROP TABLE goals;
+        ALTER TABLE goals_020 RENAME TO goals;
+        ALTER TABLE goal_plans_020 RENAME TO goal_plans;
+        CREATE INDEX goal_plans_goal ON goal_plans(goal_id, active);
+        """,
+    ),
+    (
+        "021_planned_payment_plans",
+        """
+        -- Planned payments in instalments (docs/cash_projection.md): the payments of one plan
+        -- share a plan_id (a one-off is a plan of one payment); an estimated plan's amounts
+        -- may still change. Still counted only in the cash projection and the forecast.
+        ALTER TABLE planned_flows ADD COLUMN plan_id TEXT;
+        UPDATE planned_flows SET plan_id = id;
+        ALTER TABLE planned_flows ADD COLUMN estimated INTEGER NOT NULL DEFAULT 0
+            CHECK (estimated IN (0, 1));
+        CREATE INDEX idx_planned_flows_plan ON planned_flows(plan_id, flow_date);
+        """,
+    ),
+    (
+        "022_market_history",
+        """
+        -- Long monthly market series for the employer-share risk (docs/employer_risk.md):
+        -- the share's total return, a world index, USD/CHF. Values as fetched (a level or a
+        -- rate), replaced whole at each update; not prices of anything held.
+        CREATE TABLE market_history (
+            series TEXT NOT NULL,
+            month TEXT NOT NULL CHECK (month GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'),
+            value TEXT NOT NULL,
+            source TEXT NOT NULL,
+            fetched_on TEXT NOT NULL,
+            PRIMARY KEY (series, month)
+        );
+        """,
+    ),
+    (
+        "023_one_snapshot_per_month",
+        """
+        -- One balance-sheet snapshot per month (docs/data_dictionary.md). A month with several
+        -- keeps its latest; that one's carried balances take the latest earlier balance of
+        -- the month, so balances typed earlier in the month are kept. The month's forecast
+        -- run and goal plans follow the kept date. migrate() backs the database up first.
+        CREATE TEMP TABLE merged_023 AS
+            SELECT s.id AS old_id, s.snapshot_date AS old_date,
+                   k.id AS keep_id, k.snapshot_date AS keep_date
+            FROM balance_snapshots s
+            JOIN (SELECT substr(snapshot_date, 1, 7) AS month, MAX(snapshot_date) AS last
+                  FROM balance_snapshots GROUP BY month HAVING COUNT(*) > 1) m
+                ON substr(s.snapshot_date, 1, 7) = m.month
+            JOIN balance_snapshots k ON k.snapshot_date = m.last
+            WHERE s.snapshot_date < m.last;
+        CREATE TEMP TABLE earlier_023 AS
+            SELECT m.keep_id, e.account_id, e.amount_minor, e.source, e.note
+            FROM merged_023 m JOIN balance_entries e ON e.snapshot_id = m.old_id
+            WHERE m.old_date = (
+                SELECT MAX(m2.old_date) FROM merged_023 m2
+                JOIN balance_entries e2 ON e2.snapshot_id = m2.old_id
+                WHERE m2.keep_id = m.keep_id AND e2.account_id = e.account_id
+            );
+        UPDATE balance_entries
+            SET amount_minor = x.amount_minor, source = x.source, note = x.note
+            FROM earlier_023 x
+            WHERE balance_entries.snapshot_id = x.keep_id
+              AND balance_entries.account_id = x.account_id
+              AND balance_entries.source = 'carried';
+        INSERT INTO balance_entries(snapshot_id, account_id, amount_minor, source, note)
+            SELECT x.keep_id, x.account_id, x.amount_minor, x.source, x.note FROM earlier_023 x
+            WHERE NOT EXISTS (SELECT 1 FROM balance_entries e
+                              WHERE e.snapshot_id = x.keep_id AND e.account_id = x.account_id);
+        DELETE FROM forecast_runs
+            WHERE snapshot_date IN (SELECT old_date FROM merged_023)
+              AND snapshot_date < (SELECT MAX(r.snapshot_date) FROM forecast_runs r
+                  WHERE substr(r.snapshot_date, 1, 7) = substr(forecast_runs.snapshot_date, 1, 7));
+        UPDATE forecast_runs
+            SET snapshot_date = (SELECT keep_date FROM merged_023
+                                 WHERE old_date = forecast_runs.snapshot_date)
+            WHERE snapshot_date IN (SELECT old_date FROM merged_023);
+        UPDATE goal_plans
+            SET from_snapshot_date = (SELECT keep_date FROM merged_023
+                                      WHERE old_date = goal_plans.from_snapshot_date)
+            WHERE from_snapshot_date IN (SELECT old_date FROM merged_023);
+        DELETE FROM balance_snapshots WHERE id IN (SELECT old_id FROM merged_023);
+        DROP TABLE earlier_023;
+        DROP TABLE merged_023;
+        CREATE UNIQUE INDEX balance_snapshots_one_per_month
+            ON balance_snapshots(substr(snapshot_date, 1, 7));
+        """,
+    ),
+    (
+        "024_instrument_isin",
+        """
+        -- An instrument's ISIN, so the UBS positions export (docs/import_workflows.md) finds
+        -- the instrument it already knows, whatever its ticker.
+        ALTER TABLE instruments ADD COLUMN isin TEXT;
+        CREATE UNIQUE INDEX instruments_isin ON instruments(isin) WHERE isin IS NOT NULL;
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")
