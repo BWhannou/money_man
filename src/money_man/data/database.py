@@ -853,6 +853,22 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         CREATE INDEX idx_planned_flows_plan ON planned_flows(plan_id, flow_date);
         """,
     ),
+    (
+        "022_market_history",
+        """
+        -- Long monthly market series for the employer-share risk (docs/employer_risk.md):
+        -- the share's total return, a world index, USD/CHF. Values as fetched (a level or a
+        -- rate), replaced whole at each update; not prices of anything held.
+        CREATE TABLE market_history (
+            series TEXT NOT NULL,
+            month TEXT NOT NULL CHECK (month GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'),
+            value TEXT NOT NULL,
+            source TEXT NOT NULL,
+            fetched_on TEXT NOT NULL,
+            PRIMARY KEY (series, month)
+        );
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

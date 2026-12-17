@@ -78,8 +78,9 @@ reconciliation with the balance sheet, the quarterly change of the account split
 in or out and value change once trades are recorded, the trades, and today's units at past
 month-end prices), **Equity plan**
 (UBS Equity Plus: return per plan year, sales, vesting calendar, amount at risk,
-concentration), **Real estate** (SCPI value after haircut, its loan's schedule and cost,
-equity in the operation),
+concentration; UBS risk: stress cases, the chance of a loss, and switching to MSCI World,
+from the share's history since 1995, docs/employer_risk.md), **Real estate** (SCPI value
+after haircut, its loan's schedule and cost, equity in the operation),
 **Transfers** (money moved between your own accounts), **Flows** (estimated saving per
 period, net of transfers), and **Data** (backup, restore, export).
 

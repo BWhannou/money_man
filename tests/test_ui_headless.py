@@ -466,6 +466,40 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
     assert "2026-08-10" in texts
     assert any(t.startswith("Plan year 2023: 27 released shares") for t in texts)
 
+    # UBS risk: the stress cases first; the history-based tables once a history is fetched.
+    from money_man.services import employer_risk
+    from money_man.ui.employer_risk_view import assumptions_dialog, fetch_history
+
+    assert "UBS risk" in texts and "Stress cases" in texts
+    assert "How likely a loss is" not in texts
+    fetch_history(context, lambda symbol, column: None)
+    assert page.last_message.startswith("No history from Yahoo for UBSG.SW")
+
+    def fake_monthly(symbol: str, column: str):
+        keys = [f"{2000 + i // 12}-{i % 12 + 1:02d}" for i in range(240)]
+        level = {"UBSG.SW": 1.0, "^990100-USD-STRD": 1.004, "CHF=X": 1.0, "URTH": 1.006}
+        swing = 0.85 if symbol == "UBSG.SW" else 1.0
+        return [
+            (k, Decimal(repr(level[symbol] ** i * (swing if i % 7 == 3 else 1))))
+            for i, k in enumerate(keys)
+        ]
+
+    fetch_history(context, fake_monthly)
+    assert page.last_message == "Price history saved: 4 series, 960 months."
+    context.show(view("Equity plan"))
+    texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
+    assert "How likely a loss is" in texts and "Switching to MSCI World, 12 months later" in texts
+    assert "Within 3 years" in texts
+    risk = context.read(employer_risk)
+    assert risk is not None and risk.dividend == pytest.approx(0.002 * 12, abs=0.001)
+    assumptions_dialog(context, risk)
+    find(page.open_alert, ft.TextField, "Months without a job").value = "12"
+    find(page.open_alert, ft.TextField, "Cost of buying the ETF (%)").value = "0.3"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message == "Assumptions saved."
+    risk = context.read(employer_risk)
+    assert risk is not None and risk.job.months == 12 and risk.buy_cost == pytest.approx(0.003)
+
 
 def test_overview_structure_charts(app) -> None:
     import flet_charts as fc

@@ -236,3 +236,38 @@ def yahoo_history(symbol: str, years: int = HISTORY_YEARS) -> History | None:
         return History(symbol, currency, month_ends(daily))
     except Exception:  # network errors, Yahoo changes: report the symbol as not found
         return None
+
+
+# --- Long monthly series (employer-share risk, docs/employer_risk.md) --------------------------
+
+MonthlyRows = list[tuple[str, Decimal]]
+FetchMonthly = Callable[[str, str], MonthlyRows | None]
+
+# series name -> (Yahoo symbol, column): only these symbols are sent.
+RISK_SERIES = {
+    "UBSG total return": ("UBSG.SW", "Adj Close"),  # CHF, dividends reinvested
+    "MSCI World (USD)": ("^990100-USD-STRD", "Close"),  # the price index
+    "USD/CHF": ("CHF=X", "Close"),
+    "URTH total return": ("URTH", "Adj Close"),  # an MSCI World ETF: measures the dividends
+}
+
+
+def yahoo_monthly(symbol: str, column: str) -> MonthlyRows | None:
+    """Monthly values of ``symbol`` over its whole history (``Close`` or ``Adj Close``), or
+    None if not found."""
+    import yfinance as yf
+
+    logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+    try:
+        frame = yf.Ticker(symbol).history(period="max", interval="1mo", auto_adjust=False)
+        if frame.empty or column not in frame:
+            return None
+        values = frame[column].dropna()
+        found: list[float] = values.tolist()
+        return [
+            (str(index)[:7], Decimal(repr(value)))
+            for index, value in zip(values.index, found, strict=True)
+            if value > 0
+        ]
+    except Exception:  # network errors, Yahoo changes: report the series as not found
+        return None

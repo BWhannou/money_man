@@ -183,6 +183,16 @@ from then on, so only later quarters are split into money in or out and value ch
 Also: `forecast.employer_pension_minor` (the employer's monthly pillar 2 contribution in
 centimes, from the pension fund's certificate; the forecast adds it to pillar 2) and
 `checklist.YYYY-MM` (JSON list of the This month steps ticked by hand in that month).
+`employer_risk.job_loss` (JSON `{"rate": 0.7, "months": 18}`: the unemployment pay and how
+long, for the Bank failure case) and `employer_risk.buy_cost` (buying the ETF, a share of the
+amount, e.g. `0.003`; absent: not counted). See docs/employer_risk.md.
+
+## Market history (schema 022)
+
+`market_history`: long monthly series for the employer-share risk, keyed by `series` and
+`month` (`YYYY-MM`): `value` (decimal string, a total-return level, an index or a rate),
+`source` (`yahoo`), `fetched_on`. A fetch replaces a whole series. Series: `UBSG total
+return`, `MSCI World (USD)`, `USD/CHF`, `URTH total return`.
 
 ## Equity plan (UBS Equity Plus)
 

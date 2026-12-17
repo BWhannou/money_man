@@ -578,6 +578,9 @@ Specification: `docs/forecast.md` (schema 017).
   assumptions folded.
 - [x] Overview: the cash reserve in months of the Cash projection's outflows (it was card
   spending only).
+- [x] Equity plan: UBS risk section (docs/employer_risk.md, schema 022): what depends on
+  UBS, three stress cases with job loss, loss odds from a block bootstrap of the share's
+  history since 1995, and switching to MSCI World over 12 months, with its costs.
 
 #### Phase 6 - Stochastic forecasting
 

@@ -143,6 +143,37 @@ class PortfolioMixin:
             for r in rows
         ]
 
+    def market_history(self, series: str) -> dict[str, float]:
+        """A stored monthly series: month -> value."""
+        rows = self.connection.execute(
+            "SELECT month, value FROM market_history WHERE series = ? ORDER BY month", (series,)
+        ).fetchall()
+        return {month: float(value) for month, value in rows}
+
+    def market_history_info(self) -> dict[str, tuple[str, str, str]]:
+        """series -> (first month, last month, fetched on)."""
+        rows = self.connection.execute(
+            "SELECT series, MIN(month), MAX(month), MAX(fetched_on) FROM market_history "
+            "GROUP BY series"
+        ).fetchall()
+        return {r[0]: (r[1], r[2], r[3]) for r in rows}
+
+    def replace_market_history(
+        self, series: str, rows: list[tuple[str, Decimal]], source: str, fetched_on: date
+    ) -> int:
+        """Replace a whole series (a fetch gives the full history again)."""
+        with self.connection:
+            self.connection.execute("DELETE FROM market_history WHERE series = ?", (series,))
+            self.connection.executemany(
+                "INSERT INTO market_history(series, month, value, source, fetched_on) "
+                "VALUES (?, ?, ?, ?, ?)",
+                [
+                    (series, month, str(value), source, fetched_on.isoformat())
+                    for month, value in rows
+                ],
+            )
+        return len(rows)
+
     def commit_prices(self, updates: list[PriceUpdate]) -> int:
         """Save fetched prices (CHF, dated by the quote's close) and remember the symbols."""
         with self.connection:

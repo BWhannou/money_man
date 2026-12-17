@@ -21,6 +21,7 @@ from ..data.portfolio_store import WITHHOLDING_KEY
 from ..engine.equity import CycleResult
 from ..models.equity_plan import EquityPlanSale
 from ..services import EquitySummary, equity_summary
+from .employer_risk_view import employer_risk_section
 from .investments_page import parse_decimal
 from .overview import GRID, TEXT_SECONDARY, tile
 from .overview_model import format_chf
@@ -138,7 +139,11 @@ def equity_page(ctx: AppContext) -> list[ft.Control]:
         )
     )
 
-    controls.append(ft.Divider(color=GRID))
+    risk = employer_risk_section(ctx)
+    if risk:
+        controls.append(ft.Divider(color=GRID, height=32))
+        controls += risk
+    controls.append(ft.Divider(color=GRID, height=32))
     controls.append(subheading("Return per plan year, at today's price"))
     controls.append(
         note(
