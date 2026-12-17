@@ -13,7 +13,8 @@ import flet as ft
 
 from ..data.repository import CARRIED, AccountRecord, EntryRow
 from ..models.account import AccountSide
-from ..services import Suggestion, record_forecast_run, suggested_balances
+from ..services.forecast import record_forecast_run
+from ..services.monthly_update import Suggestion, suggested_balances
 from .forms import parse_amount, parse_date
 from .overview import GRID, TEXT_SECONDARY
 from .overview_model import format_chf

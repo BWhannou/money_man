@@ -15,7 +15,7 @@ from money_man.data.repository import RefusedChangeError, Repository
 from money_man.engine.equity import annualize
 from money_man.models.account import AccountSide
 from money_man.models.equity_plan import AwardKind, AwardStatus, LotSource
-from money_man.services import equity_summary
+from money_man.services.investments import equity_summary
 
 AS_OF = date(2026, 12, 14)
 HEADER = (
@@ -128,7 +128,7 @@ def test_commit_sets_the_shares_balance_on_the_months_snapshot(tmp_path: Path) -
         repo.set_price("UBSG", AS_OF, Decimal("30.00"), "portal")
 
         # The monthly update suggests the plan's shares at the latest price.
-        from money_man.services import suggested_balances
+        from money_man.services.monthly_update import suggested_balances
 
         suggestion = suggested_balances(repo)[shares]
         assert suggestion.amount_minor == 60000

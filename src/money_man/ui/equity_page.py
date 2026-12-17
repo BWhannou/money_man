@@ -20,7 +20,7 @@ from ..data.market_prices import Fetch, yahoo_quote
 from ..data.portfolio_store import WITHHOLDING_KEY
 from ..engine.equity import CycleResult
 from ..models.equity_plan import EquityPlanSale
-from ..services import EquitySummary, equity_summary
+from ..services.investments import EquitySummary, equity_summary
 from .employer_risk_view import employer_risk_section
 from .investments_page import balance_button, parse_decimal
 from .overview import GRID, TEXT_SECONDARY, tile

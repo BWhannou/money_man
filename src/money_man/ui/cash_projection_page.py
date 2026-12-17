@@ -19,7 +19,7 @@ from ..engine.cash_projection import (
     Projection,
     add_months,
 )
-from ..services import (
+from ..services.cash_projection import (
     LOAN_ACCOUNT_KEY,
     PROJECTION_ACCOUNT_KEY,
     cash_projection,

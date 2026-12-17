@@ -30,7 +30,7 @@ from ..goal_board import (
     make_plans,
     spending_categories,
 )
-from ..services import GoalView
+from ..services.forecast import GoalView
 from .charts import CATEGORICAL, section
 from .forms import parse_amount, parse_date
 from .overview import GRID, TEXT_PRIMARY, TEXT_SECONDARY

@@ -5,7 +5,8 @@ import flet as ft
 from .config import database_path
 from .data.database import Database
 from .data.repository import Repository
-from .services import refresh_estimated_flows, structure_summary
+from .services.flows import refresh_estimated_flows
+from .services.structure import structure_summary
 from .ui.balance_page import balance_page
 from .ui.cash_flow_page import cash_flow_page
 from .ui.cash_projection_page import cash_projection_page

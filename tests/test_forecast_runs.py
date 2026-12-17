@@ -12,7 +12,7 @@ from money_man.engine.fixed_costs import SPENDING
 from money_man.engine.forecast import AccountState, Assumptions, ForecastInputs
 from money_man.engine.forecast_runs import RUN_MONTHS, ForecastRun, make_run
 from money_man.models.account import AccountSide
-from money_man.services import record_forecast_run
+from money_man.services.forecast import record_forecast_run
 
 TODAY = date(2026, 12, 16)
 

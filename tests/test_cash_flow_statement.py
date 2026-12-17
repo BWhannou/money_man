@@ -211,7 +211,7 @@ def test_import_payslip_and_scpi_cli(tmp_path: Path, capsys, monkeypatch) -> Non
     from openpyxl import Workbook
 
     from money_man import cli
-    from money_man.services import cash_flow_months, cash_flow_view
+    from money_man.services.cash_flow import cash_flow_months, cash_flow_view
 
     db = tmp_path / "m.sqlite3"
     pdf = tmp_path / "slip.pdf"
@@ -262,7 +262,7 @@ def test_import_payslip_and_scpi_cli(tmp_path: Path, capsys, monkeypatch) -> Non
 def test_month_inputs_use_trades_and_the_loan(tmp_path: Path) -> None:
     from money_man.engine.loan import LoanTerms
     from money_man.engine.real_estate import Loan
-    from money_man.services import month_inputs
+    from money_man.services.cash_flow import month_inputs
 
     with Database(tmp_path / "m.sqlite3") as database:
         database.migrate()
@@ -304,7 +304,7 @@ def test_vested_shares_are_income_and_unvested_ones_contingent(tmp_path: Path) -
     from test_equity_analysis import export_text
 
     from money_man.data.equity_import import parse_portfolio_details
-    from money_man.services import (
+    from money_man.services.cash_flow import (
         cash_flow_view,
         granted_shares,
         month_inputs,

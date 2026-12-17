@@ -11,7 +11,8 @@ from ..config import default_workbook_path
 from ..data.investments_import import read_investments
 from ..data.market_prices import Fetch, stage_prices, yahoo_quote
 from ..engine.portfolio import AccountPortfolio, PositionRow
-from ..services import account_portfolios, record_forecast_run
+from ..services.forecast import record_forecast_run
+from ..services.investments import account_portfolios
 from .forms import parse_amount, parse_date
 from .overview import GRID, SERIES, TEXT_SECONDARY, tile
 from .overview_model import format_chf

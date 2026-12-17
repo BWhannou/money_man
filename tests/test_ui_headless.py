@@ -302,7 +302,7 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
     from test_equity_analysis import export_text, sale_text
 
     from money_man.data.equity_sale_import import parse_sale_confirmation
-    from money_man.services import account_portfolios, equity_summary
+    from money_man.services.investments import account_portfolios, equity_summary
     from money_man.ui import equity_page
     from money_man.ui.equity_page import export_dialog, fetch_price, withholding_dialog
     from money_man.ui.investments_page import position_dialog
@@ -480,7 +480,7 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
     assert any(t.startswith("Plan year 2023: 27 released shares") for t in texts)
 
     # UBS risk: the stress cases first; the history-based tables once a history is fetched.
-    from money_man.services import employer_risk
+    from money_man.services.employer_risk import employer_risk
     from money_man.ui.employer_risk_view import assumptions_dialog, fetch_history
 
     assert "UBS risk" in texts and "Stress cases" in texts
@@ -696,7 +696,7 @@ def test_money_man_web_opens_the_browser(monkeypatch) -> None:
 
 
 def test_balance_sheet_marks_computed_accounts(app, monkeypatch) -> None:
-    from money_man.services import Suggestion
+    from money_man.services.monthly_update import Suggestion
     from money_man.ui import balance_page
 
     context, _, ids = app

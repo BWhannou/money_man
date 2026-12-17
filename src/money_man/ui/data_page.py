@@ -28,7 +28,7 @@ def data_page(ctx: AppContext) -> list[ft.Control]:
     def restore(path) -> None:
         def run() -> None:
             from ..data.repository import Repository
-            from ..services import refresh_estimated_flows
+            from ..services.flows import refresh_estimated_flows
 
             try:
                 with Database(ctx.path) as database:

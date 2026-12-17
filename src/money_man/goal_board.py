@@ -41,17 +41,15 @@ from .engine.goals import (
     SNAPSHOT_METRICS,
     Goal,
 )
-from .services import (
-    GoalView,
-    _snapshot_values,
+from .services.balances import snapshot_values
+from .services.cash_flow import (
     employer_pension_minor,
-    forecast_inputs,
-    goal_views,
     month_inputs,
     pension_account_id,
     saving_accounts,
     vested_shares,
 )
+from .services.forecast import GoalView, forecast_inputs, goal_views
 from .ui.overview_model import format_chf
 
 TOLERANCE_KEY = "goals.tolerance"
@@ -89,7 +87,7 @@ class Actuals:
     def __init__(self, repository: Repository, year: int, today: date) -> None:
         self.year = year
         self.today = today
-        self.snapshots = _snapshot_values(repository)
+        self.snapshots = snapshot_values(repository)
         self.saving_ids = saving_accounts(repository)
         self.equity_id = repository.equity_account_id()
         self.pension_id = pension_account_id(repository)

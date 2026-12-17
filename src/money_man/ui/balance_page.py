@@ -7,7 +7,9 @@ import flet as ft
 
 from ..data.repository import CARRIED, AccountRecord, EntryRow
 from ..models.account import AccountSide
-from ..services import Suggestion, record_forecast_run, suggested_balances, unvested_shares
+from ..services.cash_flow import unvested_shares
+from ..services.forecast import record_forecast_run
+from ..services.monthly_update import Suggestion, suggested_balances
 from .forms import parse_amount, parse_date
 from .monthly_update import monthly_update_dialog
 from .overview import GRID, TEXT_SECONDARY

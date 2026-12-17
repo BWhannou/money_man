@@ -18,7 +18,7 @@ from money_man.engine.goal_plan import ON_TRACK
 from money_man.engine.goals import yearly_goal
 from money_man.goal_board import goal_board, make_plans
 from money_man.models.account import AccountSide
-from money_man.services import EMPLOYER_PENSION_KEY
+from money_man.services.cash_flow import EMPLOYER_PENSION_KEY
 
 TODAY = date(2026, 12, 16)
 
@@ -218,7 +218,8 @@ def test_plan_follows_one_account_and_updates_before_the_year(repo) -> None:
 
 def test_forecast_splits_saving_and_investment(repo) -> None:
     from money_man.engine.forecast import forecast
-    from money_man.services import forecast_inputs, saving_accounts
+    from money_man.services.cash_flow import saving_accounts
+    from money_man.services.forecast import forecast_inputs
 
     repository, ids = repo
     inputs = forecast_inputs(repository, TODAY)
@@ -247,7 +248,7 @@ def test_goals_on_the_shares_of_after_tax_income(repo) -> None:
 
 
 def test_saving_is_checked_against_the_balance_sheets(repo) -> None:
-    from money_man.services import cash_flow_view
+    from money_man.services.cash_flow import cash_flow_view
 
     repository, ids = repo
     card = repository.create_account("Card", AccountSide.LIABILITY, "credit_card", "Cards")
@@ -270,7 +271,7 @@ def test_saving_is_checked_against_the_balance_sheets(repo) -> None:
 def test_a_month_without_its_payslip_is_incomplete(repo) -> None:
     import flet as ft
 
-    from money_man.services import cash_flow_view
+    from money_man.services.cash_flow import cash_flow_view
     from money_man.ui.cash_flow_view import summary_tile
 
     repository, _ = repo
@@ -304,7 +305,7 @@ def test_a_month_without_its_payslip_is_incomplete(repo) -> None:
 def test_the_card_and_the_fixed_costs_fold_their_categories(repo) -> None:
     import flet as ft
 
-    from money_man.services import cash_flow_view
+    from money_man.services.cash_flow import cash_flow_view
     from money_man.ui.cash_flow_view import statement_table
 
     repository, _ = repo

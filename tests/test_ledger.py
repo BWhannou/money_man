@@ -14,7 +14,7 @@ from money_man.data.ledger import DESCRIPTION, SOURCE_CATEGORY
 from money_man.data.repository import RefusedChangeError, Repository
 from money_man.data.statement_import import INFLOW, OUTFLOW, Statement, StatementRow
 from money_man.models.account import AccountSide
-from money_man.services import compute_flows, month_summary, refresh_estimated_flows
+from money_man.services.flows import compute_flows, month_summary, refresh_estimated_flows
 
 
 @pytest.fixture

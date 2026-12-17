@@ -19,7 +19,7 @@ from .data.repository import CARRIED, Repository
 from .engine.cash_projection import add_months, on_day
 from .engine.goals import MONTHLY_METRICS
 from .goal_board import invest_hint
-from .services import cash_projection, projection_account
+from .services.cash_projection import cash_projection, projection_account
 from .ui.overview_model import format_chf
 
 DONE, TODO, WAITING, CHECK = "done", "todo", "waiting", "check"

@@ -17,7 +17,7 @@ from ..engine.structure import (
     STOCKS,
     AllocationLine,
 )
-from ..services import StructureSummary
+from ..services.structure import StructureSummary
 from .charts import (
     CATEGORY_COLORS,
     GRID,

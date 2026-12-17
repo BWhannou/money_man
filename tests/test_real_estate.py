@@ -13,7 +13,7 @@ from money_man.data.repository import RefusedChangeError, Repository
 from money_man.engine.loan import LoanTerms, add_months, annuity, schedule, status, yearly
 from money_man.engine.real_estate import Holding, Loan, operation
 from money_man.models.account import AccountSide
-from money_man.services import real_estate_summary
+from money_man.services.real_estate import real_estate_summary
 
 TERMS = LoanTerms(
     principal=Decimal(100_000),

@@ -33,7 +33,7 @@ from .data.workbook_import import WorkbookImport, read_workbook
 from .engine.loan import status as loan_status
 from .engine.real_estate import Holding, Loan
 from .models.money import round_to_minor
-from .services import refresh_estimated_flows
+from .services.flows import refresh_estimated_flows
 
 
 def _chf(minor: int) -> str:

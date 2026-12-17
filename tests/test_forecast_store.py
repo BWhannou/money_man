@@ -16,7 +16,7 @@ from money_man.data.repository import Repository
 from money_man.engine.forecast import BASELINE, Assumptions
 from money_man.engine.goals import Goal
 from money_man.models.account import AccountSide
-from money_man.services import forecast_inputs, forecast_scenarios, goal_views
+from money_man.services.forecast import forecast_inputs, forecast_scenarios, goal_views
 
 
 def _slip(month: str, net: int) -> Payslip:

@@ -19,7 +19,7 @@ from money_man.engine.cash_projection import (
 )
 from money_man.engine.fixed_costs import FixedCost
 from money_man.models.account import AccountSide
-from money_man.services import card_spending_by_month, cash_projection
+from money_man.services.cash_projection import card_spending_by_month, cash_projection
 
 
 def pays() -> list[Pay]:
@@ -187,7 +187,7 @@ def test_loan_account_from_the_database(tmp_path: Path) -> None:
     from money_man.data.income_import import IncomeReceipt
     from money_man.engine.loan import LoanTerms
     from money_man.engine.real_estate import Loan
-    from money_man.services import LOAN_ACCOUNT_KEY
+    from money_man.services.cash_projection import LOAN_ACCOUNT_KEY
 
     with Database(tmp_path / "m.sqlite3") as database:
         database.migrate()

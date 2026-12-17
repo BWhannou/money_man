@@ -7,7 +7,8 @@ from typing import Any
 import flet as ft
 
 from ..data.ledger import CategoryRecord
-from ..services import cash_flow_months, cash_flow_view, month_summary
+from ..services.cash_flow import cash_flow_months, cash_flow_view
+from ..services.flows import month_summary
 from .cash_flow_view import TABLE_W, cash_flow_section, pick_payslips, scpi_dialog
 from .fixed_costs_view import fixed_costs_section
 from .overview import GRID, TEXT_SECONDARY

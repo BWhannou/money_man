@@ -14,7 +14,7 @@ from ..data.income_import import SCPI, stage_receipt
 from ..data.market_prices import FetchHistory, yahoo_history
 from ..data.payslip_import import Payslip, read_payslip
 from ..engine.cash_flow_statement import Line, Statement
-from ..services import CashFlowView
+from ..services.cash_flow import CashFlowView
 from .forms import parse_amount, parse_date
 from .overview import TEXT_SECONDARY
 from .overview_model import format_chf

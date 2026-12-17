@@ -11,7 +11,7 @@ from money_man.data.database import Database
 from money_man.data.investments_import import parse_investments, read_investments
 from money_man.data.repository import RefusedChangeError, Repository
 from money_man.models.account import AccountSide
-from money_man.services import account_portfolios
+from money_man.services.investments import account_portfolios
 
 D = date(2026, 12, 14)
 

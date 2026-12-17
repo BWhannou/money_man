@@ -7,7 +7,7 @@ from decimal import Decimal
 import flet as ft
 
 from ..data.market_prices import RISK_SERIES, FetchMonthly, MonthlyRows, yahoo_monthly
-from ..services import BUY_COST_KEY, JOB_LOSS_KEY, EmployerRisk, employer_risk
+from ..services.employer_risk import BUY_COST_KEY, JOB_LOSS_KEY, EmployerRisk, employer_risk
 from .investments_page import parse_decimal
 from .overview import TEXT_SECONDARY
 from .overview_model import format_chf

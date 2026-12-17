@@ -11,7 +11,7 @@ from money_man.data.database import Database
 from money_man.data.repository import RefusedChangeError, Repository
 from money_man.engine.cash_flow_statement import PeriodInputs, add, statement
 from money_man.engine.fixed_costs import FixedCost
-from money_man.services import month_inputs
+from money_man.services.cash_flow import month_inputs
 
 
 def test_a_cost_falls_due_by_its_frequency() -> None:

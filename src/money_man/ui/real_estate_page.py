@@ -11,7 +11,7 @@ from ..config import default_workbook_path
 from ..data.real_estate_import import read_real_estate
 from ..engine.loan import LoanTerms, yearly
 from ..engine.real_estate import Holding, Loan
-from ..services import RealEstateView, real_estate_summary
+from ..services.real_estate import RealEstateView, real_estate_summary
 from .charts import CATEGORICAL, GRID, legend, line_chart, section, stack, stacked_bar_chart
 from .forms import parse_date
 from .investments_page import parse_decimal
