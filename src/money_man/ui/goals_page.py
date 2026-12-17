@@ -6,8 +6,6 @@ from typing import Any
 
 import flet as ft
 
-from ..config import default_workbook_path
-from ..data.goals_import import read_workbook_goals
 from ..engine.forecast import BASELINE
 from ..engine.goal_plan import AHEAD, BEHIND, ON_TRACK, REACHED
 from ..engine.goals import (
@@ -90,11 +88,6 @@ def goals_page(ctx: AppContext) -> list[ft.Control]:
                 view_picker,
                 ft.OutlinedButton(
                     content="Add goal", icon=ft.Icons.ADD, on_click=lambda _: goal_dialog(ctx)
-                ),
-                ft.OutlinedButton(
-                    content="Import goals from the workbook",
-                    icon=ft.Icons.UPLOAD_FILE,
-                    on_click=lambda _: import_goals(ctx),
                 ),
             ],
             spacing=12,
@@ -582,46 +575,4 @@ def goal_dialog(ctx: AppContext, goal: Goal | None = None) -> None:
             ),
         ],
         save,
-    )
-
-
-def import_goals(ctx: AppContext) -> None:
-    path = default_workbook_path()
-    if not path.exists():
-        ctx.notify(f"Workbook not found: {path}", error=True)
-        return
-    accounts = ctx.read(lambda r: [(a.id, a.name) for a in r.list_accounts(include_archived=False)])
-    names = dict(accounts)
-    try:
-        staged = read_workbook_goals(path, accounts)
-    except (OSError, ValueError) as error:
-        ctx.notify(f"Could not read the workbook: {error}", error=True)
-        return
-    if staged is None or not staged.goals:
-        ctx.notify("No 'YYYY Objectives' sheet with goals in the workbook.", error=True)
-        return
-    lines: list[ft.Control] = []
-    for g in staged.goals:
-        text = f"{g.name}: {METRICS[g.metric]}"
-        if g.account_id:
-            text += f" of {names.get(g.account_id, '?')}"
-        text += f", target {format_chf(g.target_minor)}"
-        if g.stretch_minor is not None:
-            text += f", stretch {format_chf(g.stretch_minor)}"
-        text += f", in {g.year}."
-        lines.append(ft.Text(text, size=13))
-    if staged.skipped:
-        lines.append(
-            note("Skipped (no measure or account found): " + "; ".join(staged.skipped) + ".")
-        )
-    lines.append(note("Importing again updates the same goals. A backup is made first."))
-    ctx.form(
-        f"Goals of {staged.year}",
-        lines,
-        lambda: (
-            ctx.change(
-                lambda r: r.commit_goals(staged.goals), f"{len(staged.goals)} goal(s) imported."
-            )
-            is not None
-        ),
     )

@@ -594,6 +594,10 @@ Specification: `docs/forecast.md` (schema 017).
   units x Yahoo prices like House; an allocation rule per account and "Invest by the rule"
   (new money only, whole units for ETFs); a table of every investment and pension account
   (valued from units, or typed: pillar 2, AXA 3a); the yearly export in December's checklist.
+  One tab per account; money put in fund by fund for House (Buy and Sell per ETF), split by
+  the rule for every other account (Invest by the rule, Sell per fund).
+- [x] The workbook is no longer used: its import buttons removed (Investments, Real estate,
+  Goals; the command-line importers remain); the file pickers open in "Net Worth Data".
 
 #### Phase 6 - Stochastic forecasting
 

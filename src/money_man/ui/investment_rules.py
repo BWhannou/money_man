@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import flet as ft
 
-from ..data.portfolio_store import CASH_ID
+from ..data.portfolio_store import BY_HAND, BY_RULE, CASH_ID
 from ..engine.portfolio import AccountPortfolio
 from .forms import parse_amount, parse_date
 from .overview_model import format_chf
@@ -18,6 +18,17 @@ NO_TRANSFER = "none"
 def rule_total(portfolio: AccountPortfolio) -> Decimal | None:
     weights = [p.target_weight for p in portfolio.positions if p.target_weight]
     return sum(weights, Decimal(0)) if weights else None
+
+
+def rule_adds_up(portfolio: AccountPortfolio) -> bool:
+    total = rule_total(portfolio)
+    return total is not None and abs(total - 1) <= Decimal("0.0001")
+
+
+def money_in_mode(portfolio: AccountPortfolio, modes: dict[str, str]) -> str:
+    """How money put into the account is invested: split by its rule, unless the account is
+    set to be invested fund by fund (House)."""
+    return BY_HAND if modes.get(portfolio.account_id) == BY_HAND else BY_RULE
 
 
 def rule_label(portfolio: AccountPortfolio) -> str:

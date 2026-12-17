@@ -337,6 +337,7 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
     assert "Sample World ETF" in str(preview.value) and "540.0000" in str(preview.value)
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert page.last_message.startswith("1 price(s) saved.")
+    context.state.extra["investments_tab"] = ids["fund"]  # the account's tab
     context.show(view("Investments"))
     texts = [str(c.content) for c in walk(context.body.content) if isinstance(c, ft.OutlinedButton)]
     assert "Update prices" not in texts
@@ -755,3 +756,34 @@ def test_ubs_export_rule_and_purchase_dialogs(app, tmp_path: Path) -> None:
     held = {p.instrument_id: p.quantity for p in context.read(account_portfolios)[0].positions}
     assert held[CASH_ID] == Decimal("1.97")
     context.show(view("Investments"))
+
+
+def test_investments_tabs_follow_the_way_money_is_invested(app, tmp_path: Path) -> None:
+    from decimal import Decimal
+
+    from money_man.data.portfolio_store import BY_HAND
+    from money_man.ui.investments_page import TAB_KEY
+
+    context, page, ids = app
+    fund = ids["fund"]
+
+    def setup(r) -> None:
+        r.save_position(fund, "AAA", Decimal(2), 100_00, "Stocks", Decimal("0.6"))
+        r.save_position(fund, "BBB", Decimal(1), 50_00, "Stocks", Decimal("0.4"))
+
+    context.change(setup)
+    context.show(view("Investments"))
+    tabs = next(c for c in walk(context.body) if isinstance(c, ft.Tabs))
+    assert [t.label for t in tabs.content.tabs] == ["All accounts", "Fund"]
+
+    tabs.selected_index = 1
+    tabs.on_change(type("E", (), {"control": tabs, "data": "1"})())
+    assert context.state.extra[TAB_KEY] == fund
+    body = context.body
+    find(body, ft.FilledButton, "Invest by the rule")  # a rule adding up to 100 %: by the rule
+    assert not any(isinstance(c, ft.TextButton) and c.content == "Buy" for c in walk(body))
+
+    context.change(lambda r: r.set_money_in_mode(fund, BY_HAND))
+    find(context.body, ft.TextButton, "Buy")
+    with pytest.raises(AssertionError):
+        find(context.body, ft.FilledButton, "Invest by the rule")

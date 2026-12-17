@@ -291,7 +291,8 @@ Forecast check     made 2026-06-30: expected 412k, actual 405k (-1.7 %: saving -
   past quarters of the year as ✓ or the gap.
 - **Month** view: this month's expected change per goal and what has happened so far; the
   monthly action.
-- Goals are added, edited and imported (the `YYYY Objectives` sheet) here, and the long-term
+- Goals are added and edited here (the workbook's `YYYY Objectives` sheets were imported
+  once; the command-line importer remains), and the long-term
   goals are listed with the month each scenario reaches them; the Forecast screen links here.
 
 ## Schema 019

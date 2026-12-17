@@ -338,7 +338,7 @@ def _plan_next_year(repository: Repository, month: str) -> Step | None:
             "plan_next",
             title,
             TODO,
-            f"No goal for {year} yet: add them (or import the {year} Objectives sheet), then "
+            f"No goal for {year} yet: add them on Goals, then "
             "make the plan after this month's balance sheet.",
             "Goals",
         )

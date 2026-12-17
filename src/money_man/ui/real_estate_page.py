@@ -6,9 +6,6 @@ from decimal import Decimal
 
 import flet as ft
 
-from ..cli import format_real_estate_preview
-from ..config import default_workbook_path
-from ..data.real_estate_import import read_real_estate
 from ..engine.loan import LoanTerms, yearly
 from ..engine.real_estate import Holding, Loan
 from ..services.real_estate import RealEstateView, real_estate_summary
@@ -45,11 +42,6 @@ def real_estate_page(ctx: AppContext) -> list[ft.Control]:
         ),
         ft.Row(
             [
-                ft.FilledButton(
-                    content="Import from workbook",
-                    icon=ft.Icons.UPLOAD_FILE,
-                    on_click=lambda _: import_dialog(ctx),
-                ),
                 ft.OutlinedButton(
                     content="Add a holding",
                     icon=ft.Icons.ADD,
@@ -504,62 +496,3 @@ def rate_dialog(ctx: AppContext, currency: str, current: Decimal | None) -> None
         )
 
     ctx.form(f"{currency}/CHF exchange rate", [day, rate], save)
-
-
-def import_dialog(ctx: AppContext) -> None:
-    path = default_workbook_path()
-    today = date.today()
-    try:
-        staged = read_real_estate(path, today)
-    except (OSError, ValueError) as error:
-        ctx.notify(str(error), error=True)
-        return
-    accounts = [a for a in ctx.read(lambda r: r.list_accounts()) if a.active]
-    by_name = {a.name.lower(): a.id for a in accounts}
-    assets = [(a.id, a.name) for a in accounts if a.side.value == "asset"]
-    debts = [(a.id, a.name) for a in accounts if a.side.value == "liability"]
-    asset = dropdown("Holding account", assets, by_name.get(staged.asset_name.lower()))
-    debt = dropdown("Loan account", debts, by_name.get(staged.loan_name.lower()))
-
-    def save() -> bool:
-        if staged.errors or staged.terms is None or staged.value is None:
-            raise ValueError("The workbook has errors; nothing can be imported.")
-        if not asset.value or not debt.value:
-            raise ValueError("Choose both accounts.")
-        holding = Holding(
-            account_id=asset.value,
-            name=staged.asset_name or "SCPI",
-            units=staged.units,  # type: ignore[arg-type]
-            unit_value=staged.unit_value,  # type: ignore[arg-type]
-            currency=staged.currency,
-            haircut=staged.haircut,  # type: ignore[arg-type]
-            value_date=today,
-            loan_account_id=debt.value,
-        )
-        loan = Loan(debt.value, staged.currency, staged.terms)
-        rate = (today, staged.rate) if staged.rate is not None else None
-        return (
-            ctx.change(
-                lambda r: r.commit_real_estate(holding, loan, rate) or True,
-                "Holding and loan imported (backup made).",
-            )
-            is not None
-        )
-
-    form = ctx.form(
-        "Import real estate from the workbook",
-        [
-            ft.Text(
-                format_real_estate_preview(staged, today),
-                font_family="Consolas",
-                size=11,
-                selectable=True,
-            ),
-            asset,
-            debt,
-            note(f"From {path.name}. A backup is made first; an existing holding is replaced."),
-        ],
-        save,
-    )
-    if isinstance(form.content, ft.Column):
-        form.content.width = 680

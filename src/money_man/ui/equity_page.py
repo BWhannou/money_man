@@ -13,7 +13,7 @@ from ..cli import (
     format_shares_balance,
     shares_balance_plan,
 )
-from ..config import default_workbook_path
+from ..config import import_folder
 from ..data.equity_import import read_portfolio_details
 from ..data.equity_sale_import import SaleConfirmation, allocate_lots, read_sale_confirmation
 from ..data.market_prices import Fetch, yahoo_quote
@@ -379,7 +379,7 @@ async def pick_export(ctx: AppContext) -> None:
     try:
         files = await picker.pick_files(
             dialog_title="UBS equity portal export (PortfolioDetails.csv)",
-            initial_directory=str(default_workbook_path().parent),
+            initial_directory=str(import_folder()),
             allowed_extensions=["csv"],
         )
     finally:
@@ -464,7 +464,7 @@ async def pick_sales(ctx: AppContext) -> None:
     try:
         files = await picker.pick_files(
             dialog_title="Equatex confirmations of sale (PDF)",
-            initial_directory=str(default_workbook_path().parent),
+            initial_directory=str(import_folder()),
             allowed_extensions=["pdf"],
             allow_multiple=True,
         )

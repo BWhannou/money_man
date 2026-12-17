@@ -6,7 +6,7 @@ from typing import Any
 
 import flet as ft
 
-from ..config import default_workbook_path
+from ..config import import_folder
 from ..data.market_prices import yahoo_isin_symbol
 from ..data.ubs_positions_import import UbsPortfolio, parse_ubs_positions
 from ..services.ubs_export import (
@@ -29,9 +29,7 @@ async def pick_ubs_exports(ctx: AppContext) -> None:
     try:
         files = await picker.pick_files(
             dialog_title="UBS positions exports (CSV)",
-            initial_directory=str(Path.home() / "Downloads")
-            if (Path.home() / "Downloads").is_dir()
-            else str(default_workbook_path().parent),
+            initial_directory=str(import_folder()),
             allowed_extensions=["csv"],
             allow_multiple=True,
         )

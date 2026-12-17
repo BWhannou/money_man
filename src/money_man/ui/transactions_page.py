@@ -5,6 +5,7 @@ from typing import Any
 
 import flet as ft
 
+from ..config import import_folder
 from ..data.ledger import DESCRIPTION
 from ..data.repository import AccountRecord
 from ..data.statement_import import Statement, UnknownStatementError, read_statement
@@ -287,6 +288,7 @@ async def pick_statement(ctx: AppContext) -> None:
     try:
         files = await picker.pick_files(
             dialog_title="Statement to import",
+            initial_directory=str(import_folder()),
             allowed_extensions=["csv", "xlsx"],
         )
     finally:

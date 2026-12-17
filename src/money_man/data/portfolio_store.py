@@ -35,6 +35,8 @@ UBS_PORTFOLIO_KEY = "ubs.portfolio."  # + the portfolio number: the account it b
 CASH_ID = "CASH-CHF"  # cash kept in an investment account (a fund account), worth 1 CHF a unit
 CASH_TYPE = "Cash"
 WHOLE_UNIT_TYPES = frozenset({"ETF", "STOCK"})  # bought in whole units only
+MONEY_IN_KEY = "investments.money_in."  # + account: how money put in is invested
+BY_HAND, BY_RULE = "by_hand", "rule"  # each fund bought by hand / split by the rule
 
 
 def _decimal(text: str | None) -> Decimal | None:
@@ -684,6 +686,18 @@ class PortfolioMixin:
                     (UBS_PORTFOLIO_KEY + portfolio.number, account_id),
                 )
         return backup, written
+
+    def money_in_modes(self) -> dict[str, str]:
+        """The accounts whose way of investing money put in was chosen: account -> mode."""
+        rows = self.connection.execute(
+            "SELECT key, value FROM settings WHERE key LIKE ?", (MONEY_IN_KEY + "%",)
+        ).fetchall()
+        return {r[0][len(MONEY_IN_KEY) :]: r[1] for r in rows}
+
+    def set_money_in_mode(self, account_id: str, mode: str) -> None:
+        if mode not in (BY_HAND, BY_RULE):
+            raise RefusedChangeError(f"Unknown way of investing: {mode!r}.")
+        self.set_setting(MONEY_IN_KEY + account_id, mode)
 
     def set_rule(self, account_id: str, weights: dict[str, Decimal | None]) -> None:
         """Set the account's allocation rule: each position's share of new money (its target

@@ -9,7 +9,7 @@ from pathlib import Path
 import flet as ft
 
 from ..cli import format_payslip_preview, payslip_replacements
-from ..config import default_workbook_path
+from ..config import import_folder
 from ..data.income_import import SCPI, stage_receipt
 from ..data.market_prices import FetchHistory, yahoo_history
 from ..data.payslip_import import Payslip, read_payslip
@@ -463,7 +463,7 @@ async def pick_payslips(ctx: AppContext) -> None:
     try:
         files = await picker.pick_files(
             dialog_title="UBS payslips (PDF)",
-            initial_directory=str(default_workbook_path().parent),
+            initial_directory=str(import_folder()),
             allowed_extensions=["pdf"],
             allow_multiple=True,
         )

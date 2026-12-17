@@ -1,8 +1,8 @@
 # Monthly Routine
 
-How to keep the balance sheet up to date in the app. The app is where the figures live: stop
-updating the workbook in parallel (a later workbook import does not overwrite snapshots
-edited in the app).
+How to keep the balance sheet up to date in the app. The app is where the figures live; the
+workbook is no longer used (its history was imported once). Files to import are kept in the
+"Net Worth Data" folder, where the file pickers open.
 
 ## Rules
 
@@ -35,7 +35,7 @@ transfer or top-up.
    UBS shares balance (shares held x that price).
 2. **Investment prices.** On Investments, "Fetch prices (Yahoo)"; check the names and the
    changes in the preview, then save. Money put into a key4 pot (when the current account
-   is above the ceiling): "Invest by the rule" on the pot. **In December**, export each UBS
+   is above the ceiling): "Invest by the rule" in the pot's tab (Buy on each ETF for House). **In December**, export each UBS
    portfolio's positions and "Import UBS export": it sets the units the purchases only
    estimate (required once a calendar year).
 3. **Real estate.** On Real estate, update the SCPI withdrawal value under "Edit holding" if

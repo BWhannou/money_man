@@ -29,6 +29,12 @@ def database_path(environ: Mapping[str, str] | None = None) -> Path:
     return default_database_path()
 
 
+def import_folder() -> Path:
+    """Where the files to import are kept (statements, payslips, exports): the "Net Worth
+    Data" folder next to the repository. The file pickers open there."""
+    return _REPOSITORY_ROOT.parent / "Net Worth Data"
+
+
 def default_workbook_path() -> Path:
-    """The source workbook in the PC folder next to the repository."""
-    return _REPOSITORY_ROOT.parent / "Net Worth Data" / "Personal_Finance.xlsm"
+    """The source workbook (no longer used; kept for the one-time importers)."""
+    return import_folder() / "Personal_Finance.xlsm"
