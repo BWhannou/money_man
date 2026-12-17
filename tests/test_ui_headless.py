@@ -615,7 +615,8 @@ def test_balance_sheet_screen(app) -> None:
     texts = [c.value for c in walk(context.body) if isinstance(c, ft.Text)]
     assert "Net worth on 2026-11-30" in texts
     assert "+CHF 500.00 since 2026-10-31" in texts
-    assert "1 of 2 accounts updated since 2026-10-31" in texts  # the fund was carried over
+    # The fund was carried over; nothing is computed here.
+    assert "1 of 2 accounts entered by hand updated since 2026-10-31" in texts
     assert texts.count("not updated") == 1
     menu = next(c for c in walk(context.body) if isinstance(c, ft.PopupMenuButton))
     labels = [item.content for item in menu.items if item.content]
@@ -634,3 +635,21 @@ def test_money_man_web_opens_the_browser(monkeypatch) -> None:
     monkeypatch.setattr(app_module.ft, "run", lambda target, **kw: calls.append(kw))
     app_module.run_web(["--port", "9000"])
     assert calls == [{"view": ft.AppView.WEB_BROWSER, "port": 9000}]
+
+
+def test_balance_sheet_marks_computed_accounts(app, monkeypatch) -> None:
+    from money_man.services import Suggestion
+    from money_man.ui import balance_page
+
+    context, _, ids = app
+    found = {ids["fund"]: Suggestion(6000_00, "2 positions at their prices")}
+    monkeypatch.setattr(balance_page, "suggested_balances", lambda r: found)
+    context.show(view("Balance sheet"))
+    texts = [c.value for c in walk(context.body) if isinstance(c, ft.Text)]
+    assert (
+        "1 of 1 accounts entered by hand updated since 2026-10-31 · 1 computed by the app" in texts
+    )
+    assert "computed" in texts and "not updated" not in texts
+    assert "now CHF 6'000.00: saved at the next Monthly update" in texts
+    tips = [getattr(c, "tooltip", None) for c in walk(context.body)]
+    assert "Computed by the app: 2 positions at their prices" in tips

@@ -561,6 +561,10 @@ Specification: `docs/forecast.md` (schema 017).
   were updated since the previous snapshot; groups shaded with their share of the side;
   changes in green or red by their effect on net worth; "not updated" as a badge; zero
   balances greyed; the less used actions in a "More" menu.
+- [x] Balance sheet: the accounts the app computes (investment positions, employer shares,
+  SCPI and its loan) marked "computed", with today's value when it differs; the progress line
+  counts only the accounts typed by hand. Computed values are still confirmed in the Monthly
+  update.
 
 #### Phase 6 - Stochastic forecasting
 

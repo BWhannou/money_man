@@ -7,7 +7,7 @@ import flet as ft
 
 from ..data.repository import CARRIED, AccountRecord, EntryRow
 from ..models.account import AccountSide
-from ..services import record_forecast_run, unvested_shares
+from ..services import Suggestion, record_forecast_run, suggested_balances, unvested_shares
 from .forms import parse_amount, parse_date
 from .monthly_update import monthly_update_dialog
 from .overview import GRID, TEXT_SECONDARY
@@ -44,6 +44,8 @@ RISE = "#1e7b34"  # a change that raises net worth
 FALL = "#c62828"  # a change that lowers it
 BADGE_BG = "#fdf0d5"
 BADGE_TEXT = "#8a5a00"
+COMPUTED_BG = "#e3eefb"  # an account the app computes: blue, apart from the amber warning
+COMPUTED_TEXT = "#1d5fa8"
 SHARE_BAR = "#b3b3b3"
 SHARE_BAR_W = 90  # a group holding the whole side
 
@@ -68,12 +70,18 @@ def _change_text(minor: int | None, size: int = 13) -> ft.Control:
     )
 
 
-def _badge(text: str) -> ft.Control:
+def _badge(text: str, computed: Suggestion | None = None) -> ft.Control:
+    """A small tag; blue with how it is computed (on hover) for a computed account."""
+    colour = COMPUTED_TEXT if computed else BADGE_TEXT
+    label: list[ft.Control] = [ft.Text(text, size=11, color=colour)]
+    if computed:
+        label.insert(0, ft.Icon(ft.Icons.CALCULATE_OUTLINED, size=12, color=colour))
     return ft.Container(
-        ft.Text(text, size=11, color=BADGE_TEXT),
-        bgcolor=BADGE_BG,
+        ft.Row(label, spacing=3, tight=True),
+        bgcolor=COMPUTED_BG if computed else BADGE_BG,
         border_radius=4,
         padding=ft.Padding.symmetric(horizontal=6, vertical=1),
+        tooltip=f"Computed by the app: {computed.source}" if computed else None,
     )
 
 
@@ -196,14 +204,24 @@ def balance_page(ctx: AppContext) -> list[ft.Control]:
             vertical_alignment=ft.CrossAxisAlignment.START,
         )
     )
-    if previous is not None and current:
-        updated = sum(1 for r in current.values() if r.source != CARRIED)
+    # Accounts the app computes (positions, the plan's shares, real estate and its loan):
+    # their value is pre-filled in the Monthly update, so they are not counted as to type.
+    computed = ctx.read(suggested_balances)
+    latest = selected == dates[0]
+    by_hand = [r for k, r in current.items() if k not in computed]
+    if previous is not None and by_hand:
+        updated = sum(1 for r in by_hand if r.source != CARRIED)
+        n_computed = len(current) - len(by_hand)
         controls.append(
             ft.Row(
                 [
-                    note(f"{updated} of {len(current)} accounts updated since {previous}"),
+                    note(
+                        f"{updated} of {len(by_hand)} accounts entered by hand updated since "
+                        f"{previous}"
+                        + (f" · {n_computed} computed by the app" if n_computed else "")
+                    ),
                     ft.ProgressBar(
-                        value=updated / len(current),
+                        value=updated / len(by_hand),
                         color=BADGE_TEXT,
                         bgcolor=GROUP_BG,
                         bar_height=4,
@@ -305,6 +323,8 @@ def balance_page(ctx: AppContext) -> list[ft.Control]:
                         current.get(account.id),
                         change_of(account),
                         account.id in before,
+                        computed.get(account.id),
+                        latest,
                     )
                 )
 
@@ -339,13 +359,24 @@ def _account_line(
     entry: EntryRow | None,
     change_minor: int | None,
     known_before: bool,
+    computed: Suggestion | None = None,
+    latest: bool = False,
 ) -> ft.Control:
     zero = entry is None or entry.amount_minor == 0
     name: list[ft.Control] = [
         ft.Text(account.name, size=13, color=TEXT_SECONDARY if zero else None, no_wrap=True)
     ]
+    stale: ft.Control | None = None
     if not account.active:
         name.append(_badge("archived"))
+    elif computed is not None:
+        name.append(_badge("computed", computed))
+        if latest and entry is not None and entry.amount_minor != computed.amount_minor:
+            stale = ft.Text(
+                f"now {format_chf(computed.amount_minor)}: saved at the next Monthly update",
+                size=11,
+                color=TEXT_SECONDARY,
+            )
     elif entry is not None and entry.source == CARRIED and not zero:
         name.append(_badge("not updated"))
     elif entry is not None and not known_before:
@@ -353,7 +384,11 @@ def _account_line(
     return ft.Container(
         ft.Row(
             [
-                ft.Row(name, spacing=6, width=NAME_W - 16),
+                ft.Column(
+                    [ft.Row(name, spacing=6), *([stale] if stale else [])],
+                    spacing=0,
+                    width=NAME_W - 16,
+                ),
                 money_cell("–" if zero else format_chf(entry.amount_minor), AMOUNT_W, muted=zero),  # type: ignore[union-attr]
                 _change_text(change_minor),
                 ft.Row(

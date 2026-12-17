@@ -42,6 +42,10 @@ transfer or top-up.
    the forecast made from this balance sheet (Forecast screen, "Forecast runs kept"), to be
    compared later with what happens. The forecast uses the payslips, fixed costs and planned
    payments known at that moment.
+   On the Balance sheet, the pre-filled accounts carry a blue "computed" badge (hover it for
+   how), and the progress line counts only the accounts typed by hand. A computed value is
+   never saved on its own: when today's value differs, the line shows it, and the next
+   Monthly update saves it once confirmed.
 5. **Other money moved between your own accounts** (e.g. savings to current account, a card
    repayment): record it on Transfers. Otherwise the Flows screen counts it as saving or
    spending.
