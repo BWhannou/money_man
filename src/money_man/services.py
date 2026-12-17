@@ -684,11 +684,12 @@ class StructureSummary:
         return self.history[-1]
 
 
-def average_spending(repository: Repository, months: int = 12) -> list[int]:
-    """Expenses of the last complete months that have transactions (newest first)."""
-    current = date.today().strftime("%Y-%m")
-    recent = [m for m in repository.transaction_months() if m < current][:months]
-    return [month_summary(repository, m).expense_minor for m in recent]
+def monthly_outflows(repository: Repository) -> int | None:
+    """One month of outflows, as the Cash projection's reserve: the next 12 months' fixed
+    costs, tax, card bills and loan-account top-ups, over 12; None without a projection."""
+    account_id = projection_account(repository)
+    projection = cash_projection(repository, account_id) if account_id else None
+    return projection.reserve_minor if projection else None
 
 
 def structure_summary(repository: Repository) -> StructureSummary | None:
@@ -719,7 +720,7 @@ def structure_summary(repository: Repository) -> StructureSummary | None:
         years=yearly_changes(history),
         buckets=buckets,
         allocation=allocation(accounts, balances, positions),
-        ratios=ratios(latest, buckets, average_spending(repository)),
+        ratios=ratios(latest, buckets, monthly_outflows(repository)),
     )
 
 

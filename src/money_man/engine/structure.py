@@ -268,8 +268,9 @@ def allocation(
 class Ratios:
     debt_to_assets: Decimal | None
     loan_to_value: Decimal | None  # loans / real estate
-    liquid_months: Decimal | None  # (cash + savings - credit cards) / monthly spending
-    spending_months: int  # months of statements behind the average
+    # (cash + savings - credit cards) / one month of outflows (the Cash projection's reserve)
+    liquid_months: Decimal | None
+    monthly_outflows_minor: int | None
     employer_share: Decimal | None  # employer shares / net worth
     liquid_share: Decimal | None  # available now or within days / assets
     notes: list[str] = field(default_factory=list)
@@ -278,23 +279,23 @@ class Ratios:
 def ratios(
     latest: Composition,
     buckets: Sequence[Bucket],
-    monthly_spending: Sequence[int],
+    monthly_outflows_minor: int | None,
 ) -> Ratios:
     a, liab = latest.assets, latest.liabilities
     liquid = sum(b.amount_minor for b in buckets if b.key in ("now", "days"))
-    spending = [m for m in monthly_spending if m > 0]
     months = None
-    if spending:
-        average = Decimal(sum(spending)) / len(spending)
+    if monthly_outflows_minor:
         reserve = a.get("cash", 0) + a.get("savings", 0) - liab.get("credit_card", 0)
-        months = (Decimal(reserve) / average).quantize(Decimal("0.1"), ROUND_HALF_EVEN)
+        months = (Decimal(reserve) / monthly_outflows_minor).quantize(
+            Decimal("0.1"), ROUND_HALF_EVEN
+        )
     return Ratios(
         debt_to_assets=ratio(latest.liabilities_minor, latest.assets_minor),
         loan_to_value=ratio(liab.get("loans", 0), a.get("real_estate", 0))
         if liab.get("loans")
         else None,
         liquid_months=months,
-        spending_months=len(spending),
+        monthly_outflows_minor=monthly_outflows_minor or None,
         employer_share=ratio(a.get("employee_equity", 0), latest.net_worth_minor),
         liquid_share=ratio(liquid, latest.assets_minor),
     )

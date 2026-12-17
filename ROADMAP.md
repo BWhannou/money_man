@@ -457,7 +457,7 @@ screen lists them).
 
 - [x] Overview: the net-worth history line replaced by the quarterly relative change (bars,
   the quarter in progress lighter, average compounded growth); key ratios (debt to assets, loan to value, cash reserve in months of
-  spending, employer shares, liquid assets); what is owned and owed (assets against debts
+  outflows (the Cash projection's reserve, since 2026-12-17; before: card spending only), employer shares, liquid assets); what is owned and owed (assets against debts
   plus net worth); change in
   net worth per year by category; liquidity buckets (now, days, restricted until a date,
   pension, illiquid); allocation looking through investment positions;
@@ -576,6 +576,8 @@ Specification: `docs/forecast.md` (schema 017).
   investments, lowest balance; a click opens the month), transfers split by the Forecast's
   allocation; the chart's reserve-to-ceiling band and transfer dots; the table style; the
   assumptions folded.
+- [x] Overview: the cash reserve in months of the Cash projection's outflows (it was card
+  spending only).
 
 #### Phase 6 - Stochastic forecasting
 

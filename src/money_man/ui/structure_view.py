@@ -49,9 +49,9 @@ def ratio_tiles(summary: StructureSummary) -> ft.Control:
                 tile(
                     "Cash reserve",
                     months,
-                    f"of spending (from {r.spending_months} months)"
-                    if r.spending_months
-                    else "no statements imported",
+                    f"of outflows ({format_chf(r.monthly_outflows_minor)} a month)"
+                    if r.monthly_outflows_minor
+                    else "no cash projection yet",
                 ),
                 tile("Employer shares", _pct(r.employer_share), "of net worth"),
                 tile(

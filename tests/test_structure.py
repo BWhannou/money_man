@@ -96,10 +96,10 @@ def test_allocation_looks_through_positions() -> None:
 
 def test_ratios() -> None:
     latest = history()[-1]
-    r = ratios(latest, liquidity(latest), [2_000_00, 0, 1_000_00])
+    r = ratios(latest, liquidity(latest), 1_500_00)
     assert r.debt_to_assets == Decimal("0.6441")  # 76'000 / 118'000
     assert r.loan_to_value == Decimal("0.7895")  # 75'000 / 95'000
     assert r.liquid_months == Decimal("9.3")  # (15'000 - 1'000) / 1'500
-    assert r.spending_months == 2
+    assert r.monthly_outflows_minor == 1_500_00
     assert r.employer_share == Decimal("0.1905")  # 8'000 / 42'000
-    assert ratios(latest, liquidity(latest), []).liquid_months is None
+    assert ratios(latest, liquidity(latest), None).liquid_months is None
