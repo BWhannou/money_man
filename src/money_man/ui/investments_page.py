@@ -595,6 +595,25 @@ def position_dialog(ctx: AppContext, position: PositionRow | None, accounts: lis
         f"{position.target_weight * 100:.1f}" if position and position.target_weight else "",
         helper="Share of this account's portfolio; empty for none",
     )
+    held_in = 0
+    if position is not None:
+        held_in = len(
+            ctx.read(
+                lambda r: [
+                    p
+                    for p in r.list_positions()
+                    if p.instrument_id == position.instrument_id and p.quantity
+                ]
+            )
+        )
+    ongoing = text_field(
+        "Ongoing costs (%)",
+        f"{position.expense_ratio * 100:.4f}".rstrip("0").rstrip(".")
+        if position and position.expense_ratio is not None
+        else "",
+        helper="A year, from the fund's factsheet (TER); empty if not known"
+        + (f". Applies to the {held_in} accounts holding it" if held_in > 1 else ""),
+    )
 
     def save() -> bool:
         units = parse_decimal(quantity.value or "0", "number of units")
@@ -605,6 +624,8 @@ def position_dialog(ctx: AppContext, position: PositionRow | None, accounts: lis
             else None
         )
         symbol = (ticker.value or "").strip().upper()
+        ratio_text = (ongoing.value or "").replace("%", "").replace(",", ".").strip()
+        ratio = parse_decimal(ratio_text, "ongoing costs") / 100 if ratio_text else None
 
         def apply(r) -> bool:
             r.save_position(
@@ -616,6 +637,7 @@ def position_dialog(ctx: AppContext, position: PositionRow | None, accounts: lis
                 weight,
                 name.value or None,
             )
+            r.set_expense_ratio(symbol, ratio)
             return True
 
         return ctx.change(apply, f"{symbol} saved.") is not None
@@ -645,6 +667,7 @@ def position_dialog(ctx: AppContext, position: PositionRow | None, accounts: lis
                 quantity,
                 cost,
                 target,
+                ongoing,
                 note("The price comes from Yahoo: fetch prices after adding a position."),
             ],
             save,

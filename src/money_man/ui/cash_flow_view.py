@@ -9,12 +9,12 @@ from pathlib import Path
 import flet as ft
 
 from ..cli import format_payslip_preview, payslip_replacements
-from ..config import import_folder
 from ..data.income_import import SCPI, stage_receipt
 from ..data.market_prices import FetchHistory, yahoo_history
 from ..data.payslip_import import Payslip, read_payslip
 from ..engine.cash_flow_statement import Line, Statement
 from ..services.cash_flow import CashFlowView
+from .file_picker import import_files
 from .forms import parse_amount, parse_date
 from .overview import TEXT_SECONDARY
 from .overview_model import format_chf
@@ -145,6 +145,22 @@ def statement_table(
                 )
                 continue
             controls += _fold(line, details, cells, refresh)
+
+    # The three uses add up to the income they come from.
+    def uses(s: Statement) -> str:
+        return format_chf(s.spending_minor + s.saving_minor + s.investment_minor)
+
+    controls.append(
+        line_row(
+            [
+                text_cell("Spending + saving + investment = income", LABEL_W, bold=True),
+                money_cell(uses(month), COL_W, bold=True, muted=grey),
+                money_cell(uses(year), COL_W, bold=True),
+            ],
+            TABLE_W,
+            subtotal=True,
+        )
+    )
     return controls
 
 
@@ -458,20 +474,9 @@ def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
 
 
 async def pick_payslips(ctx: AppContext) -> None:
-    picker = ft.FilePicker()
-    ctx.page.services.append(picker)
-    try:
-        files = await picker.pick_files(
-            dialog_title="UBS payslips (PDF)",
-            initial_directory=str(import_folder()),
-            allowed_extensions=["pdf"],
-            allow_multiple=True,
-        )
-    finally:
-        ctx.page.services.remove(picker)
-    paths = [Path(f.path) for f in files or [] if f.path]
-    if paths:
-        payslips_dialog(ctx, paths)
+    await import_files(
+        ctx, "UBS payslips (PDF)", ["pdf"], lambda paths: payslips_dialog(ctx, paths), True
+    )
 
 
 def payslips_dialog(ctx: AppContext, paths: list[Path], reader=read_payslip) -> None:

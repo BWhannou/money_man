@@ -38,6 +38,8 @@ class AppContext:
         self.state = ViewState()
         self.body = ft.Container(expand=True, padding=ft.Padding.only(left=24, right=24, top=16))
         self.rail: ft.NavigationRail | None = None
+        self.last_form: ft.AlertDialog | None = None  # the form opened most recently
+        self._on_close: dict[int, Callable[[], None]] = {}  # per dialog: run once closed
 
     # --- Data ----------------------------------------------------------------------------
 
@@ -124,6 +126,7 @@ class AppContext:
             ],
         )
         self.page.show_dialog(dialog)
+        self.last_form = dialog
         return dialog
 
     def close(self, dialog: ft.AlertDialog) -> None:
@@ -132,6 +135,27 @@ class AppContext:
         if dialog.open:
             dialog.open = False
             self.page.update()
+        done = self._on_close.pop(id(dialog), None)
+        if done is not None:
+            done()
+
+    def when_closed(self, dialog: ft.AlertDialog, done: Callable[[], None]) -> None:
+        """Run ``done`` once ``dialog`` is closed (saved or cancelled)."""
+        self._on_close[id(dialog)] = done
+
+    def reopen(self, dialog: ft.AlertDialog, open_again: Callable[[], object]) -> None:
+        """Close ``dialog`` for the form ``open_again`` opens instead (the same import read
+        again): what was to run on closing it waits for the new form."""
+        done = self._on_close.pop(id(dialog), None)
+        self.close(dialog)
+        before = self.last_form
+        open_again()
+        if done is None:
+            return
+        if self.last_form is not before and self.last_form is not None and self.last_form.open:
+            self.when_closed(self.last_form, done)
+        else:
+            done()
 
     # --- Navigation ----------------------------------------------------------------------
 

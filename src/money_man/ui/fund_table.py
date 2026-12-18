@@ -16,11 +16,11 @@ CHEVRON_W, FUND_W, VALUE_W, YTD_W, GAIN_W, SHARE_W, COST_W, YEAR_W, COUNT_W = (
     32,
     330,
     120,
-    80,
+    110,
     110,
     64,
-    70,
-    80,
+    100,
+    120,
     44,
 )
 TABLE_W = (
@@ -40,6 +40,29 @@ def _signed(text: str, value: Decimal | int | None, width: int, size: int = 13) 
     return ft.Container(
         ft.Text(text, size=size, color=color, text_align=ft.TextAlign.RIGHT),
         width=width,
+        alignment=ft.Alignment.CENTER_RIGHT,
+    )
+
+
+def _ytd_cell(line: FundLine) -> ft.Control:
+    """The year-to-date change and, under it, the day of the price the line uses."""
+    color = TEXT_SECONDARY if not line.ytd else (GAIN if line.ytd > 0 else LOSS)
+    rows: list[ft.Control] = [
+        ft.Text(_pct(line.ytd, signed=True), size=13, color=color, text_align=ft.TextAlign.RIGHT)
+    ]
+    if line.price_date is not None:
+        rows.append(
+            ft.Text(
+                f"({line.price_date:%d.%m})",
+                size=11,
+                color=TEXT_SECONDARY,
+                text_align=ft.TextAlign.RIGHT,
+                tooltip=f"Value, gain on cost and YTD use the price of {line.price_date:%d.%m.%Y}",
+            )
+        )
+    return ft.Container(
+        ft.Column(rows, spacing=0, horizontal_alignment=ft.CrossAxisAlignment.END),
+        width=YTD_W,
         alignment=ft.Alignment.CENTER_RIGHT,
     )
 
@@ -83,11 +106,11 @@ def fund_table(
                 text_cell("", CHEVRON_W),
                 text_cell("Fund · held in", FUND_W, muted=True, size=12),
                 text_cell("Value", VALUE_W, muted=True, right=True, size=12),
-                text_cell("Price YTD", YTD_W, muted=True, right=True, size=12),
+                text_cell("Price YTD (dd.mm)", YTD_W, muted=True, right=True, size=12),
                 text_cell("Gain on cost", GAIN_W, muted=True, right=True, size=12),
                 text_cell("Share", SHARE_W, muted=True, right=True, size=12),
-                text_cell("Costs", COST_W, muted=True, right=True, size=12),
-                text_cell("CHF/yr", YEAR_W, muted=True, right=True, size=12),
+                text_cell("Ongoing costs", COST_W, muted=True, right=True, size=12),
+                text_cell("Cost a year (CHF)", YEAR_W, muted=True, right=True, size=12),
                 text_cell("Accts", COUNT_W, muted=True, right=True, size=12),
             ],
             TABLE_W,
@@ -116,7 +139,7 @@ def fund_table(
                     chevron,
                     _fund_cell(line),
                     text_cell(_francs(line.value_minor), VALUE_W, right=True),
-                    _signed(_pct(line.ytd, signed=True), line.ytd, YTD_W),
+                    _ytd_cell(line),
                     _signed(_francs(line.gain_minor, signed=True), line.gain_minor, GAIN_W),
                     text_cell(
                         _pct(Decimal(line.value_minor) / total) if total else "",
@@ -241,7 +264,9 @@ def fund_table(
     missing = sum(1 for f in lines if f.ytd is None and f.instrument_id != CASH_ID)
     rows.append(
         ft.Text(
-            f"Price YTD: the latest price against the last price of {year - 1}, in CHF "
+            "Each fund's line (value, gain on cost, YTD) uses its latest price, whose day is "
+            "under the YTD: a fund publishing its price a day later (Vitainvest) shows an "
+            f"older day. Price YTD: that price against the last price of {year - 1}, in CHF "
             "(currency moves included, distributions not)."
             + (
                 f" {missing} fund(s) have no {year - 1} price yet: Fetch prices adds it."

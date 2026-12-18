@@ -6,7 +6,6 @@ from typing import Any
 
 import flet as ft
 
-from ..config import import_folder
 from ..data.market_prices import yahoo_isin_symbol
 from ..data.ubs_positions_import import UbsPortfolio, parse_ubs_positions
 from ..services.ubs_export import (
@@ -17,6 +16,7 @@ from ..services.ubs_export import (
     preview_portfolio,
     symbols_of,
 )
+from .file_picker import import_files
 from .overview_model import format_chf
 from .shell import AppContext, dropdown, note
 
@@ -24,20 +24,13 @@ SKIP = "skip"
 
 
 async def pick_ubs_exports(ctx: AppContext) -> None:
-    picker = ft.FilePicker()
-    ctx.page.services.append(picker)
-    try:
-        files = await picker.pick_files(
-            dialog_title="UBS positions exports (CSV)",
-            initial_directory=str(import_folder()),
-            allowed_extensions=["csv"],
-            allow_multiple=True,
-        )
-    finally:
-        ctx.page.services.remove(picker)
-    paths = [Path(f.path) for f in files or [] if f.path]
-    if paths:
-        ubs_export_dialog(ctx, paths)
+    await import_files(
+        ctx,
+        "UBS positions exports (CSV)",
+        ["csv"],
+        lambda paths: ubs_export_dialog(ctx, paths),
+        True,
+    )
 
 
 def _units(value: Any) -> str:

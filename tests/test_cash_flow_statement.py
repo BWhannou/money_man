@@ -161,11 +161,21 @@ def test_statement_balances() -> None:
     # Saving, kept in cash: 4'266 cash income - 2'600 spending - 1'000 buys - 400 principal
     assert s.saving_minor == 266_00
     assert s.spending_minor + s.saving_minor + s.investment_minor == s.after_tax_income_minor
-    for section, total in (("saving", s.saving_minor), ("investment", s.investment_minor)):
+    for section, total in (
+        ("spending", s.spending_minor),
+        ("saving", s.saving_minor),
+        ("investment", s.investment_minor),
+    ):
         parts = [
             line.amount_minor for line in s.lines if line.section == section and not line.total
         ]
-        assert sum(parts) == total  # each section adds up
+        if section == "spending":  # categories fold under their line: count the lines
+            parts = [
+                line.amount_minor
+                for line in s.lines
+                if line.section == section and not line.total and not line.detail
+            ]
+        assert sum(parts) == total  # each section adds up, all three positive
     assert s.saving_rate is not None and round(s.saving_rate, 4) == Decimal("0.0499")
     assert s.rate("investment") is not None and round(s.rate("investment"), 4) == Decimal("0.4619")
     assert s.spending_rate is not None and round(s.spending_rate, 4) == Decimal("0.4882")

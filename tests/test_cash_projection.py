@@ -66,8 +66,8 @@ def test_projection_flows_reserve_and_free_amount() -> None:
     )
     assert p.end == date(2027, 12, 14) and len(p.daily) == 366
     flows = {(f.day, f.label): f for f in p.flows}
-    assert flows[(date(2026, 12, 20), "Salary (net pay)")].amount_minor == 5000_00
-    assert flows[(date(2027, 2, 20), "Bonus (as last year, net)")].amount_minor == 3000_00
+    assert flows[(date(2026, 12, 18), "Salary (net pay)")].amount_minor == 5000_00  # 20th: Sunday
+    assert flows[(date(2027, 2, 19), "Bonus (as last year, net)")].amount_minor == 3000_00
     assert flows[(date(2026, 12, 25), "Card bill (2026-11)")].amount_minor == -600_00  # actual
     running = flows[(date(2027, 1, 25), "Card bill (2026-12)")]
     assert running.amount_minor == -1500_00 and not running.estimated  # above the average
@@ -232,7 +232,7 @@ def test_transfers_to_investments_keep_the_low_point_under_the_ceiling() -> None
     p = project(date(2026, 12, 14), 30000_00, date(2026, 12, 15), salary, [rent], {}, [])
     assert p.reserve_minor == 3000_00 and p.ceiling_minor == round(3000_00 * CEILING_FACTOR)
     transfers = p.transfers
-    assert transfers and transfers[0].day == date(2026, 12, 20)
+    assert transfers and transfers[0].day == date(2026, 12, 18)  # payday, a Friday
     assert all(-t.amount_minor >= SWEEP_MINIMUM and t.amount_minor % 100_00 == 0 for t in transfers)
     # After the first transfer, no day goes below the reserve, and each month's low point
     # (the day before payday) is at most the ceiling (plus the CHF 100 rounding).
@@ -282,3 +282,21 @@ def test_transfers_are_split_like_the_forecast() -> None:
         ("Investment for Driving", 120_00),
     ]
     assert sum(part for _, part in _split(1001_01, weights)) == 1001_01  # the rest goes last
+
+
+def test_a_salary_dated_on_a_weekend_is_paid_the_friday_before() -> None:
+    # The December payslip says 20.12.2026, a Sunday: the salary arrived on Friday 18.12,
+    # already in that day's balance, so it is not expected again.
+    pays = [
+        Pay("2026-11", date(2026, 11, 20), 6000_00),
+        Pay("2026-12", date(2026, 12, 20), 6000_00),
+    ]
+    p = project(date(2026, 12, 18), 10000_00, date(2026, 12, 18), pays, [], {}, [])
+    salaries = [f.day for f in p.flows if f.kind == "salary"]
+    assert date(2026, 12, 20) not in salaries and date(2026, 12, 18) not in salaries
+    assert salaries[0] == date(2027, 1, 20)  # a Wednesday: on its day
+    assert date(2027, 2, 19) in salaries  # 20.02.2027 is a Saturday: the Friday before
+
+    # A balance taken the day before still sees it coming, on the Friday.
+    p = project(date(2026, 12, 17), 10000_00, date(2026, 12, 17), pays, [], {}, [])
+    assert [f.day for f in p.flows if f.kind == "salary"][0] == date(2026, 12, 18)

@@ -813,6 +813,7 @@ def test_investments_by_fund_across_accounts(app) -> None:
     assert "Fund A" in texts and "+10.0 %" in texts  # one line, its year-to-date change
     assert "CHF 330" in texts and "+CHF 80" in texts  # 3 units at 110; cost 250
     assert "Fund · Pot" not in texts  # two accounts: opened on a click
+    assert f"({date.today():%d.%m})" in texts  # the day the line's price is from
 
     chevron = next(
         c
@@ -831,3 +832,162 @@ def test_investments_by_fund_across_accounts(app) -> None:
     assert context.state.extra[VIEW_KEY] == BY_ACCOUNT
     texts = [str(c.value) for c in walk(context.body) if isinstance(c, ft.Text)]
     assert "Valued by" in texts
+
+
+def test_ongoing_costs_are_edited_once_for_every_account(app) -> None:
+    from decimal import Decimal
+
+    from money_man.ui.investments_page import position_dialog
+
+    context, page, ids = app
+
+    def setup(r) -> None:
+        pot = r.create_account("Pot", AccountSide.ASSET, "investment", "Bank")
+        r.upsert_instrument("AAA", "Fund A", "Fund", "CHF", Decimal("0.0025"))
+        r.save_position(ids["fund"], "AAA", Decimal(2), 150_00, "Stocks")
+        r.save_position(pot, "AAA", Decimal(1), 100_00, "Stocks")
+
+    context.change(setup)
+    accounts = context.read(lambda r: r.list_accounts())
+    position = next(
+        p for p in context.read(lambda r: r.list_positions(ids["fund"])) if p.instrument_id == "AAA"
+    )
+    position_dialog(context, position, accounts)
+    field = find(page.open_alert, ft.TextField, "Ongoing costs (%)")
+    assert field.value == "0.25" and "the 2 accounts holding it" in str(field.helper)
+    field.value = "0,22"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    ratios = {
+        p.expense_ratio
+        for p in context.read(lambda r: r.list_positions())
+        if p.instrument_id == "AAA"
+    }
+    assert ratios == {Decimal("0.0022")}  # both accounts
+
+    position_dialog(context, position, accounts)
+    find(page.open_alert, ft.TextField, "Ongoing costs (%)").value = "12"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert "between 0 % and 10 %" in page.last_message
+
+    position_dialog(context, position, accounts)
+    find(page.open_alert, ft.TextField, "Ongoing costs (%)").value = ""
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert context.read(lambda r: r.list_positions(ids["fund"]))[0].expense_ratio is None
+
+
+def test_file_picker_says_what_went_wrong(app, monkeypatch) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from money_man.ui import file_picker
+
+    context, page, _ = app
+    page.services = []
+    picked: list = []
+
+    class Picker:
+        result: list | None = None
+        error: Exception | None = None
+        asked: dict = {}
+
+        async def pick_files(self, **kwargs: object):
+            Picker.asked = kwargs
+            if Picker.error:
+                raise Picker.error
+            return Picker.result
+
+    monkeypatch.setattr(file_picker.ft, "FilePicker", Picker)
+
+    def run(then=picked.append) -> None:
+        asyncio.run(file_picker.import_files(context, "Payslips", ["pdf"], then, True))
+
+    def chosen(path=None, data=None, name="payslip.pdf"):
+        return SimpleNamespace(path=path, bytes=data, name=name)
+
+    Picker.result = [chosen("C:/x/payslip.pdf")]
+    run()
+    assert [p.name for p in picked[0]] == ["payslip.pdf"] and page.services == []
+    assert Picker.asked["with_data"] is False  # the desktop app reads the file itself
+
+    page.dialogs.clear()
+    Picker.result = None  # cancelled: nothing to say
+    run()
+    assert page.last_message == ""
+
+    Picker.result = [chosen()]  # no path and no content
+    run()
+    assert page.last_message == file_picker.NO_CONTENT
+
+    def broken(paths) -> None:
+        raise KeyError("month")
+
+    Picker.result = [chosen("C:/x/payslip.pdf")]
+    run(broken)
+    assert page.last_message.startswith("Could not open payslip.pdf:")
+
+    Picker.error = RuntimeError("no dialog")
+    run()
+    assert page.last_message == "The file picker failed: no dialog"
+    Picker.error = None
+
+
+def test_browser_imports_from_a_temporary_copy(app, monkeypatch) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from money_man.ui import file_picker
+
+    context, page, _ = app
+    page.services = []
+    page.web = True
+
+    class Picker:
+        async def pick_files(self, **kwargs: object):
+            assert kwargs["with_data"] is True  # the browser sends the content
+            return [SimpleNamespace(path=None, bytes=b"pdf bytes", name="../payslip (17).pdf")]
+
+    monkeypatch.setattr(file_picker.ft, "FilePicker", Picker)
+    seen: list = []
+
+    def preview(paths) -> None:
+        seen.extend(paths)
+        assert paths[0].read_bytes() == b"pdf bytes"
+        context.form("Import payslips", [], lambda: True)
+
+    asyncio.run(file_picker.import_files(context, "Payslips", ["pdf"], preview, True))
+    copy = seen[0]
+    assert copy.name == "payslip (17).pdf"  # its own name, no folder from the browser
+    assert copy.parent.name.startswith(file_picker.TEMP_PREFIX) and copy.exists()
+
+    # The preview reopens on the same file (a statement's product changed): still there.
+    form = page.open_alert
+    context.reopen(form, lambda: context.form("Import payslips", [], lambda: True))
+    assert copy.exists()
+    context.close(page.open_alert)  # cancelled or saved: the copy goes
+    assert not copy.parent.exists()
+
+    # A preview that fails also leaves nothing behind.
+    def broken(paths) -> None:
+        seen.append(paths[0])
+        raise ValueError("not a payslip")
+
+    asyncio.run(file_picker.import_files(context, "Payslips", ["pdf"], broken, True))
+    assert not seen[-1].parent.exists()
+    assert page.last_message.startswith("Could not open payslip (17).pdf")
+
+
+def test_leftover_import_copies_are_removed(tmp_path) -> None:
+    import os
+
+    from money_man.ui.file_picker import STALE_SECONDS, TEMP_PREFIX, remove_leftovers
+
+    old = tmp_path / f"{TEMP_PREFIX}old"
+    new = tmp_path / f"{TEMP_PREFIX}new"
+    other = tmp_path / "keep_me"
+    for folder in (old, new, other):
+        folder.mkdir()
+    now = old.stat().st_mtime + STALE_SECONDS + 10
+    os.utime(new, (now, now))
+    os.utime(other, (0, 0))
+    assert remove_leftovers(tmp_path, now) == 1
+    assert not old.exists() and new.exists() and other.exists()

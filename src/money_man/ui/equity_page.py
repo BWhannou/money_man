@@ -13,7 +13,6 @@ from ..cli import (
     format_shares_balance,
     shares_balance_plan,
 )
-from ..config import import_folder
 from ..data.equity_import import read_portfolio_details
 from ..data.equity_sale_import import SaleConfirmation, allocate_lots, read_sale_confirmation
 from ..data.market_prices import Fetch, yahoo_quote
@@ -22,6 +21,7 @@ from ..engine.equity import CycleResult
 from ..models.equity_plan import EquityPlanSale
 from ..services.investments import EquitySummary, equity_summary
 from .employer_risk_view import employer_risk_section
+from .file_picker import import_files
 from .investments_page import balance_button, parse_decimal
 from .overview import GRID, TEXT_SECONDARY, tile
 from .overview_model import format_chf
@@ -374,18 +374,12 @@ def withholding_dialog(ctx: AppContext, summary: EquitySummary) -> None:
 
 
 async def pick_export(ctx: AppContext) -> None:
-    picker = ft.FilePicker()
-    ctx.page.services.append(picker)
-    try:
-        files = await picker.pick_files(
-            dialog_title="UBS equity portal export (PortfolioDetails.csv)",
-            initial_directory=str(import_folder()),
-            allowed_extensions=["csv"],
-        )
-    finally:
-        ctx.page.services.remove(picker)
-    if files and files[0].path:
-        export_dialog(ctx, Path(files[0].path))
+    await import_files(
+        ctx,
+        "UBS equity portal export (PortfolioDetails.csv)",
+        ["csv"],
+        lambda paths: export_dialog(ctx, paths[0]),
+    )
 
 
 def export_dialog(ctx: AppContext, path: Path, fetch: Fetch = yahoo_quote) -> None:
@@ -459,20 +453,13 @@ def export_dialog(ctx: AppContext, path: Path, fetch: Fetch = yahoo_quote) -> No
 
 
 async def pick_sales(ctx: AppContext) -> None:
-    picker = ft.FilePicker()
-    ctx.page.services.append(picker)
-    try:
-        files = await picker.pick_files(
-            dialog_title="Equatex confirmations of sale (PDF)",
-            initial_directory=str(import_folder()),
-            allowed_extensions=["pdf"],
-            allow_multiple=True,
-        )
-    finally:
-        ctx.page.services.remove(picker)
-    paths = [Path(f.path) for f in files or [] if f.path]
-    if paths:
-        sales_dialog(ctx, paths)
+    await import_files(
+        ctx,
+        "Equatex confirmations of sale (PDF)",
+        ["pdf"],
+        lambda paths: sales_dialog(ctx, paths),
+        True,
+    )
 
 
 def stage_sales(ctx: AppContext, paths: list[Path]) -> tuple[list[SaleConfirmation], list[str]]:

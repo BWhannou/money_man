@@ -55,9 +55,9 @@ def test_statement_with_fixed_costs_and_ordinary_tax() -> None:
     assert s.investment_minor == 600_00 + 700_00 + 600_00
     assert s.saving_minor == 8000_00 - 1500_00 - 3580_00 - 600_00
     lines = {line.label: line.amount_minor for line in s.lines}
-    assert lines["Housing"] == -2000_00 and lines["Fixed costs"] == -2080_00
+    assert lines["Housing"] == 2000_00 and lines["Fixed costs"] == 2080_00
     assert lines["Pillar 3a and other standing orders"] == 600_00
-    assert lines["Credit card"] == -1500_00
+    assert lines["Credit card"] == 1500_00
     assert lines["Income tax (ordinary taxation)"] == -1500_00
     saved = [line.amount_minor for line in s.lines if line.section == "saving" and not line.total]
     assert sum(saved) == s.saving_minor

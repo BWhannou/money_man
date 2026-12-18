@@ -151,6 +151,12 @@ def on_day(month: str, day_of_month: int) -> date:
     return date(year, number, min(day_of_month, calendar.monthrange(year, number)[1]))
 
 
+def paid_on(day: date) -> date:
+    """The day a salary reaches the account: a pay date on a Saturday or Sunday is paid the
+    Friday before (the payslip keeps the nominal date, e.g. the 20th)."""
+    return day - timedelta(days=max(0, day.weekday() - 4))
+
+
 def find_bonus(pays: Sequence[Pay]) -> Bonus | None:
     """Of the last 12 payslips, the month furthest above the median net pay, if at least
     ``BONUS_THRESHOLD`` above it."""
@@ -207,11 +213,11 @@ def project(
         for month in month_list:
             slip = actual.get(month)
             if slip is not None:  # a payslip already imported: its own net pay and date
-                day = slip.pay_date or on_day(month, pay_day)
+                day = paid_on(slip.pay_date or on_day(month, pay_day))
                 if keep(day):
                     flows.append(Flow(day, "Salary (payslip)", slip.net_pay_minor, "salary"))
                 continue
-            day = on_day(month, pay_day)
+            day = paid_on(on_day(month, pay_day))
             if not keep(day):
                 continue
             flows.append(Flow(day, "Salary (net pay)", regular, "salary", estimated=True))

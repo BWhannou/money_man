@@ -5,12 +5,12 @@ from typing import Any
 
 import flet as ft
 
-from ..config import import_folder
 from ..data.ledger import DESCRIPTION
 from ..data.repository import AccountRecord
 from ..data.statement_import import Statement, UnknownStatementError, read_statement
 from ..engine.budget import TransactionRow
 from ..engine.card_categories import CATEGORY_NAMES
+from .file_picker import import_files
 from .overview import GRID, TEXT_SECONDARY
 from .overview_model import format_chf
 from .shell import AppContext, dropdown, heading, money_cell, note, subheading
@@ -283,18 +283,12 @@ def transfer_dialog(ctx: AppContext, t: TransactionRow, accounts: list[AccountRe
 
 
 async def pick_statement(ctx: AppContext) -> None:
-    picker = ft.FilePicker()
-    ctx.page.services.append(picker)
-    try:
-        files = await picker.pick_files(
-            dialog_title="Statement to import",
-            initial_directory=str(import_folder()),
-            allowed_extensions=["csv", "xlsx"],
-        )
-    finally:
-        ctx.page.services.remove(picker)
-    if files and files[0].path:
-        statement_dialog(ctx, Path(files[0].path))
+    await import_files(
+        ctx,
+        "Statement to import",
+        ["csv", "xlsx"],
+        lambda paths: statement_dialog(ctx, paths[0]),
+    )
 
 
 def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) -> None:
@@ -331,8 +325,7 @@ def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) ->
         )
 
         def reread(e: Any) -> None:
-            ctx.close(opened[0])
-            statement_dialog(ctx, path, e.control.value)
+            ctx.reopen(opened[0], lambda: statement_dialog(ctx, path, e.control.value))
 
         product_field.on_select = reread
         lines.append(product_field)

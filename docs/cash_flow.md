@@ -12,7 +12,10 @@ between them:
 | Safety | **Saving** | money kept in cash and savings accounts | standing orders into savings accounts, and the rest kept in cash |
 | Future freedom | **Investment** | money put anywhere else | pension (employee and employer), equity plan contribution, matching shares vested, standing orders into other accounts (pillar 3a, investment accounts), investment buys less sales, the SCPI loan principal repaid |
 
-Spending + saving + investment = after-tax income, so the statement always balances.
+Income (after tax, with the employer's money) = spending + saving + investment, so the
+statement always balances; its last line checks it. The three are shown the same way, as
+positive amounts (decided 2026-12-18): a negative one went backwards, e.g. investment in a
+month when more was sold than bought, or saving when cash held from before was invested.
 
 This differs from common usage, where "saving" means everything not spent. Here saving is
 only the safety part; "saving and investment" together is what is not spent.

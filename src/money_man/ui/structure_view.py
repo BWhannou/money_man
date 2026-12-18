@@ -249,7 +249,7 @@ def _costs_table(costs: FundCosts) -> ft.Control:
                 text_cell("Account", name_w, muted=True, size=12),
                 text_cell("Value", value_w, muted=True, right=True, size=12),
                 text_cell("Ongoing costs", pct_w, muted=True, right=True, size=12),
-                text_cell("CHF a year", year_w, muted=True, right=True, size=12),
+                text_cell("Cost a year (CHF)", year_w, muted=True, right=True, size=12),
             ],
             width,
         )

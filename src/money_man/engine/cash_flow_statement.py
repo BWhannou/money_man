@@ -18,7 +18,9 @@ it went to (docs/cash_flow.md).
       + standing orders into other accounts (pillar 3a, investment accounts)
       + investment buys less sales + loan principal repaid            = investment
 
-Spending + saving + investment = after-tax income: saving is what remains of the cash income
+Income (after tax, with the employer's money) = spending + saving + investment: the three
+uses are shown the same way, as positive amounts (a negative one went backwards, e.g. more
+investments sold than bought). Saving is what remains of the cash income
 after the ordinary tax, the spending and every outflow to investments. The employer's money
 (pension contribution, vested matching shares) is income and investment: it never passes
 through cash. Unvested matching shares are contingent: not counted until they vest.
@@ -140,18 +142,18 @@ def statement(p: PeriodInputs) -> Statement:
         Line("income", "After-tax income", after_tax, total=True),
     ]
     lines += [
-        Line("spending", name, -amount, detail=True, group="fixed")
+        Line("spending", name, amount, detail=True, group="fixed")
         for name, amount in sorted(p.fixed, key=lambda item: -item[1])
     ]
-    lines.append(Line("spending", "Fixed costs", -fixed_spending))
+    lines.append(Line("spending", "Fixed costs", fixed_spending))
     lines += [
-        Line("spending", name, -amount, detail=True, group="card")
+        Line("spending", name, amount, detail=True, group="card")
         for name, amount in sorted(p.spending, key=lambda item: -item[1])
     ]
     lines += [
-        Line("spending", "Credit card", -card_spending),
-        Line("spending", "SCPI loan interest and insurance", -p.loan_interest_insurance_minor),
-        Line("spending", "Spending", -spending, total=True),
+        Line("spending", "Credit card", card_spending),
+        Line("spending", "SCPI loan interest and insurance", p.loan_interest_insurance_minor),
+        Line("spending", "Spending", spending, total=True),
         Line("saving", "Standing orders into savings accounts", p.fixed_saving_minor),
         Line("saving", "Kept in cash (the rest)", saving - p.fixed_saving_minor),
         Line("saving", "Saving", saving, total=True),

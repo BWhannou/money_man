@@ -31,7 +31,7 @@ dated after S, up to S + 12 months, is applied. No balance is typed in.
 
 | Flow | Direction | Amount | Date |
 |---|---|---|---|
-| Salary | in | a month with an imported payslip: its net pay; a later month: the latest payslip's net pay | the payslip's pay date; later months on the same day (the 20th) |
+| Salary | in | a month with an imported payslip: its net pay; a later month: the latest payslip's net pay | the payslip's pay date; later months on the same day (the 20th); a Saturday or Sunday is paid the Friday before (decided 2026-12-18: the payslip keeps the nominal 20th) |
 | Bonus | in | last year's extra net pay in the bonus month (see below) | that month's pay day, next year |
 | Fixed costs, type Spending | out | the amount in force that month | the cost's day of month, in the months it falls due |
 | Fixed costs, type Income tax | out | same | same |

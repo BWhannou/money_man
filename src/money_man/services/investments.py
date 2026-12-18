@@ -51,6 +51,7 @@ class FundLine:
     expense_ratio: Decimal | None
     ytd: Decimal | None  # the price's change since the last price of last year (CHF)
     holdings: list[FundHolding]  # largest first
+    price_date: date | None = None  # the latest price's day (value, gain and YTD use it)
 
     @property
     def value_minor(self) -> int:
@@ -102,6 +103,7 @@ def fund_lines(
                     ),
                     key=lambda h: -h.value_minor,
                 ),
+                first.price_date,
             )
         )
     return sorted(lines, key=lambda f: (-f.value_minor, f.instrument_id))

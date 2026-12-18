@@ -39,6 +39,7 @@ WHOLE_UNIT_TYPES = frozenset({"ETF", "STOCK"})  # bought in whole units only
 MONEY_IN_KEY = "investments.money_in."  # + account: how money put in is invested
 BY_HAND, BY_RULE = "by_hand", "rule"  # each fund bought by hand / split by the rule
 MIX_TOLERANCE = Decimal("0.0001")
+MAX_EXPENSE_RATIO = Decimal("0.1")
 
 
 @dataclass(frozen=True)
@@ -223,6 +224,20 @@ class PortfolioMixin:
                     (u.quote.symbol, u.instrument.id),
                 )
         return len(updates)
+
+    def set_expense_ratio(self, instrument_id: str, ratio: Decimal | None) -> None:
+        """A fund's ongoing costs (0.0025 = 0.25 % a year), for every account holding it;
+        None clears it."""
+        if ratio is not None and not 0 <= ratio < MAX_EXPENSE_RATIO:
+            raise RefusedChangeError("Ongoing costs must be between 0 % and 10 % a year.")
+        with self.connection:
+            changed = self.connection.execute(
+                "UPDATE instruments SET expense_ratio = ?, updated_at = CURRENT_TIMESTAMP "
+                "WHERE id = ?",
+                (None if ratio is None else str(ratio.normalize()), instrument_id),
+            ).rowcount
+        if not changed:
+            raise RefusedChangeError(f"Unknown instrument {instrument_id!r}.")
 
     def year_start_prices(self, year: int) -> dict[str, Decimal]:
         """Each instrument's last CHF price before 1 January of ``year`` (the base of a
