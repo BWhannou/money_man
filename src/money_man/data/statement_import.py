@@ -4,8 +4,9 @@ Supported layouts, detected from the header row:
 
 - ``swisscard``: Swisscard CSV (comma, UTF-8). ``Debit/Credit`` gives the direction.
 - ``ubs_card``: UBS credit-card CSV (``sep=;`` first line, Windows-1252). One of ``Débit`` or
-  ``Crédit`` is filled. The trailing total row is skipped. Only the French export has been
-  checked against a real file; the English and German headers are mapped by name.
+  ``Crédit`` is filled; a purchase not booked yet has neither, and is skipped (reported) until
+  a later export books it. The trailing total row is skipped. The French and English exports
+  have been checked against real files; the German headers are mapped by name.
 - ``revolut``: Revolut account statement (XLSX or CSV). Signed amounts; a fee becomes its own
   row. Only completed rows of one product (``Current`` by default) are read.
 
@@ -228,6 +229,7 @@ def parse_ubs_card(text: str, source_file: str = "") -> Statement:
     if lines and lines[0].lower().startswith("sep="):
         lines = lines[1:]
     skipped_currency: Counter[str] = Counter()
+    pending = 0
     for number, row in enumerate(csv.DictReader(lines, delimiter=";"), start=3):
         raw_date = _clean(_first_of(row, UBS_COLUMNS["date"]))
         debit = _clean(_first_of(row, UBS_COLUMNS["debit"]))
@@ -236,6 +238,9 @@ def parse_ubs_card(text: str, source_file: str = "") -> Statement:
             continue  # blank line or the closing total row
         if debit and credit:
             continue  # a total row
+        if not debit and not credit:
+            pending += 1  # not booked yet: the next export has it
+            continue
         currency = _clean(_first_of(row, UBS_COLUMNS["currency"])) or "CHF"
         if currency != "CHF":
             skipped_currency[currency] += 1
@@ -252,6 +257,11 @@ def parse_ubs_card(text: str, source_file: str = "") -> Statement:
         # "Coop-2334 Lausanne       Lausanne     CHE": the merchant is the first column block.
         raw_text = str(_first_of(row, UBS_COLUMNS["text"]) or "").strip()
         merchant = re.split(r"\s{2,}", raw_text)[0].strip() if raw_text else ""
+        twint = re.match(r"TWINT\s*\*\s*(.*)", raw_text, re.IGNORECASE)
+        if twint:  # "TWINT  *Digitec Galaxu   ZUrich": the merchant follows the star
+            behind = re.split(r"\s{2,}", twint.group(1))[0].strip()
+            # "Sent to Y.?.": money sent to a person, whose initials are not kept
+            merchant = "TWINT sent" if behind.lower().startswith("sent to") else behind
         statement.rows.append(
             StatementRow(
                 transaction_date=day,
@@ -264,6 +274,11 @@ def parse_ubs_card(text: str, source_file: str = "") -> Statement:
         )
     for currency, count in skipped_currency.items():
         statement.add("warning", f"{count} row(s) in {currency} skipped: only CHF is supported.")
+    if pending:
+        statement.add(
+            "info",
+            f"{pending} purchase(s) not booked yet skipped: a later export will have them.",
+        )
     return statement
 
 

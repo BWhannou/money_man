@@ -295,3 +295,29 @@ def test_a_recent_trade_the_bank_has_not_booked_is_kept() -> None:
     assert check.pending == [sale] and check.extra == [old]
     assert check.recorded_minor == -3935_84
     assert check_trades([], [sale]).extra == [sale]  # without the list's end: as before
+
+
+def test_dollar_amounts_and_average_prices_are_read_in_francs() -> None:
+    def line(what: str, ccy: str, number: str, price_ccy: str, price: str, rate: str) -> str:
+        return (
+            f"17.12.2026;0000 00000000;{PORTFOLIO};X.S1;13.08.2026; Various;17.08.2026;"
+            f"17.08.2026;{what};Fund;;1;US0000000001;{ccy};{number};{price_ccy};{price};{rate};"
+            "CHF;0;;;;;R1;Equities;Common stock;Pooled vehicles"
+        )
+
+    text = "\n".join(
+        [
+            HEADER,
+            line("Stock Market Spot Purchase", "", "280", "USD", "46.38 a", "0.82086"),
+            line("Stock Market Spot Purchase", "", "145", "CHF", "34.41 a", ""),
+            line("Dividend fund foreign", "USD", "106.93", "", "", "0.79585"),
+            line("Stock Market Spot Purchase", "", "1", "USD", "10", ""),
+            "Transaction list: All transactions from 01.05.2025 to 18.12.2026;;",
+        ]
+    )
+    export = parse_ubs_transactions(text)
+    bought, chf, dividend = export.portfolios[0].transactions
+    assert (bought.units, bought.amount_minor) == (Decimal(280), 10660_02)  # USD x rate
+    assert (chf.units, chf.amount_minor) == (Decimal(145), 4989_45)
+    assert dividend.kind == DISTRIBUTION and dividend.amount_minor == 85_10
+    assert export.errors == ["Line 5: an amount in USD without a rate."]

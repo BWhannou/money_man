@@ -53,7 +53,8 @@ class PeriodInputs:
     ordinary_tax_minor: int = 0  # income tax paid outside the payslip
     loan_interest_insurance_minor: int = 0
     loan_principal_minor: int = 0
-    net_buys_minor: int = 0  # buys - sales in investment accounts (not cash or savings)
+    net_buys_minor: int = 0  # buys - sales in investment accounts (not cash or savings),
+    # the equity plan's share sales included
     employer_pension_minor: int = 0  # the employer's pillar 2 contribution
     vested_minor: int = 0  # matching shares delivered at vesting, at that day's price
     uncategorized_inflow_minor: int = 0  # money in without a category: not counted

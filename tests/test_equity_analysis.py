@@ -359,3 +359,19 @@ def test_untraced_sale_is_refused(plan: Repository) -> None:
     assert account is not None
     with pytest.raises(RefusedChangeError):
         plan.commit_equity_sale(account, parse_sale_confirmation(sale_text()))  # no lots
+
+
+def test_a_share_sale_counts_as_a_sale_in_the_cash_flow_statement(plan: Repository) -> None:
+    from money_man.models.month import Month
+    from money_man.services.cash_flow import month_inputs
+
+    account = plan.equity_account_id()
+    assert account is not None
+    purchases, awards = plan.equity_plan()
+    sale = parse_sale_confirmation(sale_text())
+    allocate_lots(sale, purchases, awards)
+    plan.commit_equity_sale(account, sale)
+    [stored] = plan.equity_sales()
+    month = Month.of(stored.sale_date)
+    assert month_inputs(plan, month).net_buys_minor == -1670_00  # the net proceeds
+    assert month_inputs(plan, month + 1).net_buys_minor == 0

@@ -8,9 +8,11 @@ transactions from DD.MM.YYYY to DD.MM.YYYY". Columns are separated by semicolons
 use a dot and dates are DD.MM.YYYY. Two kinds of row:
 
 - a trade ("Purchase from issue", "Sale", "Redemption"...): "Number/Amt." is the units and
-  "Trans. price" the price per unit in CHF; "Trans. value" is rounded to the franc, so the
-  amount is units x price, to the centime;
-- a distribution ("Dividend ...", "Capital gain ..."): "Number/Amt." is the amount itself.
+  "Trans. price" the price per unit in the price's currency (the second "Ccy."; an average
+  price of several orders ends in " a", e.g. "46.38 a"); "Trans. value" is rounded to the
+  franc, so the amount is units x price x "Exchange rate" (none for CHF), to the centime;
+- a distribution ("Dividend ...", "Capital gain ..."): "Number/Amt." is the amount itself,
+  in the security's currency (the first "Ccy."), times the exchange rate.
 
 How each counts in the split: a purchase is money put in (a savings plan's monthly debit);
 a sale or a redemption is money taken out (paid to the current account); a distribution is
@@ -141,6 +143,7 @@ def parse_ubs_transactions(text: str) -> UbsTransactionExport:
         # "Ccy." comes twice: the security's currency, then the price's. Read by position.
         cells = [cell.strip() for cell in row]
         column = {name: i for i, name in reversed(list(enumerate(header)))}
+        currencies = [i for i, name in enumerate(header) if name == "Ccy."]
         number = cells[column["Portfolio"]]
         trade_date = _day(cells[column["Trade date"]])
         if not _PORTFOLIO.match(number) or trade_date is None:
@@ -149,17 +152,25 @@ def parse_ubs_transactions(text: str) -> UbsTransactionExport:
         description = cells[column["Description 1"]]
         kind = _kind(description)
         quantity = _decimal(cells[column["Number/Amt."]])
-        price = _decimal(cells[column["Trans. price"]])
+        price = _decimal(cells[column["Trans. price"]].removesuffix(" a").removesuffix("a"))
+        rate = _decimal(cells[column["Exchange rate"]]) if "Exchange rate" in column else None
         if kind in (MONEY_IN, MONEY_OUT):
             if quantity is None or price is None:
                 export.errors.append(f"Line {line}: a trade without units or price.")
                 continue
+            currency = cells[currencies[-1]] if currencies else "CHF"
             amount, units = abs(quantity * price), abs(quantity)
         else:
             if quantity is None:
                 export.errors.append(f"Line {line}: no amount.")
                 continue
+            currency = cells[currencies[0]] if currencies else "CHF"
             amount, units = abs(quantity), None
+        if currency and currency != "CHF":
+            if rate is None:
+                export.errors.append(f"Line {line}: an amount in {currency} without a rate.")
+                continue
+            amount *= rate
         reference = cells[column["Order no."]] or cells[column["External reference"]]
         portfolio = by_number.setdefault(number, UbsTransactionList(number))
         transaction = UbsTransaction(

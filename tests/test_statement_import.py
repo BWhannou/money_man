@@ -146,3 +146,41 @@ def test_bad_amount_is_an_error() -> None:
     text = SWISSCARD.replace(",12.5,", ",twelve,")
     statement = parse_statement_text(text)
     assert len(statement.errors) == 1
+
+
+def test_ubs_card_in_english_skips_a_purchase_not_booked_yet() -> None:
+    header = (
+        "Account number;Card number;Account/Cardholder;Purchase date;Booking text;Sector;"
+        "Amount;Original currency;Rate;Currency;Debit;Credit;Booked"
+    )
+    text = "\n".join(
+        [
+            "sep=;",
+            header,
+            "0000 0000 0000;4000 00XX XXXX 0000;JANE SAMPLE;18.12.2026;Shop  Paris  FRA;"
+            "Money orders;3000.0;CHF;;CHF;;;",
+            "0000 0000 0000;4000 00XX XXXX 0000;JANE SAMPLE;13.12.2026;Bakery  Bern  CHE;"
+            "Bakeries;14.95;CHF;;CHF;14.95;;14.12.2026",
+            "0000 0000 0000;4000 00XX XXXX 0000;JANE SAMPLE;30.11.2026;TWINT  *Digitec Galaxu"
+            "   ZUrich       CHE;Department stores;47.9;CHF;;CHF;47.9;;01.12.2026",
+            "0000 0000 0000;4000 00XX XXXX 0000;JANE SAMPLE;10.12.2026;TWINT  *Sent to Y.?."
+            "     079***0000   CHE;Banks;47.5;CHF;;CHF;47.5;;11.12.2026",
+            "0000 0000 0000;;JANE SAMPLE;20.11.2026;YOUR QR PAYMENT;;481.8;CHF;;CHF;;481.8;"
+            "23.11.2026",
+            ";;;;Total card bookings;;;;;CHF;14.95;481.8;466.85",
+        ]
+    )
+    statement = parse_statement_text(text, "transactions.csv")
+    assert statement.source_format == "ubs_card"
+    assert [(r.amount_minor, r.direction) for r in statement.rows] == [
+        (1495, OUTFLOW),
+        (4790, OUTFLOW),
+        (4750, OUTFLOW),
+        (48180, INFLOW),
+    ]
+    assert [r.counterparty for r in statement.rows[1:3]] == ["Digitec Galaxu", "TWINT sent"]
+    assert "079" not in repr(statement.rows[2].counterparty)
+    assert not statement.errors
+    assert [i.message for i in statement.issues] == [
+        "1 purchase(s) not booked yet skipped: a later export will have them."
+    ]
