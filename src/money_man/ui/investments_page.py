@@ -18,6 +18,8 @@ from ..data.market_prices import (
 )
 from ..data.portfolio_store import BY_RULE, CASH_ID
 from ..engine.portfolio import AccountPortfolio, PositionRow
+from ..models.money import amount_text
+from ..models.month import month_text
 from ..services.balances import latest_balances
 from ..services.forecast import record_forecast_run
 from ..services.investments import account_portfolios, fund_lines
@@ -59,7 +61,7 @@ def balance_button(ctx: AppContext, account_id: str, amount_minor: int, name: st
     balances kept."""
     day = date.today()
     month_day = ctx.read(lambda r: r.month_snapshot_day(day))
-    moves = month_day != day and month_day.isoformat()[:7] == day.isoformat()[:7]
+    moves = month_day != day and month_text(month_day) == month_text(day)
 
     def write(r) -> bool:
         r.set_balance(day, account_id, amount_minor)
@@ -588,7 +590,7 @@ def position_dialog(ctx: AppContext, position: PositionRow | None, accounts: lis
     asset_class = text_field("Asset class", position.asset_class if position else "")
     quantity = text_field("Units", f"{position.quantity.normalize():f}" if position else "")
     cost = text_field(
-        "Cost basis (CHF)", f"{position.cost_basis_minor / 100:.2f}" if position else "0"
+        "Cost basis (CHF)", amount_text(position.cost_basis_minor) if position else "0"
     )
     target = text_field(
         "Target weight (%)",

@@ -15,6 +15,7 @@ import flet as ft
 
 from ..data.market_prices import FetchHistory, stage_history, yahoo_history
 from ..engine.portfolio import AccountPortfolio, Backtest, Trade, backtest, split_period
+from ..models.money import chart_value
 from .charts import CATEGORICAL, line_chart, section
 from .overview import TEXT_SECONDARY, quarter_chart, quarter_summary
 from .overview_model import ChartPoint, QuarterChange, format_chf, quarterly_changes
@@ -58,7 +59,7 @@ def growth_text(first: tuple[date, int], last: tuple[date, int]) -> str:
 
 def _points(values: list[tuple[date, int]]) -> list[tuple[float, float, str]]:
     return [
-        (float(day.toordinal()), minor / 100, f"{day:%d %b %Y}: {format_chf(minor)}")
+        (float(day.toordinal()), chart_value(minor), f"{day:%d %b %Y}: {format_chf(minor)}")
         for day, minor in values
     ]
 
@@ -74,7 +75,8 @@ def _quarters(history: list[tuple[date, int]]) -> list[QuarterChange]:
     if not history:
         return []
     points = [
-        ChartPoint((day - history[0][0]).days, minor / 100, day, minor) for day, minor in history
+        ChartPoint((day - history[0][0]).days, chart_value(minor), day, minor)
+        for day, minor in history
     ]
     return [q for q in quarterly_changes(points) if q.relative is not None]
 

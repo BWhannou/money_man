@@ -21,6 +21,8 @@ from ..engine.forecast import (
     rate_for,
 )
 from ..engine.forecast_runs import ForecastRun
+from ..models.money import amount_text, chart_value
+from ..models.month import Month
 from ..services.cash_flow import EMPLOYER_PENSION_KEY
 from ..services.forecast import forecast_inputs, forecast_scenarios
 from .charts import CATEGORICAL, legend, line_chart, section
@@ -166,11 +168,15 @@ def _chart(results: list[ForecastResult]) -> list[ft.Control]:
         "and the spending growth of the baseline; saved scenarios use their own assumptions.",
     )
     months = results[0].months
-    labels = {float(i): m[:4] for i, m in enumerate(months) if m.endswith("-01")}
+    labels = {
+        float(i): str(Month.parse(m).year)
+        for i, m in enumerate(months)
+        if Month.parse(m).number == 1
+    }
     series = []
     for i, r in enumerate(results):
         points = [
-            (float(k), nw / 100, f"{r.name} {m}: {format_chf(nw)}")
+            (float(k), chart_value(nw), f"{r.name} {m}: {format_chf(nw)}")
             for k, (m, nw) in enumerate(zip(r.months, r.net_worth, strict=True))
         ]
         series.append((r.name, points, _color(i), r.name != BASELINE and i > 2))
@@ -182,7 +188,7 @@ def _chart(results: list[ForecastResult]) -> list[ft.Control]:
 
 
 def _table(results: list[ForecastResult]) -> list[ft.Control]:
-    years = sorted({int(m[:4]) for m in results[0].months})
+    years = sorted({Month.parse(m).year for m in results[0].months})
     controls = section("Year-end net worth", "At December, or the last forecast month.")
     controls.append(
         ft.Row(
@@ -513,7 +519,7 @@ def method_dialog(ctx: AppContext, account) -> None:
 def _audit(
     ctx: AppContext, inputs: ForecastInputs, results: list[ForecastResult]
 ) -> list[ft.Control]:
-    years = sorted({int(m[:4]) for m in results[0].months})
+    years = sorted({Month.parse(m).year for m in results[0].months})
     names = [r.name for r in results]
     year = ctx.state.extra.get("forecast_year")
     year = year if year in years else years[0]
@@ -610,7 +616,7 @@ def _employer_pension(ctx: AppContext, inputs: ForecastInputs) -> list[ft.Contro
 def employer_dialog(ctx: AppContext, amount_minor: int) -> None:
     field = text_field(
         "Employer's contribution (CHF a month)",
-        f"{amount_minor / 100:.2f}" if amount_minor else "",
+        amount_text(amount_minor) if amount_minor else "",
         width=280,
     )
 

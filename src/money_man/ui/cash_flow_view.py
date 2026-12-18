@@ -13,6 +13,8 @@ from ..data.income_import import SCPI, stage_receipt
 from ..data.market_prices import FetchHistory, yahoo_history
 from ..data.payslip_import import Payslip, read_payslip
 from ..engine.cash_flow_statement import Line, Statement
+from ..models.money import from_minor
+from ..models.month import Month
 from ..services.cash_flow import CashFlowView
 from .file_picker import import_files
 from .forms import parse_amount, parse_date
@@ -297,7 +299,7 @@ def summary_tile(view: CashFlowView, year_label: str) -> ft.Control:
         )
     controls.append(ft.Row(legend, spacing=8))
     month = view.month_statement
-    if not view.incomplete and view.year_to != view.month[:4] + "-01":
+    if not view.incomplete and view.year_to != str(Month(Month.parse(view.month).year, 1)):
         rates = [month.rate(role) for role, _ in ROLES]
         if all(r is not None for r in rates):
             controls.append(
@@ -430,10 +432,10 @@ HOW = (
 
 
 def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
-    year = view.month[:4]
+    year = Month.parse(view.month).year
     year_label = f"{year} to date"
     if view.year_to != view.month:
-        year_label = f"Jan to {calendar.month_abbr[int(view.year_to[5:7])]} {year}"
+        year_label = f"Jan to {calendar.month_abbr[Month.parse(view.year_to).number]} {year}"
     controls: list[ft.Control] = [summary_tile(view, year_label)]
     gaps = []
     if view.year_inputs.payslip_count < view.year_months:
@@ -541,7 +543,7 @@ def scpi_dialog(ctx: AppContext, fetch: FetchHistory = yahoo_history) -> None:
         typed = (rate.value or "").strip().replace(",", ".")
         staged = stage_receipt(
             parse_date(day.value or ""),
-            Decimal(parse_amount(amount.value or "", allow_negative=False)) / 100,
+            from_minor(parse_amount(amount.value or "", allow_negative=False)),
             currency,
             Decimal(typed) if typed else None,
             fetch,

@@ -20,6 +20,7 @@ from ..engine.structure import (
     GroupAmount,
 )
 from ..models.account import AccountSide
+from ..models.money import round_to_francs
 from ..services.structure import FundCosts, StructureSummary
 from .charts import (
     CATEGORY_COLORS,
@@ -187,7 +188,7 @@ def _allocation_tiles(summary: StructureSummary) -> ft.Control:
 
 def _francs(minor: int) -> str:
     """CHF 1'234 (rounded to the franc)."""
-    return format_chf(round(minor / 100) * 100)[:-3]
+    return format_chf(round_to_francs(minor))[:-3]
 
 
 def _costs_table(costs: FundCosts) -> ft.Control:

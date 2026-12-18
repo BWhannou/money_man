@@ -19,6 +19,8 @@ from ..engine.cash_projection import (
     Projection,
     add_months,
 )
+from ..models.money import amount_text, chart_value
+from ..models.month import month_text
 from ..services.cash_projection import (
     LOAN_ACCOUNT_KEY,
     PROJECTION_ACCOUNT_KEY,
@@ -192,7 +194,9 @@ def _chart(p: Projection) -> list[ft.Control]:
         f"from the reserve ({format_chf(p.reserve_minor)}, the floor) to the ceiling "
         f"({format_chf(p.ceiling_minor)}), where each month's low point should land.",
     )
-    points = [(float(i), b / 100, f"{d}: {format_chf(b)}") for i, (d, b) in enumerate(p.daily)]
+    points = [
+        (float(i), chart_value(b), f"{d}: {format_chf(b)}") for i, (d, b) in enumerate(p.daily)
+    ]
     index = {d: float(i) for i, (d, _) in enumerate(p.daily)}
     labels = {float(i): d.strftime("%b %y") for i, (d, _) in enumerate(p.daily) if d.day == 1}
     controls.append(
@@ -200,7 +204,7 @@ def _chart(p: Projection) -> list[ft.Control]:
             [("Balance", points, SERIES, False)],
             labels,
             height=280,
-            band=(p.reserve_minor / 100, p.ceiling_minor / 100, BAND),
+            band=(chart_value(p.reserve_minor), chart_value(p.ceiling_minor), BAND),
             markers={index[t.day]: INVEST_COLOR for t in p.transfers if t.day in index},
         )
     )
@@ -245,10 +249,10 @@ def _months(p: Projection, weights: list[tuple[str, float]], refresh) -> list[ft
     balance_on = dict(p.daily)
     months: dict[str, list[Flow]] = {}
     for flow in sorted(p.flows, key=lambda f: f.day):
-        months.setdefault(flow.day.isoformat()[:7], []).append(flow)
+        months.setdefault(month_text(flow.day), []).append(flow)
     lows: dict[str, tuple[date, int]] = {}
     for day, balance in p.daily:
-        key = day.isoformat()[:7]
+        key = month_text(day)
         if key not in lows or balance < lows[key][1]:
             lows[key] = (day, balance)
     for n, (key, flows) in enumerate(months.items()):
@@ -643,7 +647,7 @@ def planned_dialog(ctx: AppContext) -> None:
 def payment_dialog(ctx: AppContext, flow: PlannedFlow) -> None:
     """Change one payment: its date or its amount (once the schedule is known)."""
     day = text_field("Date (YYYY-MM-DD)", flow.flow_date.isoformat(), width=200)
-    amount = text_field("Amount (CHF)", f"{flow.amount_minor / 100:.2f}", width=200)
+    amount = text_field("Amount (CHF)", amount_text(flow.amount_minor), width=200)
 
     def save() -> bool:
         when = parse_date(day.value or "")

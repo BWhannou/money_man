@@ -13,6 +13,7 @@ import flet as ft
 
 from ..data.repository import CARRIED, AccountRecord, EntryRow
 from ..models.account import AccountSide
+from ..models.money import amount_text
 from ..services.forecast import record_forecast_run
 from ..services.monthly_update import Suggestion, suggested_balances
 from .forms import parse_amount, parse_date
@@ -55,7 +56,7 @@ def update_lines(
 
 
 def _amount_text(minor: int | None) -> str:
-    return "" if minor is None else f"{minor / 100:.2f}"
+    return "" if minor is None else amount_text(minor)
 
 
 def monthly_update_dialog(ctx: AppContext) -> None:

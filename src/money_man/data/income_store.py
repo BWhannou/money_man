@@ -1,7 +1,6 @@
 """Storage for payslips, income receipts and fixed costs (``Repository`` inherits these
 methods)."""
 
-import re
 import sqlite3
 import uuid
 from datetime import date
@@ -17,6 +16,7 @@ from ..engine.fixed_costs import (
     FixedCost,
     previous_month,
 )
+from ..models.month import Month, month_text
 from .database import Database
 from .errors import RefusedChangeError
 from .income_import import IncomeReceipt
@@ -26,6 +26,14 @@ from .payslip_import import Payslip
 def _day_ok(day: int) -> None:
     if not 1 <= day <= 31:
         raise RefusedChangeError("The day of the month is between 1 and 31.")
+
+
+def _month(text: str) -> Month:
+    """A month typed as YYYY-MM; refused otherwise."""
+    try:
+        return Month.parse(text)
+    except ValueError as error:
+        raise RefusedChangeError(str(error)) from None
 
 
 class IncomeMixin:
@@ -40,7 +48,7 @@ class IncomeMixin:
         ).fetchall()
         return [
             Payslip(
-                date.fromisoformat(r[0] + "-01"),
+                Month.parse(r[0]).first_day,
                 date.fromisoformat(r[1]) if r[1] else None,
                 r[2],
                 r[3],
@@ -76,7 +84,7 @@ class IncomeMixin:
                 "net_pay_minor = excluded.net_pay_minor, source_ref = excluded.source_ref",
                 [
                     (
-                        s.month.isoformat()[:7],
+                        month_text(s.month),
                         s.pay_date.isoformat() if s.pay_date else None,
                         s.gross_minor,
                         s.social_minor,
@@ -181,8 +189,8 @@ class IncomeMixin:
         if amount_minor <= 0:
             raise RefusedChangeError("The amount must be positive.")
         for month in (start_month, end_month):
-            if month is not None and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
-                raise RefusedChangeError(f"{month!r} is not a month (use YYYY-MM).")
+            if month is not None:
+                _month(month)
         if end_month and end_month < start_month:
             raise RefusedChangeError("The last month is before the first.")
         _day_ok(day_of_month)
@@ -246,8 +254,7 @@ class IncomeMixin:
         """The first month it is paid. Refused if it would overlap an earlier amount of the
         same cost (a "New amount" splits a cost into consecutive lines of the same name)."""
         cost = self._fixed_cost(cost_id)
-        if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", start_month):
-            raise RefusedChangeError(f"{start_month!r} is not a month (use YYYY-MM).")
+        _month(start_month)
         if cost.end_month and start_month > cost.end_month:
             raise RefusedChangeError(
                 f"It ends in {cost.end_month}: the first month must be before."

@@ -7,6 +7,7 @@ from decimal import Decimal
 import flet as ft
 
 from ..data.market_prices import RISK_SERIES, FetchMonthly, MonthlyRows, yahoo_monthly
+from ..models.month import Month
 from ..services.employer_risk import BUY_COST_KEY, JOB_LOSS_KEY, EmployerRisk, employer_risk
 from .investments_page import parse_decimal
 from .overview import TEXT_SECONDARY
@@ -193,7 +194,7 @@ def _case_detail(risk: EmployerRisk, name: str, fall: float, bonus: bool, job: b
         parts.append("no bonus")
     frequency = risk.case_frequency.get(name)
     if frequency is not None and risk.history:
-        since = risk.history[0][:4]
+        since = Month.parse(risk.history[0]).year
         parts.append(
             f"{_pct(frequency, 1 if frequency < 0.05 else 0)} of 12-month windows since {since}"
             if frequency

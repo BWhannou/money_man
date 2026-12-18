@@ -12,6 +12,8 @@ from datetime import date
 from pathlib import Path
 
 from ..models.account import AccountSide
+from ..models.money import amount_text
+from ..models.month import month_text
 from .database import Database
 from .errors import RefusedChangeError
 from .forecast_store import ForecastMixin
@@ -373,7 +375,7 @@ class Repository(LedgerMixin, PortfolioMixin, RealEstateMixin, IncomeMixin, Fore
         balance = self.latest_balance_minor(account_id)
         if balance != 0:
             raise RefusedChangeError(
-                f"{account.name!r} still holds {balance / 100:.2f} CHF. Set its balance to 0 "
+                f"{account.name!r} still holds {amount_text(balance)} CHF. Set its balance to 0 "
                 "(or record a transfer out) before archiving it."
             )
         with self.connection:
@@ -427,7 +429,7 @@ class Repository(LedgerMixin, PortfolioMixin, RealEstateMixin, IncomeMixin, Fore
         row = self.connection.execute(
             "SELECT MAX(snapshot_date) FROM balance_snapshots "
             "WHERE substr(snapshot_date, 1, 7) = ?",
-            (day.isoformat()[:7],),
+            (month_text(day),),
         ).fetchone()
         return date.fromisoformat(row[0]) if row and row[0] else day
 
@@ -447,7 +449,7 @@ class Repository(LedgerMixin, PortfolioMixin, RealEstateMixin, IncomeMixin, Fore
             return existing[0]
         same_month = self.connection.execute(
             "SELECT id, snapshot_date FROM balance_snapshots WHERE substr(snapshot_date, 1, 7) = ?",
-            (day.isoformat()[:7],),
+            (month_text(day),),
         ).fetchone()
         if same_month:
             self.database.backup(f"pre-replace-snapshot-{same_month[1]}")
@@ -657,7 +659,7 @@ class Repository(LedgerMixin, PortfolioMixin, RealEstateMixin, IncomeMixin, Fore
                         row.account_name,
                         row.side.value,
                         row.group_name,
-                        f"{row.amount_minor / 100:.2f}",
+                        amount_text(row.amount_minor),
                         row.source,
                     ]
                 )
@@ -673,7 +675,7 @@ class Repository(LedgerMixin, PortfolioMixin, RealEstateMixin, IncomeMixin, Fore
                         t.transfer_date.isoformat(),
                         accounts[t.from_account_id].name,
                         accounts[t.to_account_id].name,
-                        f"{t.amount_minor / 100:.2f}",
+                        amount_text(t.amount_minor),
                         t.note or "",
                     ]
                 )
@@ -689,7 +691,7 @@ class Repository(LedgerMixin, PortfolioMixin, RealEstateMixin, IncomeMixin, Fore
                     [
                         t.transaction_date.isoformat(),
                         accounts[t.account_id].name,
-                        f"{t.signed_minor / 100:.2f}",
+                        amount_text(t.signed_minor),
                         t.description,
                         categories.get(t.category_id or "", ""),
                         t.bucket,

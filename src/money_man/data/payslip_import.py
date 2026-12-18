@@ -23,7 +23,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from ..models.money import round_to_minor
+from ..models.money import amount_text, round_to_minor
+from ..models.month import month_text
 
 _AMOUNT = re.compile(r"(\d{1,3}(?:'\d{3})*\.\d{2})(-?)")
 # Accented letters can come out garbled from the PDF: match them with ".".
@@ -104,7 +105,7 @@ def parse_payslip(text: str) -> Payslip:
         slip = Payslip(date(1900, 1, 1))
         slip.issues.append(("error", "No pay month ('Décompte de paie: <mois> <année>')."))
         return slip
-    slip = Payslip(month, source_ref=f"Payslip {month.isoformat()[:7]}")
+    slip = Payslip(month, source_ref=f"Payslip {month_text(month)}")
     lines = text.splitlines()
     header = next((i for i, line in enumerate(lines) if re.search(r"Libell", line)), None)
     if header is None:
@@ -133,13 +134,13 @@ def parse_payslip(text: str) -> Payslip:
         slip.issues.append(
             (
                 "error",
-                f"Gross - charges - deductions = {expected / 100:.2f}, but the net pay is "
-                f"{slip.net_pay_minor / 100:.2f}.",
+                f"Gross - charges - deductions = {amount_text(expected)}, but the net pay is "
+                f"{amount_text(slip.net_pay_minor)}.",
             )
         )
     if slip.other_minor:
         slip.issues.append(
-            ("warning", f"Other deductions or allowances: {slip.other_minor / 100:.2f}.")
+            ("warning", f"Other deductions or allowances: {amount_text(slip.other_minor)}.")
         )
     return slip
 

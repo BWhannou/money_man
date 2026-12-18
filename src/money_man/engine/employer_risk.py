@@ -10,6 +10,8 @@ import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from ..models.month import Month
+
 Series = Mapping[str, float]
 
 BLOCK_MONTHS = 6  # months drawn together, so a crisis keeps its run of bad months
@@ -232,12 +234,12 @@ def switch_stats(share: Series, index: Series, months: int = 12) -> SwitchStats 
     crash = [(s, w) for _, s, w in rows if s < CRASH]
     periods: list[Period] = []
     for first_year, last_year in PERIODS:
-        inside = [w - s for end, s, w in rows if first_year <= int(end[:4]) <= last_year]
+        inside = [w - s for end, s, w in rows if first_year <= Month.parse(end).year <= last_year]
         if inside:
             periods.append(
                 Period(
-                    max(first_year, int(rows[0][0][:4])),
-                    min(last_year, int(rows[-1][0][:4])),
+                    max(first_year, Month.parse(rows[0][0]).year),
+                    min(last_year, Month.parse(rows[-1][0]).year),
                     len(inside),
                     sum(1 for g in inside if g > 0) / len(inside),
                     statistics.median(inside),

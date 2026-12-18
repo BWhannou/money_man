@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from ..models.month import Month
+
 
 @dataclass(frozen=True)
 class LoanTerms:
@@ -65,14 +67,7 @@ class LoanMonth:
 
 def add_months(day: date, months: int) -> date:
     """Excel EDATE: same day of month, clipped to the month's last day."""
-    month_index = day.month - 1 + months
-    year, month = day.year + month_index // 12, month_index % 12 + 1
-    for candidate in (day.day, 30, 29, 28):
-        try:
-            return date(year, month, min(day.day, candidate))
-        except ValueError:
-            continue
-    raise ValueError(day)  # pragma: no cover
+    return (Month.of(day) + months).day(day.day)
 
 
 def annuity(balance: Decimal, rate: Decimal, months: int) -> Decimal:

@@ -19,6 +19,7 @@ from .data.repository import CARRIED, Repository
 from .engine.cash_projection import add_months, on_day
 from .engine.goals import MONTHLY_METRICS
 from .goal_board import invest_hint
+from .models.month import Month, month_text
 from .services.cash_projection import cash_projection, projection_account
 from .ui.overview_model import format_chf
 
@@ -53,7 +54,7 @@ def set_tick(repository: Repository, month: str, key: str, ticked: bool) -> None
 
 
 def _first_day(month: str) -> date:
-    return date.fromisoformat(month + "-01")
+    return Month.parse(month).first_day
 
 
 def _names(names: list[str], limit: int = 3) -> str:
@@ -69,7 +70,7 @@ def _equity(repository: Repository, month: str) -> Step | None:
     if not days and repository.equity_account_id() is None:
         return None
     title = "UBS shares: import the portal export"
-    done = [d for d in days if d.isoformat()[:7] == month]
+    done = [d for d in days if month_text(d) == month]
     if done:
         return Step("equity", title, DONE, f"Imported on {done[0]}.", "Equity plan")
     last = f"Last import {days[0]}." if days else "Never imported."
@@ -107,14 +108,14 @@ def _prices(repository: Repository, month: str) -> Step | None:
 def _ubs_export(repository: Repository, month: str) -> Step | None:
     """December: each account kept from a UBS positions export gets this year's export,
     which sets the units the purchases by rule only estimate."""
-    if not month.endswith("-12"):
+    if Month.parse(month).number != 12:
         return None
     dates = repository.ubs_export_dates()
     if not dates:
         return None
     title = "Import the UBS positions export (yearly)"
     names = {a.id: a.name for a in repository.list_accounts()}
-    stale = [names.get(a, a) for a, day in dates.items() if day.year < int(month[:4])]
+    stale = [names.get(a, a) for a, day in dates.items() if day.year < Month.parse(month).year]
     if stale:
         return Step(
             "ubs_export",
@@ -145,7 +146,7 @@ def _real_estate(repository: Repository) -> Step | None:
 
 def _balances(repository: Repository, month: str) -> Step:
     title = "Monthly update of the balance sheet"
-    rows = [r for r in repository.entry_rows() if r.snapshot_date.isoformat()[:7] == month]
+    rows = [r for r in repository.entry_rows() if month_text(r.snapshot_date) == month]
     if not rows:
         return Step(
             "balances",
@@ -178,7 +179,7 @@ def _balances(repository: Repository, month: str) -> Step:
 
 
 def _transfers(repository: Repository, month: str) -> Step:
-    count = sum(1 for t in repository.list_transfers() if t.transfer_date.isoformat()[:7] == month)
+    count = sum(1 for t in repository.list_transfers() if month_text(t.transfer_date) == month)
     return Step(
         "transfers",
         "Record other money moved between your own accounts",
@@ -194,7 +195,7 @@ def _payslip(repository: Repository, month: str, today: date) -> Step | None:
     if not slips:
         return None
     title = "Import the payslip"
-    if any(s.month.isoformat()[:7] == month for s in slips):
+    if any(month_text(s.month) == month for s in slips):
         return Step("payslip", title, DONE, f"Payslip of {month} imported.", "Cash flow")
     pay_days = [s.pay_date.day for s in slips if s.pay_date]
     expected = on_day(month, pay_days[-1]) if pay_days else None
@@ -208,14 +209,14 @@ def _scpi(repository: Repository, month: str) -> Step | None:
     if not receipts:
         return None
     title = "SCPI distribution (quarterly)"
-    here = [r for r in receipts if r.receipt_date.isoformat()[:7] == month]
+    here = [r for r in receipts if month_text(r.receipt_date) == month]
     if here:
         return Step("scpi", title, DONE, f"Received on {here[-1].receipt_date}.", "Cash flow")
     before = [r.receipt_date for r in receipts if r.receipt_date < _first_day(month)]
     if not before:
         return None
     last = before[-1]
-    expected = add_months(last, 3).isoformat()[:7]
+    expected = month_text(add_months(last, 3))
     if expected <= month:
         return Step(
             "scpi",
@@ -263,7 +264,7 @@ def _fixed_costs(repository: Repository, month: str) -> Step:
 
 def _cash(repository: Repository, month: str, today: date) -> Step | None:
     step = _cash_step(repository, month, today)
-    if step is None or month != today.isoformat()[:7]:
+    if step is None or month != month_text(today):
         return step
     hint = invest_hint(repository, today)
     if not hint:
@@ -277,14 +278,12 @@ def _cash_step(repository: Repository, month: str, today: date) -> Step | None:
     if projection is None:
         return None
     title = "Cash: move the surplus to investments, or top up"
-    buys = [t for t in repository.list_trades() if t.trade_date.isoformat()[:7] == month]
+    buys = [t for t in repository.list_trades() if month_text(t.trade_date) == month]
     bought = sum(t.cash_minor for t in buys if t.cash_minor > 0)
     free = projection.free_to_move_minor
     stale = ""
     if not any(
-        r.account_id == account_id
-        and r.source != CARRIED
-        and r.snapshot_date.isoformat()[:7] == month
+        r.account_id == account_id and r.source != CARRIED and month_text(r.snapshot_date) == month
         for r in repository.entry_rows()
     ):
         stale = " Update this account's balance first: the projection starts from it."
@@ -328,9 +327,9 @@ def _cash_step(repository: Repository, month: str, today: date) -> Step | None:
 
 def _plan_next_year(repository: Repository, month: str) -> Step | None:
     """December: next year's goals entered and planned before 1 January."""
-    if not month.endswith("-12"):
+    if Month.parse(month).number != 12:
         return None
-    year = int(month[:4]) + 1
+    year = Month.parse(month).year + 1
     title = f"Plan {year}: enter next year's goals and make the plan"
     goals = [g for g in repository.goals() if g.year == year]
     if not goals:

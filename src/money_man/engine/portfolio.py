@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_DOWN, ROUND_HALF_EVEN, Decimal
 
-from ..models.money import round_to_minor
+from ..models.money import from_minor, round_to_minor
+from ..models.month import month_text
 
 _RATE = Decimal("0.0001")
 
@@ -159,7 +160,7 @@ def backtest(units: dict[str, Decimal], history: dict[str, list[tuple[date, Deci
     for instrument_id in held:
         months: dict[str, tuple[date, Decimal]] = {}
         for day, price in history.get(instrument_id, []):
-            months[day.isoformat()[:7]] = (day, price)
+            months[month_text(day)] = (day, price)
         monthly[instrument_id] = months
     if not held or any(not months for months in monthly.values()):
         return Backtest((), None)
@@ -287,11 +288,11 @@ def split_by_rule(
         )
         given += money
         if whole:
-            units = (Decimal(money) / 100 / price).to_integral_value(ROUND_DOWN)
+            units = (from_minor(money) / price).to_integral_value(ROUND_DOWN)
             cost = round_to_minor(units * price)[0]
             cash += money - cost
         else:
-            units = (Decimal(money) / 100 / price).quantize(UNIT_PLACES, ROUND_DOWN)
+            units = (from_minor(money) / price).quantize(UNIT_PLACES, ROUND_DOWN)
             cost = money
         if units > 0:
             parts.append(RulePart(instrument_id, cost, units))

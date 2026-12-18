@@ -32,12 +32,13 @@ from .data.statement_import import Statement, UnknownStatementError, read_statem
 from .data.workbook_import import WorkbookImport, read_workbook
 from .engine.loan import status as loan_status
 from .engine.real_estate import Holding, Loan
-from .models.money import round_to_minor
+from .models.money import amount_text, round_to_minor
+from .models.month import month_text
 from .services.flows import refresh_estimated_flows
 
 
 def _chf(minor: int) -> str:
-    return f"{minor / 100:>14,.2f}".replace(",", "'")
+    return f"{amount_text(minor, grouped=True):>14}"
 
 
 def format_preview(staged: WorkbookImport) -> str:
@@ -61,7 +62,7 @@ def format_preview(staged: WorkbookImport) -> str:
         lines.append(f"{'Date':<12}{'Net worth':>14}{'Workbook':>14}{'Diff':>8}")
         for r in staged.reconciliation[-6:]:
             workbook = _chf(r.workbook_minor) if r.workbook_minor is not None else " " * 14
-            diff = f"{r.difference_minor / 100:>8.2f}" if r.difference_minor is not None else ""
+            diff = f"{amount_text(r.difference_minor):>8}" if r.difference_minor is not None else ""
             lines.append(
                 f"{r.snapshot_date.isoformat():<12}{_chf(r.computed_minor)}{workbook}{diff}"
             )
@@ -261,7 +262,7 @@ def import_budget(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("workbook", nargs="?", type=Path, default=default_workbook_path())
     parser.add_argument(
         "--from-month",
-        default=date.today().isoformat()[:7],
+        default=month_text(date.today()),
         metavar="YYYY-MM",
         help="first month the budgets apply to (default: this month)",
     )
@@ -369,7 +370,7 @@ def import_investments(argv: Sequence[str] | None = None) -> int:
             difference = staged.total_minor - balance
             print(
                 f"\n{account.name}: balance sheet {_chf(balance).strip()}, positions "
-                f"{_chf(staged.total_minor).strip()}, difference {difference / 100:.2f}"
+                f"{_chf(staged.total_minor).strip()}, difference {amount_text(difference)}"
             )
         if not args.commit:
             print("\nPreview only. Run again with --account NAME --commit to write it.")
@@ -474,7 +475,8 @@ def format_shares_balance(plan: SharesBalance, account_name: str) -> str:
         return line + " (not on the balance sheet yet)"
     if plan.current == value:
         return line + " (the balance sheet already shows it)"
-    change = f"{(value - plan.current) / 100:+,.2f}".replace(",", "'")
+    gap = value - plan.current
+    change = ("+" if gap > 0 else "") + amount_text(gap, grouped=True)
     return line + f" (balance sheet: CHF {_chf(plan.current).strip()}, {change})"
 
 
@@ -806,14 +808,12 @@ def payslip_replacements(slips: list[Payslip], stored: set[date]) -> list[str]:
     months = [s.month for s in slips if not s.errors]
     replaced = sorted({m for m in months if m in stored})
     if replaced:
-        notes.append(
-            "Replaces the stored payslip of " + ", ".join(m.isoformat()[:7] for m in replaced)
-        )
+        notes.append("Replaces the stored payslip of " + ", ".join(month_text(m) for m in replaced))
     repeated = sorted({m for m in months if months.count(m) > 1})
     if repeated:
         notes.append(
             "Several files for "
-            + ", ".join(m.isoformat()[:7] for m in repeated)
+            + ", ".join(month_text(m) for m in repeated)
             + ": the last one is kept"
         )
     return notes
@@ -829,13 +829,13 @@ def format_payslip_preview(slips: list[Payslip]) -> str:
             lines.append(f"{s.source_ref or '?':<9} " + "; ".join(s.errors))
             continue
         lines.append(
-            f"{s.month.isoformat()[:7]:<9}{_amount(Decimal(s.gross_minor) / 100):>12}"
-            f"{_amount(Decimal(s.social_excl_pension_minor) / 100):>11}"
-            f"{_amount(Decimal(s.pension_minor) / 100):>10}"
-            f"{_amount(Decimal(s.tax_minor) / 100):>11}"
-            f"{_amount(Decimal(s.equity_minor) / 100):>10}"
-            f"{_amount(Decimal(s.other_minor) / 100):>9}"
-            f"{_amount(Decimal(s.net_pay_minor) / 100):>12}  {s.pay_date or ''}"
+            f"{month_text(s.month):<9}{amount_text(s.gross_minor, grouped=True):>12}"
+            f"{amount_text(s.social_excl_pension_minor, grouped=True):>11}"
+            f"{amount_text(s.pension_minor, grouped=True):>10}"
+            f"{amount_text(s.tax_minor, grouped=True):>11}"
+            f"{amount_text(s.equity_minor, grouped=True):>10}"
+            f"{amount_text(s.other_minor, grouped=True):>9}"
+            f"{amount_text(s.net_pay_minor, grouped=True):>12}  {s.pay_date or ''}"
         )
         lines.extend(f"  [{sev}] {msg}" for sev, msg in s.issues if sev != "error")
     return "\n".join(lines)
@@ -859,10 +859,10 @@ def format_receipts_preview(staged: ReceiptsImport) -> str:
         rate = "" if r.fx_rate is None else f"{r.fx_rate:.4f}"
         lines.append(
             f"{r.receipt_date.isoformat():<12}{_amount(r.amount):>12} {r.currency:<4}{rate:>9}"
-            f"{_amount(Decimal(r.chf_minor) / 100):>12}"
+            f"{amount_text(r.chf_minor, grouped=True):>12}"
         )
     total = sum(r.chf_minor for r in staged.receipts)
-    lines.append(f"{len(staged.receipts)} distribution(s), CHF {_amount(Decimal(total) / 100)}")
+    lines.append(f"{len(staged.receipts)} distribution(s), CHF {amount_text(total, grouped=True)}")
     lines.extend(f"[{severity}] {message}" for severity, message in staged.issues)
     return "\n".join(lines)
 

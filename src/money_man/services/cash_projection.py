@@ -13,6 +13,7 @@ from ..engine.cash_projection import (
 )
 from ..engine.loan import schedule
 from ..models.money import round_to_minor
+from ..models.month import month_text
 
 PROJECTION_ACCOUNT_KEY = "cash_projection.account_id"
 LOAN_ACCOUNT_KEY = "cash_projection.loan_account_id"  # the account paying the SCPI loan
@@ -25,7 +26,7 @@ def card_spending_by_month(repository: Repository) -> dict[str, int]:
     totals: dict[str, int] = {}
     for t in repository.list_transactions():
         if t.account_id in cards and t.bucket == "expense":
-            month = t.transaction_date.isoformat()[:7]
+            month = month_text(t.transaction_date)
             totals[month] = totals.get(month, 0) - t.signed_minor
     return totals
 
@@ -83,9 +84,7 @@ def cash_projection(
         if loan_account and loan_account != account_id
         else None
     )
-    pays = [
-        Pay(s.month.isoformat()[:7], s.pay_date, s.net_pay_minor) for s in repository.payslips()
-    ]
+    pays = [Pay(month_text(s.month), s.pay_date, s.net_pay_minor) for s in repository.payslips()]
     return project(
         start[0],
         start[1],

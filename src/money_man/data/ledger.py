@@ -15,6 +15,7 @@ from pathlib import Path
 
 from ..engine.budget import RuleSpec, TransactionRow, match_category
 from ..engine.card_categories import CATEGORY_NAMES, default_category
+from ..models.month import Month
 from .budget_import import BudgetImport
 from .database import Database
 from .errors import RefusedChangeError
@@ -101,10 +102,9 @@ def fingerprint(account_id: str, row: StatementRow, occurrence: int) -> str:
 
 def _month_ok(month: str) -> str:
     try:
-        date.fromisoformat(f"{month}-01")
-    except ValueError:
-        raise RefusedChangeError(f"{month!r} is not a month (use YYYY-MM).") from None
-    return month
+        return str(Month.parse(month))
+    except ValueError as error:
+        raise RefusedChangeError(str(error)) from None
 
 
 class LedgerMixin:

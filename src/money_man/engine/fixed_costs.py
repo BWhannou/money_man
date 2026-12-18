@@ -3,9 +3,10 @@ subscriptions, income tax under ordinary taxation, and fixed saving such as pill
 is entered once, with how often it is paid, and the cash flow statement applies it to every
 month it falls due: spending by category, tax with the income, saving with the saved."""
 
-import calendar
 from dataclasses import dataclass
 from datetime import date
+
+from ..models.month import Month
 
 SPENDING = "spending"
 TAX = "tax"  # income tax paid outside the payslip (ordinary taxation)
@@ -25,15 +26,15 @@ FREQUENCIES = {"monthly": 1, "quarterly": 3, "yearly": 12}
 
 def month_index(month: str) -> int:
     """YYYY-MM to a count of months, for arithmetic."""
-    return int(month[:4]) * 12 + int(month[5:7]) - 1
+    return Month.parse(month).index
 
 
 def month_text(index: int) -> str:
-    return f"{index // 12:04d}-{index % 12 + 1:02d}"
+    return str(Month.from_index(index))
 
 
 def previous_month(month: str) -> str:
-    return month_text(month_index(month) - 1)
+    return str(Month.parse(month) - 1)
 
 
 @dataclass(frozen=True)
@@ -57,9 +58,7 @@ class FixedCost:
         return (month_index(month) - month_index(self.start_month)) % step == 0
 
     def pay_date(self, month: str) -> date:
-        year, number = int(month[:4]), int(month[5:7])
-        last = calendar.monthrange(year, number)[1]
-        return date(year, number, min(self.day_of_month, last))
+        return Month.parse(month).day(self.day_of_month)
 
     @property
     def group(self) -> str:

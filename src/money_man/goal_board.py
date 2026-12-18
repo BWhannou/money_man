@@ -12,7 +12,6 @@ Actual values:
   once its payslip is in.
 """
 
-import calendar
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -41,6 +40,7 @@ from .engine.goals import (
     SNAPSHOT_METRICS,
     Goal,
 )
+from .models.month import Month
 from .services.balances import snapshot_values
 from .services.cash_flow import (
     employer_pension_minor,
@@ -69,13 +69,11 @@ def _direction(goal: Goal) -> int:
 
 
 def _month_end(month: str) -> date:
-    year, number = int(month[:4]), int(month[5:7])
-    return date(year, number, calendar.monthrange(year, number)[1])
+    return Month.parse(month).last_day
 
 
 def _previous_month(month: str) -> str:
-    year, number = int(month[:4]), int(month[5:7])
-    return f"{year - 1}-12" if number == 1 else f"{year}-{number - 1:02d}"
+    return str(Month.parse(month) - 1)
 
 
 # --- What happened ------------------------------------------------------------------------------
@@ -99,18 +97,17 @@ class Actuals:
         self.fixed_saving = [c for c in repository.fixed_costs() if c.kind == SAVING]
         slips_of_year = [s for s in repository.payslips() if s.month.year == year]
         self.equity_contributions = [
-            (s.pay_date or _month_end(s.month.isoformat()[:7]), s.equity_minor)
-            for s in slips_of_year
+            (s.pay_date or _month_end(month_text(s.month)), s.equity_minor) for s in slips_of_year
         ]
         self.equity_contributions += [
             (d, v) for d, v in vested_shares(repository) if d.year == year
         ]
         employer = employer_pension_minor(repository)
         self.pension_contributions = [
-            (s.pay_date or _month_end(s.month.isoformat()[:7]), s.pension_minor + employer)
+            (s.pay_date or _month_end(month_text(s.month)), s.pension_minor + employer)
             for s in slips_of_year
         ]
-        slips = {s.month.isoformat()[:7] for s in repository.payslips()}
+        slips = {month_text(s.month) for s in repository.payslips()}
         running = month_text(today)
         self.months = [m for m in year_months(year) if m < running or (m == running and m in slips)]
         self.inputs: dict[str, PeriodInputs] = {m: month_inputs(repository, m) for m in self.months}
@@ -520,7 +517,7 @@ def goal_board(repository: Repository, year: int, today: date | None = None) -> 
             expected = plan.expected_on(target_change, as_of)
             state, gap = status(actual, expected, target_change, _direction(goal), band)
             quarters = _quarters(goal, actuals, plan, target_change, as_of, band)
-            if running[:4] == str(year):
+            if Month.parse(running).year == year:
                 previous_end = _month_end(_previous_month(running))
                 month_expected = plan.expected_month_end(
                     target_change, running

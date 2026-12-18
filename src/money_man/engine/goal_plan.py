@@ -25,17 +25,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
+from ..models.month import Month, month_text
+
 BACKWARDS_LIMIT = 0.10
 DEFAULT_TOLERANCE = 0.02  # of the year's target change: within it, on track
 AHEAD, ON_TRACK, BEHIND, REACHED = "ahead", "on track", "behind", "reached"
 
 
-def month_text(day: date) -> str:
-    return day.isoformat()[:7]
-
-
 def year_months(year: int) -> list[str]:
-    return [f"{year}-{m:02d}" for m in range(1, 13)]
+    return [str(m) for m in Month(year, 1).until(Month(year, 12))]
 
 
 def shares(path: Sequence[int], direction: int) -> tuple[tuple[float, ...], bool]:
@@ -117,7 +115,7 @@ def make_plan(
     """A plan from the forecast's path; only the months of ``year`` after from_date's month
     are kept."""
     first = month_text(from_date)
-    kept = [(i, m, v) for i, (m, v) in enumerate(path) if m[:4] == str(year) and m > first]
+    kept = [(i, m, v) for i, (m, v) in enumerate(path) if Month.parse(m).year == year and m > first]
     months = tuple(m for _, m, _ in kept)
     found, linear = shares([v for _, _, v in kept], direction)
     saved = tuple(saved_path[i] for i, _, _ in kept) if saved_path is not None else None

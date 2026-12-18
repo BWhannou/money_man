@@ -16,6 +16,7 @@ from ..engine.balance_sheet import (
 )
 from ..engine.year_on_year import YearChange, year_on_year
 from ..models.account import AccountSide
+from ..models.money import chart_value
 
 
 @dataclass(frozen=True)
@@ -139,7 +140,7 @@ def build_overview(
     points = tuple(
         ChartPoint(
             (p.snapshot_date - first).days,
-            p.net_worth_minor / 100,
+            chart_value(p.net_worth_minor),
             p.snapshot_date,
             p.net_worth_minor,
         )

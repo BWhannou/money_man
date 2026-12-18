@@ -17,6 +17,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
+from ..models.money import from_minor, round_to_minor
+
 HEADER = "Banking relationship"
 FORMAT = "ubs_positions"
 
@@ -43,7 +45,7 @@ class UbsHolding:
             return (self.price * self.fx_rate).quantize(Decimal("0.000001"))
         if not self.units:
             return None
-        return (Decimal(self.value_minor) / 100 / self.units).quantize(Decimal("0.000001"))
+        return (from_minor(self.value_minor) / self.units).quantize(Decimal("0.000001"))
 
 
 @dataclass
@@ -86,7 +88,7 @@ def _decimal(text: str) -> Decimal | None:
 
 def _minor(text: str) -> int | None:
     value = _decimal(text)
-    return None if value is None else int((value * 100).to_integral_value())
+    return None if value is None else round_to_minor(value)[0]
 
 
 def _day(text: str) -> date | None:

@@ -7,6 +7,7 @@ import flet as ft
 
 from ..data.repository import CARRIED, AccountRecord, EntryRow
 from ..models.account import AccountSide
+from ..models.money import amount_text
 from ..services.cash_flow import unvested_shares
 from ..services.forecast import record_forecast_run
 from ..services.monthly_update import Suggestion, suggested_balances
@@ -433,7 +434,7 @@ def update_balance_dialog(
     current = ""
     if account_id:
         balance = ctx.read(lambda r: r.latest_balance_minor(account_id))
-        current = f"{balance / 100:.2f}"
+        current = amount_text(balance)
     account_field = dropdown(
         "Account", [(a.id, a.name) for a in active], account_id or active[0].id
     )

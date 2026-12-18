@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
+from ..models.month import month_text
+
 PRICE_PLACES = Decimal("0.000001")
 SOURCE = "yahoo"
 
@@ -186,7 +188,7 @@ def month_ends(daily: list[tuple[date, Decimal]]) -> tuple[tuple[date, Decimal],
     """The last close of each month, oldest first."""
     last: dict[str, tuple[date, Decimal]] = {}
     for day, close in sorted(daily):
-        last[day.isoformat()[:7]] = (day, close)
+        last[month_text(day)] = (day, close)
     return tuple(last[month] for month in sorted(last))
 
 
@@ -208,16 +210,14 @@ def stage_history(instruments: list[InstrumentRef], fetch: FetchHistory) -> Hist
             currency, divisor = "GBP", Decimal(100)
         if currency != "CHF" and currency not in rates:
             fx = fetch(f"{currency}CHF=X")
-            rates[currency] = (
-                {day.isoformat()[:7]: close for day, close in fx.closes} if fx else None
-            )
+            rates[currency] = {month_text(day): close for day, close in fx.closes} if fx else None
         monthly = rates.get(currency) if currency != "CHF" else None
         if currency != "CHF" and monthly is None:
             result.missing.append((instrument, [*tried, f"{currency}CHF=X"]))
             continue
         for day, close in history.closes:
             quote = close / divisor
-            rate = Decimal(1) if monthly is None else monthly.get(day.isoformat()[:7])
+            rate = Decimal(1) if monthly is None else monthly.get(month_text(day))
             if rate is None:
                 continue
             result.prices.append(

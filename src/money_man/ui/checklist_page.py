@@ -7,7 +7,7 @@ from typing import Any
 import flet as ft
 
 from ..checklist import CHECK, DONE, TODO, WAITING, Step, month_checklist, set_tick
-from ..engine.cash_projection import add_months
+from ..models.month import Month
 from .overview import GRID, TEXT_PRIMARY, TEXT_SECONDARY
 from .shell import AppContext, dropdown, heading, note
 
@@ -22,7 +22,7 @@ STATUS_LOOK = {  # icon, colour, label (the label carries the meaning, not the c
 
 def _months(today: date) -> list[str]:
     """This month and the two before it (to finish a month late)."""
-    return [add_months(today.replace(day=1), -k).isoformat()[:7] for k in range(3)]
+    return [str(Month.of(today) - k) for k in range(3)]
 
 
 def checklist_page(ctx: AppContext) -> list[ft.Control]:

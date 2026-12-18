@@ -15,6 +15,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from ..models.money import round_to_minor
+from ..models.month import month_text
 from .market_prices import FetchHistory
 
 SCPI = "scpi_distribution"
@@ -85,10 +86,10 @@ def convert(
     if currency != "CHF" and fetch is not None:
         history = fetch(f"{currency}CHF=X")
         if history is not None:
-            monthly = {day.isoformat()[:7]: close for day, close in history.closes}
+            monthly = {month_text(day): close for day, close in history.closes}
     used_fallback = 0
     for day, amount in staged.rows:
-        rate: Decimal | None = Decimal(1) if currency == "CHF" else monthly.get(day.isoformat()[:7])
+        rate: Decimal | None = Decimal(1) if currency == "CHF" else monthly.get(month_text(day))
         if rate is None and fallback is not None:
             rate, used_fallback = fallback[0], used_fallback + 1
         if rate is None:

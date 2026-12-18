@@ -28,6 +28,8 @@ from ..goal_board import (
     make_plans,
     spending_categories,
 )
+from ..models.money import amount_text
+from ..models.month import month_text
 from ..services.forecast import GoalView
 from .charts import CATEGORICAL, section
 from .forms import parse_amount, parse_date
@@ -407,7 +409,7 @@ def _when(view: GoalView) -> str:
     text += "."
     if goal.deadline is not None:
         base = view.target_month.get(BASELINE)
-        late = base is None or base > goal.deadline.isoformat()[:7]
+        late = base is None or base > month_text(goal.deadline)
         text += f" Deadline {goal.deadline}" + (" (missed in the baseline)." if late else ".")
     return text
 
@@ -471,7 +473,7 @@ def _parse_target(text: str, metric: str) -> int:
 def _shown_target(minor: int | None, metric: str) -> str:
     if minor is None:
         return ""
-    return f"{minor / 100:.2f}" if metric not in RATE_METRICS else f"{minor / 100:g}"
+    return amount_text(minor) if metric not in RATE_METRICS else f"{minor / 100:g}"
 
 
 def goal_dialog(ctx: AppContext, goal: Goal | None = None) -> None:

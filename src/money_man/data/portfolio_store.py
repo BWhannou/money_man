@@ -21,6 +21,7 @@ from ..models.equity_plan import (
     EquityPlanSaleLot,
     LotSource,
 )
+from ..models.money import from_minor
 from .database import Database
 from .equity_import import INSTRUMENT_ID, INSTRUMENT_NAME, EquityImport
 from .equity_sale_import import SaleConfirmation
@@ -725,7 +726,7 @@ class PortfolioMixin:
                             ),
                         )
                     written += 1
-                cash = Decimal(portfolio.cash_minor) / 100
+                cash = from_minor(portfolio.cash_minor)
                 if portfolio.cash_minor or CASH_ID in held:
                     self.connection.execute(
                         "INSERT INTO positions(id, account_id, instrument_id, quantity, "
@@ -846,7 +847,7 @@ class PortfolioMixin:
                     )
             else:
                 position_id = existing[0]
-            self.buy_units(position_id, Decimal(cash) / 100, cash, day, paid_from)
+            self.buy_units(position_id, from_minor(cash), cash, day, paid_from)
         return [(p.instrument_id, p.units, p.cost_minor) for p in parts], cash
 
     # --- Equity plan ---------------------------------------------------------------------

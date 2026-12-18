@@ -30,12 +30,12 @@ ahead (a tax bill) holds the transfers back. Free to move = min over the days (b
 after the planned transfers; negative, it is the top-up needed.
 """
 
-import calendar
 import statistics
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from ..models.month import Month
 from .fixed_costs import SAVING, TAX, FixedCost, month_index, month_text
 
 HORIZON_MONTHS = 12
@@ -141,14 +141,12 @@ class Projection:
 
 
 def add_months(day: date, months: int) -> date:
-    index = day.year * 12 + day.month - 1 + months
-    year, month = index // 12, index % 12 + 1
-    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+    """The same day ``months`` later; past that month's end, its last day."""
+    return (Month.of(day) + months).day(day.day)
 
 
 def on_day(month: str, day_of_month: int) -> date:
-    year, number = int(month[:4]), int(month[5:7])
-    return date(year, number, min(day_of_month, calendar.monthrange(year, number)[1]))
+    return Month.parse(month).day(day_of_month)
 
 
 def paid_on(day: date) -> date:
@@ -168,7 +166,7 @@ def find_bonus(pays: Sequence[Pay]) -> Bonus | None:
     extra = top.net_pay_minor - usual
     if usual <= 0 or extra < BONUS_THRESHOLD * usual:
         return None
-    return Bonus(int(top.month[5:7]), extra, usual)
+    return Bonus(Month.parse(top.month).number, extra, usual)
 
 
 def card_average(card_by_month: Mapping[str, int], running_month: str) -> int:
@@ -191,14 +189,14 @@ def project(
     loan: "LoanAccountProjection | None" = None,
 ) -> Projection:
     end = add_months(start, months)
-    running = today.isoformat()[:7]
+    running = str(Month.of(today))
     flows: list[Flow] = []
 
     def keep(day: date) -> bool:
         return start < day <= end
 
-    first_month = month_index(start.isoformat()[:7])
-    last_month = month_index(end.isoformat()[:7])
+    first_month = month_index(str(Month.of(start)))
+    last_month = month_index(str(Month.of(end)))
     month_list = [month_text(i) for i in range(first_month - 1, last_month + 1)]
 
     # Salary and bonus.
@@ -207,7 +205,7 @@ def project(
     if latest is not None:
         pay_day = latest.pay_date.day if latest.pay_date else 20
         regular = latest.net_pay_minor
-        if bonus is not None and int(latest.month[5:7]) == bonus.month_number:
+        if bonus is not None and Month.parse(latest.month).number == bonus.month_number:
             regular = bonus.usual_minor  # the latest payslip is the bonus month itself
         actual = {p.month: p for p in pays}
         for month in month_list:
@@ -221,7 +219,7 @@ def project(
             if not keep(day):
                 continue
             flows.append(Flow(day, "Salary (net pay)", regular, "salary", estimated=True))
-            if bonus is not None and int(month[5:7]) == bonus.month_number:
+            if bonus is not None and Month.parse(month).number == bonus.month_number:
                 flows.append(
                     Flow(day, "Bonus (as last year, net)", bonus.extra_minor, "bonus", True)
                 )

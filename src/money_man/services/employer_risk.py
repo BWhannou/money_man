@@ -25,6 +25,7 @@ from ..engine.employer_risk import (
     world_in_chf,
 )
 from ..models.money import round_to_minor
+from ..models.month import month_text
 from .cash_projection import monthly_outflows
 from .investments import equity_summary
 
@@ -86,7 +87,7 @@ def employer_risk(repository: Repository) -> EmployerRisk | None:
     if summary.price is None or summary.exposure is None:
         return None
     recent = repository.payslips()[-12:]
-    pays = [Pay(p.month.isoformat()[:7], p.pay_date, p.net_pay_minor) for p in recent]
+    pays = [Pay(month_text(p.month), p.pay_date, p.net_pay_minor) for p in recent]
     bonus = find_bonus(pays)
     gross = round(statistics.median(p.gross_minor for p in recent)) if recent else 0
     purchases = round(statistics.median(p.equity_minor for p in recent)) * 12 if recent else 0

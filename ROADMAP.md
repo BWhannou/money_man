@@ -693,9 +693,17 @@ by value:
 
 - [x] The browser version listened on every network address without a login: now this
   computer only, `--phone` with a passcode (Phase 5b).
-- [ ] One `Month` type for the YYYY-MM months (several helpers do the same job today) and
-  amounts always in centimes: the source of repeated bugs (UTC date, weekend payday, a
-  334-day "year", francs read as centimes).
+- [x] One `Month` type (`models/month.py`) for month arithmetic and the YYYY-MM text: the
+  helpers that did the same job now use it, and no code cuts dates or month text by
+  character position any more.
+- [ ] Months passed as `Month` instead of text between modules (about 68 parameters typed
+  `str`), layer by layer: engine, services, screens; the database and the screens keep
+  the YYYY-MM text.
+- [x] Amounts: CHF crosses modules in centimes (`*_minor`); every franc/centime conversion
+  goes through a named function in `models/money.py` (`to_minor`, `round_to_minor`,
+  `from_minor`, `amount_text`, `chart_value`, `round_to_francs`). The `* 100` and `/ 100`
+  left are percentages, London prices in pence, and goal targets (francs or hundredths
+  of a percent on one scale).
 - [ ] Stricter lint (`DTZ` for naive dates, `RUF`, `SIM`, `C4`) and strict type checking of
   `engine/`.
 - [ ] A GitHub Actions workflow running lint, types and tests on every push.

@@ -6,6 +6,7 @@ from decimal import Decimal
 import flet as ft
 
 from ..data.portfolio_store import CASH_ID
+from ..models.money import round_to_francs
 from ..services.investments import FundLine
 from .overview import GAIN, LOSS, TEXT_SECONDARY
 from .overview_model import format_chf
@@ -32,7 +33,7 @@ TABLE_W = (
 
 def _francs(minor: int, signed: bool = False) -> str:
     """CHF 1'234 (to the franc)."""
-    return format_chf(round(minor / 100) * 100, signed=signed)[:-3]
+    return format_chf(round_to_francs(minor), signed=signed)[:-3]
 
 
 def _signed(text: str, value: Decimal | int | None, width: int, size: int = 13) -> ft.Control:

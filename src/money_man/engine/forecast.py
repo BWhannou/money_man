@@ -36,6 +36,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 
+from ..models.month import Month, month_text
 from .cash_projection import CEILING_FACTOR, add_months
 from .fixed_costs import SAVING, SPENDING, TAX, FixedCost
 
@@ -282,7 +283,9 @@ class ForecastResult:
     def year_end(self, year: int) -> int | None:
         """Net worth at the last forecast month of ``year``."""
         found = [
-            nw for m, nw in zip(self.months, self.net_worth, strict=True) if m[:4] == str(year)
+            nw
+            for m, nw in zip(self.months, self.net_worth, strict=True)
+            if Month.parse(m).year == year
         ]
         return found[-1] if found else None
 
@@ -312,9 +315,9 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
     total_weight = sum(weights.values())
     n_months = a.horizon_years * 12
     # One-off flows by month; those still to come in the start month fall in the first month.
-    first_month = add_months(inputs.start.replace(day=1), 1).isoformat()[:7]
+    first_month = str(Month.of(inputs.start) + 1)
     planned = [
-        (max(flow_date.isoformat()[:7], first_month), amount)
+        (max(month_text(flow_date), first_month), amount)
         for flow_date, amount in inputs.planned
         if flow_date > inputs.start
     ]
@@ -346,7 +349,7 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
 
     for m in range(1, n_months + 1):
         day = add_months(inputs.start.replace(day=1), m)
-        month = day.isoformat()[:7]
+        month = month_text(day)
         year = day.year
         years = (m - 1) // 12
         salary_factor = (1 + a.salary_growth) ** years
@@ -419,7 +422,7 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
                 move(cash, amount, "income" if amount > 0 else "spending")
         # 5. Vesting.
         for vest_date, value in inputs.vesting:
-            if vest_date.isoformat()[:7] == month:
+            if month_text(vest_date) == month:
                 grown = value * (1 + a.returns.get("employer_shares", 0.0)) ** (
                     (vest_date - inputs.start).days / 365.25
                 )
@@ -429,9 +432,9 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
         # 6. Surplus above the ceiling, invested.
         surplus = 0
         if cash is not None and total_weight:
-            ahead = [outflow_of(add_months(day, k).isoformat()[:7], spend) for k in range(12)]
+            ahead = [outflow_of(str(Month.of(day) + k), spend) for k in range(12)]
             ceiling = round(CEILING_FACTOR * max(sum(ahead) / 12, 0))
-            horizon_end = add_months(day, 12).isoformat()[:7]
+            horizon_end = str(Month.of(day) + 12)
             kept = -sum(  # one-off payments of the next 12 months stay in cash
                 amount
                 for flow_month, amount in planned

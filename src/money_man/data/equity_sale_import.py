@@ -21,7 +21,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from ..models.equity_plan import AwardKind, EquityPlanAward, EquityPlanPurchase, LotSource
-from ..models.money import round_to_minor
+from ..models.money import amount_text, round_to_minor
 
 _NAMESPACE = uuid.UUID("5d0c2f7e-8a41-4b8e-9d0a-3f6c1e2b7a90")
 _DATE = r"(\d{1,2})\s*([A-Z][a-z]{2})\s*(\d{4})"
@@ -169,7 +169,7 @@ def parse_sale_confirmation(text: str, source_file: str = "") -> SaleConfirmatio
     expected = round_to_minor(sale.price * sale.quantity)[0]
     if abs(expected - sale.proceeds_minor) > 1:
         sale.issues.append(
-            ("warning", f"Quantity x price is {expected / 100:.2f}, the proceeds differ.")
+            ("warning", f"Quantity x price is {amount_text(expected)}, the proceeds differ.")
         )
     return sale
 

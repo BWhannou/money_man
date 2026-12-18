@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from ..engine.loan import LoanTerms, status
-from ..models.money import round_to_minor
+from ..models.money import amount_text, round_to_minor
 from .investments_import import _number, linked_rate
 
 SHEET = "Amortization"
@@ -150,16 +150,18 @@ def parse_real_estate(
         mine = round_to_minor(staged.value * rate)[0]
         if abs(mine - staged.workbook_asset_minor) > 100:
             staged.warnings.append(
-                f"Asset value {mine / 100:,.2f} CHF differs from the balance sheet's "
-                f"{staged.workbook_asset_minor / 100:,.2f}."
+                f"Asset value {amount_text(mine, grouped=True)} CHF differs from the "
+                "balance sheet's "
+                f"{amount_text(staged.workbook_asset_minor, grouped=True)}."
             )
     if rate is not None and staged.terms is not None and staged.workbook_loan_minor:
         balance = status(staged.terms, on or date.today()).balance
         mine = round_to_minor(balance * rate)[0]
         if abs(mine - staged.workbook_loan_minor) > 100:
             staged.warnings.append(
-                f"Loan balance {mine / 100:,.2f} CHF differs from the balance sheet's "
-                f"{staged.workbook_loan_minor / 100:,.2f} (a different month?)."
+                f"Loan balance {amount_text(mine, grouped=True)} CHF differs from the "
+                "balance sheet's "
+                f"{amount_text(staged.workbook_loan_minor, grouped=True)} (a different month?)."
             )
     return staged
 

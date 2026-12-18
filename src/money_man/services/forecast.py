@@ -29,6 +29,7 @@ from ..engine.goals import NEEDS_START, GoalStatus, projected_month, value_of
 from ..engine.loan import schedule
 from ..models.account import AccountSide
 from ..models.money import round_to_minor
+from ..models.month import month_text
 from .balances import latest_balances, snapshot_values
 from .cash_flow import employer_pension_minor
 from .cash_projection import card_spending_by_month, projection_account
@@ -69,7 +70,7 @@ def forecast_inputs(repository: Repository, today: date | None = None) -> Foreca
 
     slips = sorted(repository.payslips(), key=lambda s: s.month)
     recent = slips[-12:]
-    pays = [Pay(s.month.isoformat()[:7], s.pay_date, s.net_pay_minor) for s in recent]
+    pays = [Pay(month_text(s.month), s.pay_date, s.net_pay_minor) for s in recent]
     bonus = find_bonus(pays)
     salary = 0
     if recent:
@@ -80,7 +81,7 @@ def forecast_inputs(repository: Repository, today: date | None = None) -> Foreca
     equity_account = repository.equity_account_id()
 
     card = card_spending_by_month(repository)
-    running = (today or date.today()).isoformat()[:7]  # the 3 complete months before it
+    running = month_text(today or date.today())  # the 3 complete months before it
     card_minor = card_average(card, running) if card else 0
 
     loan_account: str | None = None
@@ -94,7 +95,7 @@ def forecast_inputs(repository: Repository, today: date | None = None) -> Foreca
             if row.due_date <= start:
                 continue
             paid_interest = Decimal(0) if row.deferred else row.interest + row.insurance
-            loan_months[row.due_date.isoformat()[:7]] = (
+            loan_months[month_text(row.due_date)] = (
                 round_to_minor(paid_interest * quote[0])[0],
                 round_to_minor(row.principal * quote[0])[0],
                 round_to_minor(row.closing * quote[0])[0],

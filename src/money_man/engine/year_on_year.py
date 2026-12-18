@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 
+from ..models.month import Month
 from .balance_sheet import NetWorthPoint
 
 MIN_DAYS, MAX_DAYS, YEAR_DAYS = 350, 380, 365  # a year, give or take two weeks
@@ -58,15 +59,7 @@ class YearChange:
 
 def window_months(start: date, end: date) -> list[str]:
     """The statement months a window covers: the month after the start's to the end's."""
-    months = []
-    year, month = start.year, start.month
-    while True:
-        month += 1
-        if month > 12:
-            year, month = year + 1, 1
-        if (year, month) > (end.year, end.month):
-            return months
-        months.append(f"{year}-{month:02d}")
+    return [str(m) for m in (Month.of(start) + 1).until(Month.of(end))]
 
 
 def year_on_year(

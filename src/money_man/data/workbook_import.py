@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from ..models.account import AccountSide
-from ..models.money import round_to_minor
+from ..models.money import amount_text, round_to_minor
 
 # --- Explicit workbook layout -------------------------------------------------------------
 
@@ -269,7 +269,7 @@ def _parse_balance_sheet(rows: Rows, result: WorkbookImport) -> _CurrentValues:
             result.error(
                 "balance_sheet_total",
                 f"{BALANCE_SHEET}: accounts on the {side.value} side add up to "
-                f"{totals[side] / 100:.2f}, but {label!r} shows {stated / 100:.2f}. "
+                f"{amount_text(totals[side])}, but {label!r} shows {amount_text(stated)}. "
                 "An account is probably outside the mapped groups.",
             )
 
@@ -352,7 +352,7 @@ def _parse_history(rows: Rows, result: WorkbookImport) -> None:
             result.warning(
                 "side_flipped",
                 f"{where}: {item!r} is recorded as {side.value} on {snapshot_date}; imported "
-                f"as {-minor / 100:.2f} on the {account.side.value} side.",
+                f"as {amount_text(-minor)} on the {account.side.value} side.",
             )
             minor = -minor
 
@@ -459,8 +459,8 @@ def _reconcile(workbook_net_worth: dict[date, int], result: WorkbookImport) -> N
             result.error(
                 "reconciliation",
                 f"{snapshot.snapshot_date}: imported net worth "
-                f"{reconciliation.computed_minor / 100:.2f} differs from the workbook's "
-                f"{reconciliation.workbook_minor / 100:.2f}.",
+                f"{amount_text(reconciliation.computed_minor)} differs from the workbook's "
+                f"{amount_text(reconciliation.workbook_minor)}.",
             )
     imported = {snapshot.snapshot_date for snapshot in result.snapshots}
     for missing in sorted(set(workbook_net_worth) - imported):
