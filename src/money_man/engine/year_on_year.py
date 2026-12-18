@@ -30,6 +30,11 @@ AVERAGE_OVER = 12  # the reference: the average of the last 12 year-on-year chan
 
 
 NO_MARKET_TYPES = frozenset({"cash", "savings", "credit_card"})  # their change is new money
+# Checked only with a bank's transaction list; the other accounts with a market part (pension,
+# 3a, the equity plan, real estate, loans) are checked with what the app records of them.
+LIST_TYPES = frozenset({"investment", "brokerage"})
+IMPORTED = "transaction list"
+NOTHING_RECORDED = "nothing recorded"
 
 
 @dataclass(frozen=True)
@@ -41,22 +46,38 @@ class AccountCheck:
     start_minor: int
     end_minor: int
     money_in_minor: int  # put in less taken out over the window
+    source: str = IMPORTED  # where the money put in comes from
+    loss: bool = False  # marked as a loss: money lost for good (a loan not repaid), not market
+
+    @property
+    def rest_minor(self) -> int:
+        """What the money put in does not explain: market, or the loss."""
+        return self.end_minor - self.start_minor - self.money_in_minor
 
     @property
     def market_minor(self) -> int:
-        return self.end_minor - self.start_minor - self.money_in_minor
+        return 0 if self.loss else self.rest_minor
+
+    @property
+    def loss_minor(self) -> int:
+        return self.rest_minor if self.loss else 0
 
 
 @dataclass(frozen=True)
 class YearCheck:
-    """The window's accounts with a market part: checked by their flows, or not."""
+    """The window's accounts with a market part: checked by their flows (imported or
+    recorded in the app), or not."""
 
     accounts: tuple[AccountCheck, ...] = ()
-    unchecked: tuple[str, ...] = ()  # names of the accounts without flows for the window
+    unchecked: tuple[str, ...] = ()  # investment accounts without a list for the window
 
     @property
     def market_minor(self) -> int:
         return sum(a.market_minor for a in self.accounts)
+
+    @property
+    def loss_minor(self) -> int:
+        return sum(a.loss_minor for a in self.accounts)
 
     @property
     def complete(self) -> bool:
@@ -104,6 +125,13 @@ class YearChange:
             return None
         return self.check.market_minor / self.start_minor
 
+    @property
+    def checked_loss(self) -> float | None:
+        """The accounts marked as a loss, once every account is checked."""
+        if not self.check.complete or self.start_minor <= 0:
+            return None
+        return self.check.loss_minor / self.start_minor
+
 
 def window_months(start: date, end: date) -> list[Month]:
     """The statement months a window covers: the month after the start's to the end's."""
@@ -120,21 +148,42 @@ class AccountYear:
     values: Mapping[date, int]  # balance per snapshot date (liabilities negative)
     flows: Sequence[tuple[date, int]]  # (booked, + put in / - taken out)
     periods: Sequence[tuple[date, date]]  # imported periods of flows
+    # What the app records of the money put in: (day, amount, source), e.g. "payslips".
+    recorded: Sequence[tuple[date, int, str]] = ()
+    loss: bool = False  # marked as a loss on the Overview
 
 
 def check_year(accounts: Iterable[AccountYear], start: date, end: date) -> YearCheck:
-    """The window's market part, account by account, from the imported flows."""
+    """The window's market part, account by account: from the imported flows, else (but for
+    investment accounts, which need their list) from what the app records."""
     checked: list[AccountCheck] = []
     unchecked: list[str] = []
     for a in accounts:
         first, last = a.values.get(start, 0), a.values.get(end, 0)
         if a.account_type in NO_MARKET_TYPES or (first == 0 and last == 0):
             continue
-        if not any(p_start <= start and end <= p_end for p_start, p_end in a.periods):
+        if any(p_start <= start and end <= p_end for p_start, p_end in a.periods):
+            money_in = sum(amount for day, amount in a.flows if start < day <= end)
+            checked.append(
+                AccountCheck(a.account_id, a.name, first, last, money_in, IMPORTED, a.loss)
+            )
+            continue
+        if a.account_type in LIST_TYPES:
             unchecked.append(a.name)
             continue
-        money_in = sum(amount for day, amount in a.flows if start < day <= end)
-        checked.append(AccountCheck(a.account_id, a.name, first, last, money_in))
+        recorded = [(amount, source) for day, amount, source in a.recorded if start < day <= end]
+        sources = list(dict.fromkeys(source for _, source in recorded))
+        checked.append(
+            AccountCheck(
+                a.account_id,
+                a.name,
+                first,
+                last,
+                sum(amount for amount, _ in recorded),
+                " + ".join(sources) if sources else NOTHING_RECORDED,
+                a.loss,
+            )
+        )
     return YearCheck(tuple(checked), tuple(unchecked))
 
 

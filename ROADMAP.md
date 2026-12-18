@@ -688,6 +688,9 @@ as new money.
   (tile line and table), December's checklist step.
 - [ ] Import the other UBS portfolios' lists; flows of the accounts outside UBS (pillar 2
   contributions, AXA pillar 3a, House, BOA, SCPI, Wiseed; the SCPI loan from its schedule).
+- [x] The other accounts (pension, 3a, equity plan, real estate, loans) checked with what
+  the app records; an account can be counted as a loss (a loan not repaid), apart from
+  the market (2026-12-18).
 - [x] Cash flow statement: the yearly list corrects the app's trades to the bank's
   (record the missing, fix the amounts, remove the others; positions unchanged), so the
   statement's investment is the bank's. 2026: the trades are recorded from the list

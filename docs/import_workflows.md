@@ -174,6 +174,16 @@ units, and removes the others (with their transfer), so the cash flow statement'
 "Investment buys less sales" is the bank's for the period, backwards. Positions are left as
 they are (the positions export sets them); a trade recorded this way is only deleted by
 "Undo". For 2026, when no trade was recorded, this records the year's trades at once.
+A trade of a fund sold before the positions export adds the fund as an instrument,
+without a position. A trade recorded in the app in the list's last 7 days that the bank
+has not booked yet is listed as pending and kept, never removed. The preview and the
+account's Trades section net the trades per day.
+
+The Overview checks the year account by account: investment accounts with their lists;
+the others (pension, 3a, the equity plan, real estate, loans) with what the app records
+of the money put in (payslips and the employer's part, standing orders, vested shares less
+sales, the loan schedule, transfers). "Count as a loss" on an account's row (a
+crowdfunding loan not repaid) puts its change apart from the market, as a loss.
 
 The Overview then checks the year-on-year split: for each account whose imported period
 covers the whole year window, market = change in value - money put in (dated by booking,

@@ -26,7 +26,15 @@ def bank_trades(repository: Repository, portfolio: UbsTransactionList) -> list[B
             f"{'+' if sign > 0 else '-'}{amount_text(t.amount_minor, grouped=True)}"
         )
         trades.append(
-            BankTrade(t.trade_date, by_isin.get(t.isin), t.flow_minor, sign * t.units, label)
+            BankTrade(
+                t.trade_date,
+                by_isin.get(t.isin),
+                t.flow_minor,
+                sign * t.units,
+                label,
+                t.isin,
+                t.name,
+            )
         )
     return trades
 
@@ -43,4 +51,4 @@ def trade_check(
         for t in repository.list_trades(account_id)
         if start <= t.trade_date <= end
     ]
-    return check_trades(bank_trades(repository, portfolio), recorded)
+    return check_trades(bank_trades(repository, portfolio), recorded, end)

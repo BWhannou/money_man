@@ -104,10 +104,12 @@ def test_check_year_by_account() -> None:
     cash = AccountYear("c", "Cash", "cash", {start: 1000_00, end: 5000_00}, [], [])
     pension = AccountYear("p", "Pension", "retirement", {start: 10_00, end: 20_00}, [], [])
     gone = AccountYear("g", "Gone", "investment", {}, [], [])
-    check = check_year([fund, cash, pension, gone], start, end)
-    [account] = check.accounts
+    other = AccountYear("o", "Other fund", "investment", {start: 10_00, end: 20_00}, [], [])
+    check = check_year([fund, cash, pension, gone, other], start, end)
+    account, recorded = check.accounts  # the pension: from what the app records
     assert account.money_in_minor == 2371_26 and account.market_minor == -100_67
-    assert check.unchecked == ("Pension",) and not check.complete
+    assert recorded.name == "Pension" and recorded.market_minor == 10_00
+    assert check.unchecked == ("Other fund",) and not check.complete
     late = check_year([fund], date(2025, 11, 19), end)  # the flows start after the window
     assert late.accounts == () and late.unchecked == ("Fund",)
     assert check_year([fund], start, end).complete
@@ -186,3 +188,110 @@ def test_the_app_trades_are_corrected_to_the_bank(repo: Repository) -> None:
         k: v[0] for k, v in held.items()
     }
     assert check_trades([], []).bank_minor == 0
+
+
+def test_a_fund_sold_before_the_positions_export_is_added(repo: Repository) -> None:
+    from money_man.services.ubs_transactions import trade_check
+
+    fund = repo.create_account("Fund", AccountSide.ASSET, "investment", "Investment Accounts")
+    export = parse_ubs_transactions(EXPORT)
+    assert export.period is not None
+    portfolio = export.portfolios[0]
+    check = trade_check(repo, fund, portfolio, export.period)
+    unknown = [b for b in check.missing if b.instrument_id is None]
+    assert unknown and all(b.isin and b.name for b in unknown)
+
+    item = FlowImport(fund, portfolio, export.period, record=check.missing)
+    _, _, corrected = repo.commit_ubs_transactions("t.csv", [item])
+    assert corrected == len(check.missing)
+    assert {t.instrument_id for t in repo.list_trades(fund)} >= {b.isin for b in unknown}
+    assert repo.list_positions(fund) == []  # instruments only, no position
+    again = trade_check(repo, fund, portfolio, export.period)
+    assert not again.missing and not again.extra
+
+
+def test_accounts_without_a_list_are_checked_with_the_app_records() -> None:
+    from money_man.engine.year_on_year import NOTHING_RECORDED, AccountYear, check_year
+
+    s, e = date(2025, 12, 19), date(2026, 12, 18)
+    accounts = [
+        AccountYear(
+            "p3",
+            "Pillar 3a",
+            "retirement",
+            {s: 1000_00, e: 1500_00},
+            (),
+            (),
+            [(date(2026, 1, 25), 400_00, "standing orders"), (date(2025, 1, 25), 400_00, "x")],
+        ),
+        AccountYear("re", "Crowdfunding", "real_estate", {s: 400_00, e: 0}, (), ()),
+        AccountYear("inv", "Fund", "investment", {s: 100_00, e: 120_00}, (), ()),
+    ]
+    check = check_year(accounts, s, e)
+    by = {a.account_id: a for a in check.accounts}
+    assert by["p3"].money_in_minor == 400_00 and by["p3"].source == "standing orders"
+    assert by["p3"].market_minor == 100_00
+    assert by["re"].source == NOTHING_RECORDED and by["re"].market_minor == -400_00
+    assert check.unchecked == ("Fund",)  # investment accounts still need their list
+
+
+def test_an_account_marked_as_a_loss_is_apart_from_the_market(repo: Repository) -> None:
+    from money_man.engine.year_on_year import AccountYear, check_year
+    from money_man.services.year_check import loss_accounts, set_loss_account
+
+    s, e = date(2025, 12, 19), date(2026, 12, 18)
+    lent = AccountYear("w", "Crowdfunding", "real_estate", {s: 400_00, e: 0}, (), (), (), True)
+    fund = AccountYear("p", "Pension", "retirement", {s: 100_00, e: 150_00}, (), ())
+    check = check_year([lent, fund], s, e)
+    assert check.market_minor == 50_00 and check.loss_minor == -400_00
+    set_loss_account(repo, "w", True)
+    assert loss_accounts(repo) == {"w"}
+    set_loss_account(repo, "w", False)
+    assert loss_accounts(repo) == set() and repo.get_setting("year_check.loss_accounts") is None
+
+
+def test_trades_are_netted_per_day() -> None:
+    from money_man.engine.portfolio import Trade, trades_by_day
+
+    def trade(day: int, cash: int) -> Trade:
+        return Trade(
+            str(day * 1000 + cash), "a", "F", date(2026, 5, day), Decimal(cash), cash, cash
+        )
+
+    days = trades_by_day(
+        [trade(11, -488_00), trade(3, 25_00), trade(11, -775_00), trade(11, 12_00)]
+    )
+    assert [d.day.day for d in days] == [3, 11]
+    may = days[1]
+    assert (may.bought_minor, may.sold_minor, may.net_minor) == (12_00, 1263_00, -1251_00)
+    assert len(may.trades) == 3
+
+
+def test_the_preview_nets_missing_trades_per_day() -> None:
+    from money_man.engine.trade_check import BankTrade
+    from money_man.ui.ubs_transactions_dialog import _per_day
+
+    day = date(2026, 5, 11)
+    lines = _per_day(
+        [
+            BankTrade(day, "A", -488_00, Decimal("-2"), ""),
+            BankTrade(day, "B", -775_00, Decimal("-3"), ""),
+            BankTrade(date(2026, 3, 1), "A", 25_00, Decimal("0.2"), ""),
+        ]
+    )
+    assert lines == [
+        "01.03.2026  1 trade  in 25.00  net +25.00",
+        "11.05.2026  2 trades  out 1'263.00  net -1'263.00",
+    ]
+
+
+def test_a_recent_trade_the_bank_has_not_booked_is_kept() -> None:
+    from money_man.engine.trade_check import RecordedTrade, check_trades
+
+    end = date(2026, 12, 18)
+    sale = RecordedTrade("s", date(2026, 12, 18), "F", -4035_84)
+    old = RecordedTrade("o", date(2026, 6, 1), "F", 100_00)
+    check = check_trades([], [sale, old], end)
+    assert check.pending == [sale] and check.extra == [old]
+    assert check.recorded_minor == -3935_84
+    assert check_trades([], [sale]).extra == [sale]  # without the list's end: as before

@@ -9,7 +9,7 @@ target      = sum of the target weights of the class's positions (weights are sh
 difference  = positions total - the account's latest balance-sheet balance
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_DOWN, ROUND_HALF_EVEN, Decimal
@@ -194,6 +194,35 @@ class Trade:
     cash_minor: int  # CHF put in (+, cost of a buy) or taken out (-, proceeds of a sale)
     cost_basis_change_minor: int
     imported: bool = False  # from a transaction list: the position was left as it was
+
+
+@dataclass(frozen=True)
+class TradeDay:
+    """The trades of one day, netted: what went in less what came out."""
+
+    day: date
+    trades: tuple[Trade, ...]
+
+    @property
+    def bought_minor(self) -> int:
+        return sum(t.cash_minor for t in self.trades if t.cash_minor > 0)
+
+    @property
+    def sold_minor(self) -> int:
+        return -sum(t.cash_minor for t in self.trades if t.cash_minor < 0)
+
+    @property
+    def net_minor(self) -> int:
+        """+ money in, - money out."""
+        return self.bought_minor - self.sold_minor
+
+
+def trades_by_day(trades: Sequence[Trade]) -> list[TradeDay]:
+    """One line per trade day, oldest first."""
+    days: dict[date, list[Trade]] = {}
+    for t in sorted(trades, key=lambda t: t.trade_date):
+        days.setdefault(t.trade_date, []).append(t)
+    return [TradeDay(day, tuple(found)) for day, found in days.items()]
 
 
 @dataclass(frozen=True)

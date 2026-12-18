@@ -10,7 +10,7 @@ import flet as ft
 
 from ..data.flow_store import FlowImport
 from ..data.ubs_transactions_import import UbsTransactionList, parse_ubs_transactions
-from ..engine.trade_check import TradeCheck
+from ..engine.trade_check import BankTrade, TradeCheck
 from ..models.money import amount_text
 from ..services.ubs_transactions import trade_check
 from .file_picker import import_files
@@ -70,7 +70,7 @@ def format_preview(
             lines.append(f"  {title} ({len(items)}{more}):")
             lines.extend(f"    {item}" for item in items[:LISTED])
 
-    listed("Not recorded in the app", [b.label for b in check.missing])
+    listed("Not recorded in the app, per day", _per_day(check.missing))
     listed(
         "Amount differs",
         [f"{b.label} (app {amount_text(r.cash_minor, grouped=True)})" for b, r in check.differing],
@@ -79,13 +79,35 @@ def format_preview(
         "In the app, not at the bank",
         [f"{r.trade_date:%d.%m.%Y} {r.instrument_id} {_chf(r.cash_minor)}" for r in check.extra],
     )
+    listed(
+        "Recorded in the app, not booked by the bank yet (kept)",
+        [f"{r.trade_date:%d.%m.%Y} {r.instrument_id} {_chf(r.cash_minor)}" for r in check.pending],
+    )
     unknown = [b for b in check.missing if b.instrument_id is None]
     if unknown:
         lines.append(
-            f"  {len(unknown)} trade(s) in a fund the app does not know: import the positions "
-            "export first."
+            f"  {len(unknown)} trade(s) in a fund the app does not have (sold before the "
+            "positions export): correcting adds it as an instrument, without a position."
         )
     return "\n".join(lines)
+
+
+def _per_day(trades: list[BankTrade]) -> list[str]:
+    """The trades netted per day: "22.09.2025  2 trades  in 49.89  net +49.89"."""
+    days: dict[date, list[BankTrade]] = {}
+    for t in sorted(trades, key=lambda t: t.trade_date):
+        days.setdefault(t.trade_date, []).append(t)
+    lines = []
+    for day, found in days.items():
+        bought = sum(t.cash_minor for t in found if t.cash_minor > 0)
+        sold = -sum(t.cash_minor for t in found if t.cash_minor < 0)
+        parts = [f"{day:%d.%m.%Y}", f"{len(found)} trade{'s' if len(found) > 1 else ''}"]
+        parts += [f"in {amount_text(bought, grouped=True)}"] if bought else []
+        parts += [f"out {amount_text(sold, grouped=True)}"] if sold else []
+        net = bought - sold
+        parts.append(f"net {'+' if net > 0 else ''}{amount_text(net, grouped=True)}")
+        lines.append("  ".join(parts))
+    return lines
 
 
 def ubs_transactions_dialog(ctx: AppContext, paths: list[Path]) -> None:

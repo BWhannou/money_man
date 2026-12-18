@@ -14,7 +14,15 @@ from decimal import Decimal
 import flet as ft
 
 from ..data.market_prices import FetchHistory, stage_history, yahoo_history
-from ..engine.portfolio import AccountPortfolio, Backtest, Trade, backtest, split_period
+from ..engine.portfolio import (
+    AccountPortfolio,
+    Backtest,
+    Trade,
+    TradeDay,
+    backtest,
+    split_period,
+    trades_by_day,
+)
 from ..models.money import chart_value
 from .charts import CATEGORICAL, line_chart, section
 from .overview import TEXT_SECONDARY, quarter_chart, quarter_summary
@@ -186,45 +194,94 @@ def split_section(
     return controls
 
 
+DAYS_SHOWN = 20  # trade days listed, the latest first
+
+
 def trades_section(ctx: AppContext, trades: list[Trade]) -> list[ft.Control]:
     controls = section(
         "Trades",
-        "Buys and sales recorded in the app (Buy and Sell in the positions table).",
+        "Buys and sales recorded in the app (Buy and Sell in the positions table, or the "
+        "yearly transaction list), netted per day; click a day for its trades.",
     )
     if not trades:
         return controls + [note("None yet.")]
-    for t in reversed(trades[-20:]):
-        kind = "Buy" if t.units > 0 else "Sell"
-        controls.append(
-            ft.Row(
-                [
-                    ft.Text(str(t.trade_date), width=100, size=13),
-                    ft.Text(kind, width=50, size=13),
-                    ft.Text(t.instrument_id, width=80, size=13),
-                    money_cell(f"{abs(t.units).normalize():f} units", 110),
-                    money_cell(format_chf(abs(t.cash_minor)), 120),
-                    ft.Text(
-                        "money in" if t.cash_minor > 0 else "money out",
-                        size=11,
-                        italic=True,
-                        color=TEXT_SECONDARY,
-                        width=80,
-                    ),
-                    ft.TextButton(
-                        content="Undo",
-                        icon=ft.Icons.UNDO,
-                        on_click=lambda _, t=t, kind=kind: ctx.confirm(
-                            f"Undo this {kind.lower()} of {t.instrument_id}?",
-                            "The units and cost basis are restored and the trade is deleted.",
-                            lambda: ctx.change(lambda r: r.undo_trade(t.id), "Trade undone."),
-                            "Undo",
-                        ),
-                    ),
-                ],
-                spacing=8,
-            )
-        )
+    days = trades_by_day(trades)
+    for day in reversed(days[-DAYS_SHOWN:]):
+        controls += _trade_day(ctx, day)
+    if len(days) > DAYS_SHOWN:
+        controls.append(note(f"The latest {DAYS_SHOWN} of {len(days)} trade days."))
     return controls
+
+
+def _trade_day(ctx: AppContext, day: TradeDay) -> list[ft.Control]:
+    chevron = ft.Icon(ft.Icons.CHEVRON_RIGHT, size=16, color=TEXT_SECONDARY)
+    inside = ft.Column([_trade_row(ctx, t) for t in day.trades], spacing=0, visible=False)
+
+    def toggle(_) -> None:
+        inside.visible = not inside.visible
+        chevron.icon = ft.Icons.EXPAND_MORE if inside.visible else ft.Icons.CHEVRON_RIGHT
+        ctx.page.update()
+
+    count = len(day.trades)
+    head = ft.Container(
+        ft.Row(
+            [
+                chevron,
+                ft.Text(str(day.day), width=84, size=13),
+                ft.Text(f"{count} trade{'s' if count > 1 else ''}", width=70, size=13),
+                money_cell(f"in {format_chf(day.bought_minor)}" if day.bought_minor else "", 130),
+                money_cell(f"out {format_chf(day.sold_minor)}" if day.sold_minor else "", 130),
+                money_cell(format_chf(day.net_minor, signed=True), 120),
+                ft.Text(
+                    "net money in" if day.net_minor >= 0 else "net money out",
+                    size=11,
+                    italic=True,
+                    color=TEXT_SECONDARY,
+                    width=100,
+                ),
+            ],
+            spacing=8,
+        ),
+        on_click=toggle,
+        tooltip="Show or hide this day's trades",
+    )
+    return [head, inside]
+
+
+def _trade_row(ctx: AppContext, t: Trade) -> ft.Control:
+    kind = "Buy" if t.units > 0 else "Sell"
+    return ft.Container(
+        ft.Row(
+            [
+                ft.Text(str(t.trade_date), width=100, size=13),
+                ft.Text(kind, width=50, size=13),
+                ft.Text(t.instrument_id, width=120, size=13),
+                money_cell(f"{abs(t.units).normalize():f} units", 110),
+                money_cell(format_chf(abs(t.cash_minor)), 120),
+                ft.Text(
+                    "money in" if t.cash_minor > 0 else "money out",
+                    size=11,
+                    italic=True,
+                    color=TEXT_SECONDARY,
+                    width=80,
+                ),
+                ft.TextButton(
+                    content="Undo",
+                    icon=ft.Icons.UNDO,
+                    on_click=lambda _, t=t, kind=kind: ctx.confirm(
+                        f"Undo this {kind.lower()} of {t.instrument_id}?",
+                        "The trade is deleted."
+                        if t.imported
+                        else "The units and cost basis are restored and the trade is deleted.",
+                        lambda: ctx.change(lambda r: r.undo_trade(t.id), "Trade undone."),
+                        "Undo",
+                    ),
+                ),
+            ],
+            spacing=8,
+        ),
+        padding=ft.Padding.only(left=24),
+    )
 
 
 def backtest_section(

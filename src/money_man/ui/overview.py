@@ -1,12 +1,12 @@
 """Overview screen: net worth, recent changes and the quarterly history chart (the balance
 sheet itself is on the Balance sheet screen)."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import flet as ft
 import flet_charts as fc
 
-from ..engine.year_on_year import YearChange, average
+from ..engine.year_on_year import AccountCheck, YearChange, average
 from ..models.money import amount_text
 from .overview_model import OverviewModel, QuarterChange, format_chf, percent_ticks
 
@@ -73,9 +73,13 @@ def year_tile(changes: Sequence[YearChange]) -> ft.Control:
     )
     new, market = latest.new_money, latest.market
     check = latest.check
-    checked = latest.checked_market
-    if checked is not None:
-        more = f"new money {_pct(latest.relative - checked)} · market {_pct(checked)} (checked)"
+    checked, lost = latest.checked_market, latest.checked_loss
+    if checked is not None and lost is not None:
+        more = (
+            f"new money {_pct(latest.relative - checked - lost)} · market {_pct(checked)}"
+            + (f" · loss {_pct(lost)}" if check.loss_minor else "")
+            + " (checked)"
+        )
     elif new is not None and market is not None:
         more = f"new money {_pct(new)} · market and other {_pct(market)}" + (
             " (estimate)" if check.accounts else ""
@@ -88,6 +92,7 @@ def year_tile(changes: Sequence[YearChange]) -> ft.Control:
         extra = (
             f"checked: {len(check.accounts)} of {total} accounts, market "
             f"{format_chf(check.market_minor, signed=True)}"
+            + (f", loss {format_chf(check.loss_minor, signed=True)}" if check.loss_minor else "")
         )
     return tile(
         "Year on year",
@@ -105,30 +110,50 @@ def _amount(minor: int, signed: bool = False) -> str:
     return ("+" + text if signed and minor > 0 else text).replace("-", "\u2212")
 
 
-def check_section(changes: Sequence[YearChange]) -> list[ft.Control]:
-    """The latest year checked account by account with the banks' transaction lists."""
+def check_section(
+    changes: Sequence[YearChange], on_loss: Callable[[str, bool], None] | None = None
+) -> list[ft.Control]:
+    """The latest year checked account by account: the investment accounts with the banks'
+    transaction lists, the others with what the app records."""
     latest = changes[-1] if changes else None
     if latest is None or not latest.check.accounts:
         return []
     check = latest.check
 
-    def cells(texts: list[str], color: str = TEXT_PRIMARY, colors: list[str] | None = None):
-        widths = [260, 120, 120, 120]
+    def cells(
+        texts: list[str],
+        color: str = TEXT_PRIMARY,
+        colors: list[str] | None = None,
+        end: ft.Control | None = None,
+    ) -> ft.Row:
+        widths = [200, 105, 105, 105, 105, 190]
         return ft.Row(
             [
                 ft.Text(
                     t,
                     size=13,
                     width=w,
-                    color=(colors or [color] * 4)[i],
-                    text_align=ft.TextAlign.LEFT if i == 0 else ft.TextAlign.RIGHT,
+                    color=(colors or [color] * 6)[i],
+                    text_align=ft.TextAlign.RIGHT if 0 < i < 5 else ft.TextAlign.LEFT,
                 )
                 for i, (t, w) in enumerate(zip(texts, widths, strict=True))
-            ],
+            ]
+            + ([end] if end is not None else []),
             spacing=8,
         )
 
-    rows = [cells(["Account", "Change", "Money put in", "Market"], TEXT_SECONDARY)]
+    def switch(a: AccountCheck) -> ft.Control | None:
+        mark = on_loss
+        if mark is None:
+            return None
+        return ft.Switch(
+            label="Count as a loss",
+            value=a.loss,
+            label_text_style=ft.TextStyle(size=12, color=TEXT_SECONDARY),
+            on_change=lambda e, i=a.account_id: mark(i, bool(e.control.value)),
+        )
+
+    rows = [cells(["Account", "Change", "Money put in", "Market", "Loss", "From"], TEXT_SECONDARY)]
     for a in check.accounts:
         rows.append(
             cells(
@@ -136,9 +161,13 @@ def check_section(changes: Sequence[YearChange]) -> list[ft.Control]:
                     a.name,
                     _amount(a.end_minor - a.start_minor, signed=True),
                     _amount(a.money_in_minor),
-                    _amount(a.market_minor, signed=True),
+                    "" if a.loss else _amount(a.market_minor, signed=True),
+                    _amount(a.loss_minor, signed=True) if a.loss else "",
+                    a.source,
                 ],
-                colors=[TEXT_PRIMARY] * 3 + [LOSS if a.market_minor < 0 else TEXT_PRIMARY],
+                colors=[TEXT_PRIMARY] * 3
+                + [LOSS if a.market_minor < 0 else TEXT_PRIMARY, LOSS, TEXT_SECONDARY],
+                end=switch(a),
             )
         )
     if len(check.accounts) > 1:
@@ -149,26 +178,31 @@ def check_section(changes: Sequence[YearChange]) -> list[ft.Control]:
                     _amount(sum(a.end_minor - a.start_minor for a in check.accounts), True),
                     _amount(sum(a.money_in_minor for a in check.accounts)),
                     _amount(check.market_minor, signed=True),
+                    _amount(check.loss_minor, signed=True) if check.loss_minor else "",
+                    "",
                 ]
             )
         )
     tail = (
-        f"Not checked yet ({len(check.unchecked)}): {', '.join(check.unchecked)}. Once all "
-        "are checked, the tile shows the checked split instead of the estimate."
+        f"Not checked yet ({len(check.unchecked)}): {', '.join(check.unchecked)}: import "
+        "their transaction lists. Once all are checked, the tile shows the checked split "
+        "instead of the estimate."
         if check.unchecked
         else "Every account with a market part is checked: the tile shows the checked split."
     )
     return [
         ft.Text(
-            "Checked with the banks' transaction lists",
+            "Checked account by account",
             size=16,
             weight=ft.FontWeight.W_600,
             color=TEXT_PRIMARY,
         ),
         ft.Text(
             f"Year {latest.start:%d.%m.%Y} to {latest.end:%d.%m.%Y} · market = change − "
-            "money put in, account by account (Investments screen, "
-            '"Import UBS transactions", once a year).',
+            "money put in; an account counted as a loss (a loan not repaid) is apart from "
+            "the market. Investment accounts: their transaction lists (Investments screen, "
+            '"Import UBS transactions", once a year). The others: what the app records '
+            "(payslips, standing orders, the equity plan, the loan schedule, transfers).",
             size=12,
             color=TEXT_SECONDARY,
         ),
@@ -482,7 +516,10 @@ def quarter_summary(changes: Sequence[QuarterChange]) -> str:
     )
 
 
-def overview_view(model: OverviewModel) -> list[ft.Control]:
+def overview_view(
+    model: OverviewModel, on_loss: Callable[[str, bool], None] | None = None
+) -> list[ft.Control]:
+    """``on_loss``: marks an account of the check as a loss (the switch on its row)."""
     checked = bool(model.year_changes) and bool(model.year_changes[-1].check.accounts)
     extra = "" if checked else None  # the year tile's line "checked: ...": the row matches
     return [
@@ -529,5 +566,5 @@ def overview_view(model: OverviewModel) -> list[ft.Control]:
         ft.Container(quarter_chart(model.quarters), padding=ft.Padding.only(right=16, top=8)),
         ft.Text(quarter_summary(model.quarters), size=12, color=TEXT_SECONDARY),
         *year_section(model.year_changes),
-        *check_section(model.year_changes),
+        *check_section(model.year_changes, on_loss),
     ]

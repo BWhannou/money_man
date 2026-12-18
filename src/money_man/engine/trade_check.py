@@ -3,12 +3,13 @@
 A bank trade matches a recorded trade of the same account and instrument, in the same
 direction, within ``DAYS`` days and ``AMOUNT_MINOR`` of the amount (the bank's units x
 price against what was typed). Each recorded trade matches one bank trade at most, the
-nearest in date first.
+nearest in date first. A recorded trade of the list's last ``DAYS`` days that the bank does
+not have is pending (the bank books a few days later), not extra: it is never removed.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 DAYS = 7  # an order placed on Monday, typed in on its booking day
@@ -22,6 +23,8 @@ class BankTrade:
     cash_minor: int  # + bought, - sold
     units: Decimal  # + bought, - sold
     label: str  # for the preview
+    isin: str = ""
+    name: str = ""  # the bank's name of the security
 
 
 @dataclass(frozen=True)
@@ -37,6 +40,7 @@ class TradeCheck:
     matched: list[tuple[BankTrade, RecordedTrade]] = field(default_factory=list)
     missing: list[BankTrade] = field(default_factory=list)  # at the bank, not in the app
     extra: list[RecordedTrade] = field(default_factory=list)  # in the app, not at the bank
+    pending: list[RecordedTrade] = field(default_factory=list)  # too recent to be booked
 
     @property
     def bank_minor(self) -> int:
@@ -49,10 +53,18 @@ class TradeCheck:
 
     @property
     def recorded_minor(self) -> int:
-        return sum(r.cash_minor for _, r in self.matched) + sum(r.cash_minor for r in self.extra)
+        return sum(r.cash_minor for _, r in self.matched) + sum(
+            r.cash_minor for r in self.extra + self.pending
+        )
 
 
-def check_trades(bank: Sequence[BankTrade], recorded: Sequence[RecordedTrade]) -> TradeCheck:
+def check_trades(
+    bank: Sequence[BankTrade],
+    recorded: Sequence[RecordedTrade],
+    booked_until: date | None = None,
+) -> TradeCheck:
+    """``booked_until``: the list's last day; the recorded trades of its last ``DAYS`` days
+    without a bank trade are pending."""
     check = TradeCheck()
     left = list(recorded)
     for b in sorted(bank, key=lambda t: t.trade_date):
@@ -70,5 +82,8 @@ def check_trades(bank: Sequence[BankTrade], recorded: Sequence[RecordedTrade]) -
         best = min(candidates, key=lambda r: (abs((r.trade_date - b.trade_date).days), r.id))
         left.remove(best)
         check.matched.append((b, best))
-    check.extra = sorted(left, key=lambda r: r.trade_date)
+    left.sort(key=lambda r: r.trade_date)
+    recent = booked_until - timedelta(days=DAYS) if booked_until is not None else None
+    check.pending = [r for r in left if recent is not None and r.trade_date > recent]
+    check.extra = [r for r in left if r not in check.pending]
     return check

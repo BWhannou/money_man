@@ -136,10 +136,16 @@ class FlowMixin:
                     )
                     written += 1
                 for trade in item.record:
-                    if trade.instrument_id is None:
-                        raise RefusedChangeError(
-                            f"{trade.label}: not an instrument of the app; import the "
-                            "positions export first."
+                    instrument_id = trade.instrument_id
+                    if instrument_id is None:
+                        # A fund sold before the positions export: the app never held it.
+                        if not trade.isin:
+                            raise RefusedChangeError(f"{trade.label}: the list gives no ISIN.")
+                        instrument_id = trade.isin
+                        self.connection.execute(
+                            "INSERT INTO instruments(id, name, isin) VALUES (?, ?, ?) "
+                            "ON CONFLICT(id) DO NOTHING",
+                            (instrument_id, trade.name or instrument_id, trade.isin),
                         )
                     self.connection.execute(
                         "INSERT INTO investment_trades(id, account_id, instrument_id, "
@@ -148,7 +154,7 @@ class FlowMixin:
                         (
                             str(uuid.uuid4()),
                             account_id,
-                            trade.instrument_id,
+                            instrument_id,
                             trade.trade_date.isoformat(),
                             str(trade.units),
                             trade.cash_minor,

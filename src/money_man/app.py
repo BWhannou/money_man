@@ -11,7 +11,7 @@ from .data.repository import Repository
 from .services.cash_flow import new_money
 from .services.flows import refresh_estimated_flows
 from .services.structure import structure_summary
-from .services.year_check import year_check
+from .services.year_check import set_loss_account, year_check
 from .ui.balance_page import balance_page
 from .ui.cash_flow_page import cash_flow_page
 from .ui.cash_projection_page import cash_projection_page
@@ -49,7 +49,14 @@ def overview_page(ctx: AppContext) -> list[ft.Control]:
                 selectable=True,
             ),
         ]
-    controls = overview_view(model)
+
+    def mark_loss(account_id: str, loss: bool) -> None:
+        ctx.change(
+            lambda r: set_loss_account(r, account_id, loss),
+            "Counted as a loss, apart from the market." if loss else "Counted as market again.",
+        )
+
+    controls = overview_view(model, mark_loss)
     structure = ctx.read(structure_summary)
     if structure is not None:
         controls += structure_view(structure)

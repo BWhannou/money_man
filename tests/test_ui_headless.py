@@ -1017,16 +1017,22 @@ def test_ubs_transactions_check_the_year(app, tmp_path: Path) -> None:
     dropdown.value = ids["fund"]
     dropdown.on_select(None)  # rebuilds the preview: the trades against the app's
     texts = [c.value for c in walk(form) if isinstance(c, ft.Text)]
-    assert any("Not recorded in the app (3)" in (t or "") for t in texts)
-    assert any("a fund the app does not know" in (t or "") for t in texts)
+    assert any("Not recorded in the app, per day (" in (t or "") for t in texts)
+    assert any("a fund the app does not have" in (t or "") for t in texts)
     press(find(form, ft.FilledButton, "Save"))
     assert page.last_message.startswith("5 transaction(s) imported from 1 portfolio(s):")
 
     context.show(view("Overview"))
     texts = [c.value for c in walk(context.body) if isinstance(c, ft.Text)]
-    assert "Checked with the banks' transaction lists" in texts
+    assert "Checked account by account" in texts
     assert "checked: 1 of 1 accounts, market +CHF 25.00" in texts
     assert any("(checked)" in (t or "") for t in texts)  # every account checked
+    switch = next(c for c in walk(context.body) if isinstance(c, ft.Switch))
+    switch.value = True
+    switch.on_change(type("E", (), {"control": switch})())
+    assert page.last_message == "Counted as a loss, apart from the market."
+    texts = [c.value for c in walk(context.body) if isinstance(c, ft.Text)]
+    assert "checked: 1 of 1 accounts, market CHF 0.00, loss +CHF 25.00" in texts
     steps = context.read(lambda r: month_checklist(r, Month(2026, 12), date(2026, 12, 18)))
     [step] = [s for s in steps if s.key == "ubs_transactions"]
     assert step.status == "done"
@@ -1058,3 +1064,31 @@ def test_fixed_cost_dialogs_read_the_months_typed(app) -> None:
     press(find(form, ft.FilledButton, "Save"))
     assert page.last_message == "Rent ends after 2027-06."
     assert context.read(lambda r: r.fixed_costs())[0].end_month == Month(2027, 6)
+
+
+def test_trades_are_listed_per_day(app) -> None:
+    from decimal import Decimal
+
+    from money_man.ui.portfolio_charts import trades_section
+
+    context, page, ids = app
+    fund = ids["fund"]
+
+    def buy(r) -> None:
+        r.save_position(fund, "LU0000000001", Decimal("10"), 1000_00, "Stocks", name="Fund 01")
+        r.save_position(fund, "LU0000000002", Decimal("10"), 1000_00, "Stocks", name="Fund 02")
+        held = {p.instrument_id: p.id for p in r.list_positions(fund)}
+        r.buy_units(held["LU0000000001"], Decimal("1"), 100_00, date(2026, 5, 11))
+        r.buy_units(held["LU0000000002"], Decimal("1"), 50_00, date(2026, 5, 11))
+        r.buy_units(held["LU0000000002"], Decimal("1"), 20_00, date(2026, 6, 2))
+
+    context.change(buy)
+    controls = trades_section(context, context.read(lambda r: r.list_trades(fund)))
+    texts = [c.value for root in controls for c in walk(root) if isinstance(c, ft.Text)]
+    assert texts.count("2026-05-11") == 1 + 2  # the day's line and its two trades
+    assert "2 trades" in texts and "1 trade" in texts
+    folds = [c for c in controls if isinstance(c, ft.Column)]
+    assert folds and not any(f.visible for f in folds)
+    heads = [c for c in controls if isinstance(c, ft.Container) and c.on_click]
+    heads[1].on_click(None)  # the latest day first: 11 May is the second
+    assert folds[1].visible
