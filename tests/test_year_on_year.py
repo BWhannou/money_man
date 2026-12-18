@@ -1,13 +1,25 @@
+from dataclasses import replace
 from datetime import date
 
 import flet as ft
+import flet_charts as fc
 import pytest
 from test_ui_headless import app, view, walk  # noqa: F401
 
 from money_man.engine.balance_sheet import NetWorthPoint
-from money_man.engine.year_on_year import average, window_months, year_on_year
+from money_man.engine.year_on_year import (
+    CHECKED,
+    ESTIMATE,
+    NOT_SPLIT,
+    AccountCheck,
+    YearCheck,
+    average,
+    split_of,
+    window_months,
+    year_on_year,
+)
 from money_man.models.month import Month
-from money_man.ui.overview import year_section, year_tile
+from money_man.ui.overview import LOSS, MARKET, NEW_MONEY, year_chart, year_section, year_tile
 
 
 def point(day: date, net: int) -> NetWorthPoint:
@@ -70,7 +82,7 @@ def test_the_tile_and_chart_say_what_is_known() -> None:
 
     split = year_on_year(history, lambda months: 12_00)
     shown = texts([year_tile(split)])
-    assert "new money +12.0 % · market and other -2.0 %" in shown
+    assert "new money +12.0 % · market -2.0 % (estimate)" in shown
     assert "Total, not split" not in texts(year_section(split))
     assert "12-month average +10.0 %" in texts(year_section(split))
     assert year_section([]) == [] and "not enough history" in texts([year_tile([])])
@@ -81,3 +93,44 @@ def test_the_overview_shows_the_year_on_year_change(app) -> None:  # noqa: F811
     context.show(view("Overview"))
     shown = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
     assert "Year on year" in shown and "Over 12 months" not in shown
+
+
+def last_bar(chart: ft.Control) -> list[tuple[float, float, str]]:
+    bars = next(c for c in walk(chart) if isinstance(c, fc.BarChart))
+    [rod] = bars.groups[-1].rods
+    return [(i.from_y, i.to_y, i.color) for i in rod.stack_items]
+
+
+def test_the_tile_and_the_chart_show_the_same_split() -> None:
+    """Whatever is known (nothing, the estimate, or every account checked with a loss), the
+    tile and the chart's latest bar read one split."""
+    history = monthly(2025, [100_00] * 12 + [110_00] * 12)
+    unsplit = year_on_year(history)
+    estimate = year_on_year(history, lambda months: 12_00)
+    check = YearCheck(
+        (
+            AccountCheck("a", "Fund", 50_00, 56_00, 1_00),  # market +5
+            AccountCheck("b", "Crowdfunding loan", 3_00, 0, 0, loss=True),  # loss -3
+        )
+    )
+    checked = estimate[:-1] + [replace(estimate[-1], check=check)]
+    assert [split_of(c[-1]).source for c in (unsplit, estimate, checked)] == [
+        NOT_SPLIT,
+        ESTIMATE,
+        CHECKED,
+    ]
+    split = split_of(checked[-1])
+    assert (split.new_money_minor, split.market_minor, split.loss_minor) == (8_00, 5_00, -3_00)
+    assert split.new_money_minor + split.market_minor + split.loss_minor == 10_00
+
+    assert "new money +8.0 % · market +5.0 % · loss -3.0 % (checked)" in texts([year_tile(checked)])
+    assert last_bar(year_chart(checked)) == [
+        (0.0, pytest.approx(0.08), NEW_MONEY),
+        (pytest.approx(0.08), pytest.approx(0.13), MARKET),
+        (pytest.approx(-0.03), 0.0, LOSS),
+    ]
+    assert "Loss" in texts(year_section(checked))
+    # the estimate: the tile's figures are the lighter bar's
+    assert "new money +12.0 % · market -2.0 % (estimate)" in texts([year_tile(estimate)])
+    [(low, high, _), (m_low, m_high, _)] = last_bar(year_chart(estimate))
+    assert (high - low, m_low, m_high) == (pytest.approx(0.12), pytest.approx(-0.02), 0.0)

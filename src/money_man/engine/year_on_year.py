@@ -27,6 +27,24 @@ from .balance_sheet import NetWorthPoint
 
 MIN_DAYS, MAX_DAYS, YEAR_DAYS = 350, 380, 365  # a year, give or take two weeks
 AVERAGE_OVER = 12  # the reference: the average of the last 12 year-on-year changes
+CHECKED, ESTIMATE, NOT_SPLIT = "checked", "estimate", "not split"
+
+
+@dataclass(frozen=True)
+class Split:
+    """How one year-on-year change splits, the one place the Overview's tile and chart read
+    it from: checked (every account checked: the market from the accounts, a loss apart, new
+    money the rest), else the estimate (new money from the statement, market the rest), else
+    not split. Shares are relative to net worth at the start; the parts add up to the
+    change."""
+
+    source: str
+    new_money: float = 0.0
+    market: float = 0.0
+    loss: float = 0.0
+    new_money_minor: int = 0
+    market_minor: int = 0
+    loss_minor: int = 0
 
 
 NO_MARKET_TYPES = frozenset({"cash", "savings", "credit_card"})  # their change is new money
@@ -131,6 +149,22 @@ class YearChange:
         if not self.check.complete or self.start_minor <= 0:
             return None
         return self.check.loss_minor / self.start_minor
+
+
+def split_of(change: "YearChange") -> Split:
+    start, relative = change.start_minor, change.relative
+    if relative is None or start <= 0:
+        return Split(NOT_SPLIT)
+    check = change.check
+    if check.complete:
+        market, loss = check.market_minor, check.loss_minor
+        new = change.change_minor - market - loss
+        return Split(CHECKED, new / start, market / start, loss / start, new, market, loss)
+    if change.new_money_minor is not None:
+        new = change.new_money_minor
+        market = change.change_minor - new
+        return Split(ESTIMATE, new / start, market / start, 0.0, new, market, 0)
+    return Split(NOT_SPLIT)
 
 
 def window_months(start: date, end: date) -> list[Month]:

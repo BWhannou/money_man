@@ -6,7 +6,15 @@ from collections.abc import Callable, Sequence
 import flet as ft
 import flet_charts as fc
 
-from ..engine.year_on_year import AccountCheck, YearChange, average
+from ..engine.year_on_year import (
+    CHECKED,
+    ESTIMATE,
+    NOT_SPLIT,
+    AccountCheck,
+    YearChange,
+    average,
+    split_of,
+)
 from ..models.money import amount_text
 from .overview_model import OverviewModel, QuarterChange, format_chf, percent_ticks
 
@@ -71,21 +79,16 @@ def year_tile(changes: Sequence[YearChange]) -> ft.Control:
     detail = f"since {latest.start:%d.%m.%Y}" + (
         f" · 12-month avg {_pct(mean)}" if mean is not None else ""
     )
-    new, market = latest.new_money, latest.market
     check = latest.check
-    checked, lost = latest.checked_market, latest.checked_loss
-    if checked is not None and lost is not None:
-        more = (
-            f"new money {_pct(latest.relative - checked - lost)} · market {_pct(checked)}"
-            + (f" · loss {_pct(lost)}" if check.loss_minor else "")
-            + " (checked)"
-        )
-    elif new is not None and market is not None:
-        more = f"new money {_pct(new)} · market and other {_pct(market)}" + (
-            " (estimate)" if check.accounts else ""
-        )
-    else:
+    split = split_of(latest)  # the chart's last bar reads the same split
+    if split.source == NOT_SPLIT:
         more = f"split: needs a payslip for each month since {latest.start:%m.%Y}"
+    else:
+        more = (
+            f"new money {_pct(split.new_money)} · market {_pct(split.market)}"
+            + (f" · loss {_pct(split.loss)}" if split.loss_minor else "")
+            + (" (checked)" if split.source == CHECKED else " (estimate)")
+        )
     extra = None
     if check.accounts:
         total = len(check.accounts) + len(check.unchecked)
@@ -214,46 +217,64 @@ def check_section(
 NEW_MONEY = "#257de0"  # categorical slot 1
 MARKET = "#f47230"  # categorical slot 2
 UNSPLIT = "#b3b3b3"  # the total, when the split is not known
+NEW_MONEY_ESTIMATE = "#9fc6f2"  # lighter: not every account is checked
+MARKET_ESTIMATE = "#f9b892"
+TOTALS_SPACE = 20  # the top axis, where each bar's total is written
 SHOWN_YEARS = 12  # the bars of the average
 
 
 def year_chart(changes: Sequence[YearChange]) -> ft.Control:
-    """The last 12 year-on-year changes, split into new money and market and other, with
-    their average dashed. A part below zero is drawn below the axis."""
+    """The last 12 year-on-year changes, each a 12-month window, split as the tile splits
+    (``split_of``): new money and market, lighter while not every account is checked, a
+    loss below the axis; grey when not split. The total is written on each bar, the average
+    dashed."""
     shown = [c for c in changes[-SHOWN_YEARS:] if c.relative is not None]
     lows, highs = [0.0], [0.0]
-    for c in shown:
-        new, market = c.new_money, c.market
-        if new is None or market is None:
-            lows.append(c.relative or 0.0)
-            highs.append(c.relative or 0.0)
+    splits = [split_of(c) for c in shown]
+    for c, split in zip(shown, splits, strict=True):
+        total = c.relative or 0.0
+        if split.source == NOT_SPLIT:
+            lows.append(total)
+            highs.append(total)
         else:
-            lows += [new, min(market, 0.0)]
-            highs += [new + max(market, 0.0), new]
-    ticks = percent_ticks(min(lows), max(highs))
+            parts = (split.new_money, split.market, split.loss)
+            lows.append(sum(p for p in parts if p < 0))
+            highs.append(sum(p for p in parts if p > 0))
+    ticks = percent_ticks(min(lows), max(highs) * 1.12)  # room for the totals on top
     low_tick, high_tick = ticks[0].value, ticks[-1].value
     step = (ticks[1].value - low_tick) if len(ticks) > 1 else None
     groups, labels = [], []
-    for index, c in enumerate(shown):
+    for index, (c, split) in enumerate(zip(shown, splits, strict=True)):
         total = c.relative or 0.0
-        new, market = c.new_money, c.market
         tip = (
             f"{c.start:%d.%m.%Y} -> {c.end:%d.%m.%Y}\n{_pct(total)}  "
             f"{format_chf(c.change_minor, signed=True)}"
         )
-        if new is None or market is None or c.market_minor is None:
+        if split.source == NOT_SPLIT:
             items = [fc.BarChartRodStackItem(min(0.0, total), max(0.0, total), UNSPLIT)]
             tip += "\nnot split: a month without a payslip"
         else:
-            items = [fc.BarChartRodStackItem(min(0.0, new), max(0.0, new), NEW_MONEY)]
-            if market >= 0:
-                items.append(fc.BarChartRodStackItem(max(new, 0.0), max(new, 0.0) + market, MARKET))
-            else:
-                items.append(fc.BarChartRodStackItem(market, 0.0, MARKET))
+            checked = split.source == CHECKED
+            colors = (NEW_MONEY, MARKET) if checked else (NEW_MONEY_ESTIMATE, MARKET_ESTIMATE)
+            items, up, down = [], 0.0, 0.0
+            parts = (split.new_money, split.market, split.loss)
+            for value, color in zip(parts, (*colors, LOSS), strict=True):
+                if value > 0:
+                    items.append(fc.BarChartRodStackItem(up, up + value, color))
+                    up += value
+                elif value < 0:
+                    items.append(fc.BarChartRodStackItem(down + value, down, color))
+                    down += value
             tip += (
-                f"\nnew money {_pct(new)}  {format_chf(c.new_money_minor or 0, signed=True)}"
-                f"\nmarket and other {_pct(market)}  {format_chf(c.market_minor, signed=True)}"
+                f"\nnew money {_pct(split.new_money)}  "
+                f"{format_chf(split.new_money_minor, signed=True)}"
+                f"\nmarket {_pct(split.market)}  {format_chf(split.market_minor, signed=True)}"
             )
+            if split.loss_minor:
+                tip += f"\nloss {_pct(split.loss)}  {format_chf(split.loss_minor, signed=True)}"
+            tip += "\n(checked)" if checked else "\n(estimate: not every account checked)"
+        if not items:
+            items = [fc.BarChartRodStackItem(0.0, 0.0, UNSPLIT)]
         groups.append(
             fc.BarChartGroup(
                 x=index,
@@ -272,11 +293,15 @@ def year_chart(changes: Sequence[YearChange]) -> ft.Control:
                 ],
             )
         )
-        text = f"{c.end:%b}" + (f"\n{c.end.year}" if c.end.month == 1 or index == 0 else "")
         labels.append(
             fc.ChartAxisLabel(
                 value=index,
-                label=ft.Text(text, size=11, color=TEXT_SECONDARY, text_align=ft.TextAlign.CENTER),
+                label=ft.Text(
+                    f"{c.start:%m.%y}\n{c.end:%m.%y}",
+                    size=11,
+                    color=TEXT_SECONDARY,
+                    text_align=ft.TextAlign.CENTER,
+                ),
             )
         )
     bars = fc.BarChart(
@@ -296,18 +321,34 @@ def year_chart(changes: Sequence[YearChange]) -> ft.Control:
             label_spacing=step,
         ),
         bottom_axis=fc.ChartAxis(labels=labels, label_size=36),
+        top_axis=fc.ChartAxis(
+            labels=[
+                fc.ChartAxisLabel(
+                    value=index,
+                    label=ft.Text(_pct(c.relative or 0.0), size=11, color=TEXT_PRIMARY),
+                )
+                for index, c in enumerate(shown)
+            ],
+            label_size=TOTALS_SPACE,
+        ),
         tooltip=fc.BarChartTooltip(
             bgcolor=SURFACE, border_radius=6, border_side=ft.BorderSide(1, GRID)
         ),
         interactive=True,
-        height=280,
+        height=300,
         expand=True,
     )
     mean = average(changes)
     if mean is None:
         return bars
     return ft.Stack(
-        [bars, ft.TransparentPointer(content=_average_line(mean, ticks, step))], height=280
+        [
+            bars,
+            ft.TransparentPointer(
+                content=_average_line(mean, ticks, step, top=TOTALS_SPACE, height=300)
+            ),
+        ],
+        height=300,
     )
 
 
@@ -324,11 +365,16 @@ def year_section(changes: Sequence[YearChange]) -> list[ft.Control]:
     if not changes:
         return []
     mean = average(changes)
+    sources = {split_of(c).source for c in changes[-SHOWN_YEARS:]}
     keys = [
         _key(NEW_MONEY, "New money (saving + investment)"),
         _key(MARKET, "Market and other"),
     ]
-    if any(c.new_money is None for c in changes[-SHOWN_YEARS:]):
+    if any(split_of(c).loss_minor for c in changes[-SHOWN_YEARS:]):
+        keys.append(_key(LOSS, "Loss"))
+    if ESTIMATE in sources:
+        keys.append(_key(NEW_MONEY_ESTIMATE, "Lighter: estimate, not every account checked"))
+    if NOT_SPLIT in sources:
         keys.append(_key(UNSPLIT, "Total, not split"))
     if mean is not None:
         keys.append(_key(AVERAGE, f"12-month average {_pct(mean)}", dashed=True))
@@ -340,9 +386,11 @@ def year_section(changes: Sequence[YearChange]) -> list[ft.Control]:
             color=TEXT_PRIMARY,
         ),
         ft.Text(
-            "Each balance sheet against the one closest to a year before, relative to net "
-            "worth then. New money is what the cash flow statement kept over those months "
-            "(after-tax income, with the employer's money, less spending); market and other "
+            "Each bar is 12 months: from the balance sheet closest to a year before (top date "
+            "under the bar) to a balance sheet (bottom date), relative to net worth then; "
+            "its total is written above it. New money is what the cash flow statement kept "
+            "over those months (after-tax income, with the employer's money, less spending); "
+            "market and other "
             "is the rest: fund prices, the house, pension updates, the loan's exchange rate "
             "and spending the app does not see. The split needs a payslip for each month.",
             size=12,
@@ -439,10 +487,12 @@ def quarter_chart(changes: Sequence[QuarterChange]) -> ft.Control:
     )
 
 
-def _average_line(average: float, ticks, step: float | None) -> ft.Control:
+def _average_line(
+    average: float, ticks, step: float | None, top: float = 0, height: float = 280
+) -> ft.Control:
     """A dashed horizontal line at ``average``, drawn by a transparent line chart laid over
-    the bars with the same value range and the same axis space, so the plot areas match.
-    Bar charts have no reference lines in flet-charts."""
+    the bars with the same value range and the same axis space (``top``: the bars' top axis),
+    so the plot areas match. Bar charts have no reference lines in flet-charts."""
     hidden = ft.Colors.TRANSPARENT
     return fc.LineChart(
         data_series=[
@@ -477,9 +527,15 @@ def _average_line(average: float, ticks, step: float | None) -> ft.Control:
             label_size=36,
             label_spacing=1,
         ),
+        top_axis=fc.ChartAxis(
+            labels=[fc.ChartAxisLabel(value=0, label=ft.Text(" ", size=11, color=hidden))],
+            label_size=top,
+        )
+        if top
+        else None,
         bgcolor=hidden,
         interactive=False,
-        height=280,
+        height=height,
         expand=True,
     )
 

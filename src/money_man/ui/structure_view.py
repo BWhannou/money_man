@@ -7,10 +7,8 @@ import flet as ft
 import flet_charts as fc
 
 from ..engine.structure import (
-    ASSET_CATEGORIES,
     BONDS,
     CASH,
-    LABELS,
     LIABILITY_CATEGORIES,
     OTHER,
     PENSION,
@@ -117,7 +115,6 @@ def structure_view(summary: StructureSummary) -> list[ft.Control]:
         controls.append(
             ft.Container(waterfall(summary.groups), padding=ft.Padding.only(right=16, top=8))
         )
-    controls.append(_owned_table(summary))
 
     # 4. Liquidity -------------------------------------------------------------------------
     controls.append(ft.Divider(color=GRID))
@@ -410,64 +407,6 @@ def _detail(line: AllocationLine) -> str:
     if line.pension_minor >= line.amount_minor:
         return "in pension accounts"
     return f"{_francs(line.pension_minor)} in pension accounts"
-
-
-def _owned_table(summary: StructureSummary) -> ft.Control:
-    """What is owned and owed, by category, with each one's share of the assets."""
-    latest = summary.latest
-    total = latest.assets_minor
-    width = TABLE_W
-    label_w = TABLE_W - AMOUNT_W - SHARE_W - 2 * 8 - 16
-    rows: list[ft.Control] = [
-        header_row(
-            [
-                text_cell("", label_w),
-                text_cell("CHF", AMOUNT_W, muted=True, right=True, size=12),
-                text_cell("of assets", SHARE_W, muted=True, right=True, size=12),
-            ],
-            width,
-        )
-    ]
-
-    def group(label: str, amount: int, color: str | None = None) -> None:
-        rows.append(
-            group_row(
-                [
-                    _label(label, color=color, width=label_w),
-                    text_cell(format_chf(amount), AMOUNT_W, right=True, bold=True),
-                    text_cell(_share(amount, total), SHARE_W, right=True),
-                ],
-                width,
-            )
-        )
-
-    def lines(categories, amounts: dict[str, int]) -> None:
-        for key, _ in categories:
-            amount = amounts.get(key, 0)
-            if amount > 0:
-                rows.append(
-                    line_row(
-                        [
-                            _label(
-                                LABELS[key],
-                                color=CATEGORY_COLORS[key],
-                                indent=INDENT,
-                                width=label_w,
-                            ),
-                            text_cell(format_chf(amount), AMOUNT_W, right=True),
-                            text_cell(_share(amount, total), SHARE_W, right=True, muted=True),
-                        ],
-                        width,
-                        indent=INDENT,
-                    )
-                )
-
-    group("Assets", total)
-    lines(ASSET_CATEGORIES, latest.assets)
-    group("Debts", latest.liabilities_minor)
-    lines(LIABILITY_CATEGORIES, latest.liabilities)
-    group("Net worth", latest.net_worth_minor, NEUTRAL)
-    return ft.Column(rows, spacing=0)
 
 
 UP, DOWN = "#257de0", "#ec4647"  # a rise, a fall (the sign is also in the labels)
