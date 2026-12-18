@@ -110,7 +110,9 @@ class Actuals:
         slips = {month_text(s.month) for s in repository.payslips()}
         running = month_text(today)
         self.months = [m for m in year_months(year) if m < running or (m == running and m in slips)]
-        self.inputs: dict[str, PeriodInputs] = {m: month_inputs(repository, m) for m in self.months}
+        self.inputs: dict[str, PeriodInputs] = {
+            m: month_inputs(repository, Month.parse(m)) for m in self.months
+        }
 
     # Balance sheets.
 

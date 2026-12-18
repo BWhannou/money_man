@@ -30,7 +30,7 @@ from ..engine.forecast import (
 )
 from ..engine.loan import schedule
 from ..models.money import round_to_minor
-from ..models.month import Month, month_text
+from ..models.month import Month
 from .balances import snapshot_values
 from .flows import month_summary
 from .investments import equity_summary
@@ -93,8 +93,8 @@ class Granted:
     vest_dates: tuple[date, ...]
 
 
-def granted_shares(repository: Repository, months: Iterable[str]) -> Granted:
-    """Matching shares and dividend equivalents granted in ``months`` (YYYY-MM): contingent
+def granted_shares(repository: Repository, months: Iterable[Month]) -> Granted:
+    """Matching shares and dividend equivalents granted in ``months``: contingent
     income, valued at the price on or before each grant day, after the assumed withholding."""
     wanted = set(months)
     _, awards = repository.equity_plan()
@@ -105,7 +105,7 @@ def granted_shares(repository: Repository, months: Iterable[str]) -> Granted:
     prices = repository.price_history([INSTRUMENT_ID])[INSTRUMENT_ID]
     quantity, value, vests = Decimal(0), Decimal(0), set()
     for award in awards:
-        if award.kind == AwardKind.DELIVERY or month_text(award.grant_date) not in wanted:
+        if award.kind == AwardKind.DELIVERY or Month.of(award.grant_date) not in wanted:
             continue
         quantity += award.quantity
         vests.add(award.vest_date)
@@ -135,14 +135,12 @@ def unvested_shares(repository: Repository, on: date) -> Unvested | None:
     )
 
 
-def month_inputs(repository: Repository, month: str) -> PeriodInputs:
-    """Everything the cash flow statement needs for one month (YYYY-MM)."""
+def month_inputs(repository: Repository, month: Month) -> PeriodInputs:
+    """Everything the cash flow statement needs for one month."""
     saving_ids = saving_accounts(repository)
-    slips = [s for s in repository.payslips() if month_text(s.month) == month]
-    scpi = sum(
-        r.chf_minor for r in repository.income_receipts() if month_text(r.receipt_date) == month
-    )
-    summary = month_summary(repository, month)
+    slips = [s for s in repository.payslips() if s.month in month]
+    scpi = sum(r.chf_minor for r in repository.income_receipts() if r.receipt_date in month)
+    summary = month_summary(repository, str(month))
     spending = tuple(
         (line.name, line.actual_minor) for line in summary.lines if line.kind == "expense"
     )
@@ -152,16 +150,16 @@ def month_inputs(repository: Repository, month: str) -> PeriodInputs:
         if quote is None:
             continue
         for row in schedule(loan.terms):
-            if month_text(row.due_date) != month or row.deferred:
+            if row.due_date not in month or row.deferred:
                 continue
             interest += round_to_minor((row.interest + row.insurance) * quote[0])[0]
             principal += round_to_minor(row.principal * quote[0])[0]
     buys = sum(
         t.cash_minor
         for t in repository.list_trades()
-        if month_text(t.trade_date) == month and t.account_id not in saving_ids
+        if t.trade_date in month and t.account_id not in saving_ids
     )
-    due = [c for c in repository.fixed_costs() if c.due(Month.parse(month))]
+    due = [c for c in repository.fixed_costs() if c.due(month)]
     into_saving = [c for c in due if c.kind == SAVING and c.target_account_id in saving_ids]
     return PeriodInputs(
         payslip_count=len(slips),
@@ -191,7 +189,7 @@ def month_inputs(repository: Repository, month: str) -> PeriodInputs:
             c.amount_minor for c in due if c.kind == SAVING and c not in into_saving
         ),
         employer_pension_minor=employer_pension_minor(repository) if slips else 0,
-        vested_minor=sum(v for day, v in vested_shares(repository) if month_text(day) == month),
+        vested_minor=sum(v for day, v in vested_shares(repository) if day in month),
         loan_interest_insurance_minor=interest,
         loan_principal_minor=principal,
         net_buys_minor=buys,
@@ -217,16 +215,16 @@ class SavingCheck:
 
 @dataclass(frozen=True)
 class CashFlowView:
-    month: str
+    month: Month
     month_inputs: PeriodInputs
     year_inputs: PeriodInputs  # January to ``year_to``
     year_months: int
+    year_to: Month  # the year column's last month: ``month``, or the last with a payslip
     unvested: Unvested | None = None  # at the month's end: contingent, not counted
     granted_month: Granted | None = None  # matching shares granted: contingent, not counted
     granted_year: Granted | None = None
     month_check: SavingCheck | None = None  # the statement's saving against the balance sheets
     year_check: SavingCheck | None = None
-    year_to: str = ""  # the year column's last month: ``month``, or the last with a payslip
 
     @property
     def incomplete(self) -> bool:
@@ -243,18 +241,18 @@ class CashFlowView:
 
 
 def saving_check(
-    repository: Repository, months: list[str], saving_minor: int, whole_start: bool = False
+    repository: Repository, months: list[Month], saving_minor: int, whole_start: bool = False
 ) -> SavingCheck | None:
-    """Check ``saving_minor``, the statement's saving over ``months`` (consecutive YYYY-MM),
+    """Check ``saving_minor``, the statement's saving over ``months`` (consecutive),
     against the balance sheets: the latest one of the last month, and the latest one before
     the first month (``whole_start``: any; else it must be in the month before). None when
     either is missing."""
     saving_ids = saving_accounts(repository)
     cards = {a.id for a in repository.list_accounts() if a.account_type == "credit_card"}
-    first = Month.parse(months[0]).first_day
+    first = months[0].first_day
     before = add_months(first, -1)
     starts = [s for s in snapshot_values(repository) if s[0] < first]
-    ends = [s for s in snapshot_values(repository) if month_text(s[0]) == months[-1]]
+    ends = [s for s in snapshot_values(repository) if s[0] in months[-1]]
     if not starts or not ends or (not whole_start and starts[-1][0] < before):
         return None
 
@@ -267,9 +265,8 @@ def saving_check(
     return SavingCheck(start[0], end[0], kept(end[1]) - kept(start[1]), saving_minor)
 
 
-def cash_flow_view(repository: Repository, month: str) -> CashFlowView:
-    end = Month.parse(month)
-    months = [str(m) for m in Month(end.year, 1).until(end)]
+def cash_flow_view(repository: Repository, month: Month) -> CashFlowView:
+    months = list(Month(month.year, 1).until(month))
     inputs = [month_inputs(repository, m) for m in months]
     # The year column stops at the last month with a payslip: a month whose payslip is not
     # in yet has its costs without its income.
@@ -278,38 +275,38 @@ def cash_flow_view(repository: Repository, month: str) -> CashFlowView:
         while k > 1 and inputs[k - 1].payslip_count == 0:
             k -= 1
     year_inputs = add(inputs[:k])
-    unvested = unvested_shares(repository, end.last_day)
+    unvested = unvested_shares(repository, month.last_day)
     month_saving = statement(inputs[-1]).saving_minor
     return CashFlowView(
         month,
         inputs[-1],
         year_inputs,
         k,
+        months[k - 1],
         unvested,
         granted_shares(repository, [month]),
         granted_shares(repository, months[:k]),
         saving_check(repository, [month], month_saving) if inputs[-1].payslip_count else None,
         saving_check(repository, months[:k], statement(year_inputs).saving_minor, whole_start=True),
-        months[k - 1],
     )
 
 
-def cash_flow_months(repository: Repository) -> list[str]:
-    """Months with transactions, a payslip or an income receipt."""
-    months = set(repository.transaction_months())
-    months |= {month_text(s.month) for s in repository.payslips()}
-    months |= {month_text(r.receipt_date) for r in repository.income_receipts()}
+def cash_flow_months(repository: Repository) -> list[Month]:
+    """Months with transactions, a payslip or an income receipt, the latest first."""
+    months = {Month.parse(m) for m in repository.transaction_months()}
+    months |= {Month.of(s.month) for s in repository.payslips()}
+    months |= {Month.of(r.receipt_date) for r in repository.income_receipts()}
     return sorted(months, reverse=True)
 
 
-def new_money(repository: Repository) -> Callable[[list[str]], int | None]:
+def new_money(repository: Repository) -> Callable[[list[Month]], int | None]:
     """For the year-on-year split: what the statement kept over some months (saving +
     investment = after-tax income - spending); None when a month has no payslip, since its
     income would be missing. Each month's inputs are read once."""
-    paid = {month_text(s.month) for s in repository.payslips()}
-    inputs: dict[str, PeriodInputs] = {}
+    paid = {Month.of(s.month) for s in repository.payslips()}
+    inputs: dict[Month, PeriodInputs] = {}
 
-    def kept(months: list[str]) -> int | None:
+    def kept(months: list[Month]) -> int | None:
         if not months or any(m not in paid for m in months):
             return None
         for m in months:

@@ -18,7 +18,10 @@ from money_man.engine.goal_plan import ON_TRACK
 from money_man.engine.goals import yearly_goal
 from money_man.goal_board import goal_board, make_plans
 from money_man.models.account import AccountSide
+from money_man.models.month import Month
 from money_man.services.cash_flow import EMPLOYER_PENSION_KEY
+
+M = Month.parse
 
 TODAY = date(2026, 12, 16)
 
@@ -115,16 +118,16 @@ def test_a_year_out_of_reach_cannot_be_planned(repo) -> None:
 
 def test_checklist_asks_for_next_years_plan_in_december(repo) -> None:
     repository, _ = repo
-    steps = {s.key: s for s in month_checklist(repository, "2026-12", TODAY)}
+    steps = {s.key: s for s in month_checklist(repository, Month(2026, 12), TODAY)}
     assert steps["plan_next"].status == TODO and "No goal for 2027" in steps["plan_next"].detail
     repository.save_goal(yearly_goal("", "Invest", "invested", 2027, 12000_00))
-    assert {s.key: s for s in month_checklist(repository, "2026-12", TODAY)}[
+    assert {s.key: s for s in month_checklist(repository, Month(2026, 12), TODAY)}[
         "plan_next"
     ].status == TODO
     make_plans(repository, 2027, TODAY)
-    steps = {s.key: s for s in month_checklist(repository, "2026-12", TODAY)}
+    steps = {s.key: s for s in month_checklist(repository, Month(2026, 12), TODAY)}
     assert steps["plan_next"].status == DONE
-    assert "plan_next" not in {s.key for s in month_checklist(repository, "2026-11", TODAY)}
+    assert "plan_next" not in {s.key for s in month_checklist(repository, Month(2026, 11), TODAY)}
 
 
 def test_goals_screen_makes_the_plan_and_switches_views(app) -> None:  # noqa: F811
@@ -254,7 +257,7 @@ def test_saving_is_checked_against_the_balance_sheets(repo) -> None:
     card = repository.create_account("Card", AccountSide.LIABILITY, "credit_card", "Cards")
     repository.set_balance(date(2026, 10, 31), ids["cash"], 7000_00)
     repository.set_balance(date(2026, 11, 30), card, 500_00)
-    view = cash_flow_view(repository, "2026-11")
+    view = cash_flow_view(repository, M("2026-11"))
     year = view.year_check
     assert year is not None and (year.start, year.end) == (date(2025, 12, 31), date(2026, 11, 30))
     # Saving Jan-Nov: net pay 69'000 - rent 22'000 - pillar 3a 6'600; kept: cash +3'000 less
@@ -265,7 +268,7 @@ def test_saving_is_checked_against_the_balance_sheets(repo) -> None:
     assert month is not None and month.start == date(2026, 10, 31)
     assert month.kept_minor == 1000_00 - 500_00
     # No balance sheet in the month before: no month check.
-    assert cash_flow_view(repository, "2026-10").month_check is None
+    assert cash_flow_view(repository, M("2026-10")).month_check is None
 
 
 def test_a_month_without_its_payslip_is_incomplete(repo) -> None:
@@ -275,12 +278,12 @@ def test_a_month_without_its_payslip_is_incomplete(repo) -> None:
     from money_man.ui.cash_flow_view import summary_tile
 
     repository, _ = repo
-    view = cash_flow_view(repository, "2026-12")  # payslips run to November
-    assert view.incomplete and view.year_to == "2026-11" and view.year_months == 11
+    view = cash_flow_view(repository, M("2026-12"))  # payslips run to November
+    assert view.incomplete and view.year_to == M("2026-11") and view.year_months == 11
     assert view.month_check is None and view.year_check is not None
     # The year column leaves December's costs out: the same as November's year to date.
-    assert view.year_inputs == cash_flow_view(repository, "2026-11").year_inputs
-    assert not cash_flow_view(repository, "2026-11").incomplete
+    assert view.year_inputs == cash_flow_view(repository, M("2026-11")).year_inputs
+    assert not cash_flow_view(repository, M("2026-11")).incomplete
 
     def texts(control) -> list[str]:
         found = [control.value] if isinstance(control, ft.Text) else []
@@ -296,7 +299,7 @@ def test_a_month_without_its_payslip_is_incomplete(repo) -> None:
     assert "incomplete: no payslip yet" in shown
     assert not any(t.startswith("2026-12 alone") for t in shown)
     assert sum(t.endswith("%") for t in shown) == 3
-    november = cash_flow_view(repository, "2026-11")
+    november = cash_flow_view(repository, M("2026-11"))
     shown = texts(summary_tile(november, "2026 to date"))
     assert "incomplete: no payslip yet" not in shown
     assert any(t.startswith("2026-11 alone: spending") for t in shown)
@@ -309,7 +312,7 @@ def test_the_card_and_the_fixed_costs_fold_their_categories(repo) -> None:
     from money_man.ui.cash_flow_view import statement_table
 
     repository, _ = repo
-    view = cash_flow_view(repository, "2026-11")
+    view = cash_flow_view(repository, M("2026-11"))
     redrawn: list[bool] = []
     rows = statement_table(
         view.month_statement, view.year_statement, "m", "y", refresh=lambda: redrawn.append(True)

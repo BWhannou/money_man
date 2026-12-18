@@ -7,7 +7,7 @@ from typing import Any
 import flet as ft
 
 from ..data.ledger import CategoryRecord
-from ..models.month import month_text
+from ..models.month import Month, month_text
 from ..services.cash_flow import cash_flow_months, cash_flow_view
 from ..services.flows import month_summary
 from .cash_flow_view import TABLE_W, cash_flow_section, pick_payslips, scpi_dialog
@@ -29,7 +29,7 @@ TRANSACTIONS_VIEW = "Transactions"
 
 
 def _months(ctx: AppContext) -> list[str]:
-    months = set(ctx.read(cash_flow_months))
+    months = {str(m) for m in ctx.read(cash_flow_months)}
     months.add(month_text(date.today()))
     return sorted(months, reverse=True)
 
@@ -83,7 +83,7 @@ def cash_flow_page(ctx: AppContext) -> list[ft.Control]:
             width=TABLE_W,
         ),
     ]
-    controls += cash_flow_section(ctx, ctx.read(lambda r: cash_flow_view(r, month)))
+    controls += cash_flow_section(ctx, ctx.read(lambda r: cash_flow_view(r, Month.parse(month))))
     controls.append(ft.Divider(color=GRID, height=32))
     controls += fixed_costs_section(ctx, month)
     controls.append(ft.Divider(color=GRID, height=32))

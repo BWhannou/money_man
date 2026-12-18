@@ -90,19 +90,19 @@ def test_fixed_costs_are_stored_changed_and_ended(repo: Repository) -> None:
         (2000_00, M("2026-01"), M("2026-06")),
         (2100_00, M("2026-07"), None),
     ]
-    assert dict(month_inputs(repo, "2026-06").fixed) == {
+    assert dict(month_inputs(repo, M("2026-06")).fixed) == {
         "Housing": 2250_00,  # rent and charges, one line
         "Health insurance": 450_00,
     }
-    november = month_inputs(repo, "2026-11")
+    november = month_inputs(repo, M("2026-11"))
     assert dict(november.fixed)["Housing"] == 2350_00 and november.ordinary_tax_minor == 1200_00
     assert november.fixed_investing_minor == 0
-    december = month_inputs(repo, "2026-12")  # no account given: investment
+    december = month_inputs(repo, M("2026-12"))  # no account given: investment
     assert (december.fixed_investing_minor, december.fixed_saving_minor) == (7258_00, 0)
     assert [c.category for c in repo.fixed_costs() if c.kind != "spending"] == [None, None]
 
     repo.end_fixed_cost(newer, "2026-12")
-    assert dict(month_inputs(repo, "2027-01").fixed)["Housing"] == 250_00
+    assert dict(month_inputs(repo, M("2027-01")).fixed)["Housing"] == 250_00
     with pytest.raises(RefusedChangeError, match="delete it"):
         repo.end_fixed_cost(newer, "2026-05")
     with pytest.raises(RefusedChangeError, match="not a month"):

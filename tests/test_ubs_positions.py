@@ -14,6 +14,7 @@ from money_man.data.repository import RefusedChangeError, Repository
 from money_man.data.ubs_positions_import import parse_ubs_positions
 from money_man.engine.portfolio import split_by_rule
 from money_man.models.account import AccountSide
+from money_man.models.month import Month
 from money_man.services.investments import account_portfolios
 from money_man.services.ubs_export import (
     SymbolCache,
@@ -236,13 +237,13 @@ def test_investing_by_the_rule_buys_units_and_keeps_the_rest_as_cash(repo) -> No
 
 def test_december_asks_for_this_years_export(repo) -> None:
     repository, ids = repo
-    assert "ubs_export" not in {s.key for s in month_checklist(repository, "2026-12", D)}
+    assert "ubs_export" not in {s.key for s in month_checklist(repository, Month(2026, 12), D)}
     import_all(repository, ids)
-    steps = {s.key: s for s in month_checklist(repository, "2026-12", D)}
+    steps = {s.key: s for s in month_checklist(repository, Month(2026, 12), D)}
     assert steps["ubs_export"].status == DONE
-    later = {s.key: s for s in month_checklist(repository, "2027-12", date(2027, 12, 5))}
+    later = {s.key: s for s in month_checklist(repository, Month(2027, 12), date(2027, 12, 5))}
     assert later["ubs_export"].status == TODO and "Pot" in later["ubs_export"].detail
-    assert "ubs_export" not in {s.key for s in month_checklist(repository, "2027-11", D)}
+    assert "ubs_export" not in {s.key for s in month_checklist(repository, Month(2027, 11), D)}
 
 
 def test_fund_mix_splits_a_fund_and_costs_follow_value(repo) -> None:

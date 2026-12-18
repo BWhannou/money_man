@@ -6,6 +6,7 @@ from test_ui_headless import app, view, walk  # noqa: F401
 
 from money_man.engine.balance_sheet import NetWorthPoint
 from money_man.engine.year_on_year import average, window_months, year_on_year
+from money_man.models.month import Month
 from money_man.ui.overview import year_section, year_tile
 
 
@@ -31,19 +32,18 @@ def test_each_sheet_is_compared_with_the_one_closest_to_a_year_before() -> None:
 
 
 def test_the_split_uses_the_months_between_the_two_sheets() -> None:
-    assert window_months(date(2025, 12, 19), date(2026, 12, 18)) == [
-        f"2026-{m:02d}" for m in range(1, 13)
-    ]
-    seen: list[list[str]] = []
+    year = [Month(2026, m) for m in range(1, 13)]
+    assert window_months(date(2025, 12, 19), date(2026, 12, 18)) == year
+    seen: list[list[Month]] = []
 
-    def kept(months: list[str]) -> int | None:
+    def kept(months: list[Month]) -> int | None:
         seen.append(months)
         return 36_00
 
     [change] = year_on_year(
         [point(date(2025, 12, 19), 100_00), point(date(2026, 12, 18), 132_50)], kept
     )
-    assert seen == [[f"2026-{m:02d}" for m in range(1, 13)]]
+    assert seen == [year]
     assert change.new_money == pytest.approx(0.36)
     assert change.market == pytest.approx(-0.035) and change.market_minor == -3_50
 

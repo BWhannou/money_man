@@ -14,6 +14,9 @@ from money_man.data.payslip_import import parse_payslip
 from money_man.data.repository import RefusedChangeError, Repository
 from money_man.engine.cash_flow_statement import PeriodInputs, add, statement
 from money_man.models.account import AccountSide
+from money_man.models.month import Month
+
+M = Month.parse
 
 
 def payslip_text(month: str = "Juin 2026", paid: str = "4'000.00") -> str:
@@ -252,8 +255,8 @@ def test_import_payslip_and_scpi_cli(tmp_path: Path, capsys, monkeypatch) -> Non
 
     with Database(db) as database:
         repo = Repository(database)
-        assert cash_flow_months(repo) == ["2026-06"]
-        view = cash_flow_view(repo, "2026-06")
+        assert cash_flow_months(repo) == [M("2026-06")]
+        view = cash_flow_view(repo, M("2026-06"))
         assert view.month_inputs.scpi_minor == 900_00 and view.year_months == 6
         assert view.month_statement.after_tax_income_minor == 3316_00 + 500_00 + 560_00 + 900_00
         assert view.year_inputs.payslip_count == 1
@@ -265,7 +268,7 @@ def test_import_payslip_and_scpi_cli(tmp_path: Path, capsys, monkeypatch) -> Non
             "('t1', ?, '2026-06-05', 50000, 'inflow', 'REPAYMENT', 'f1')",
             (card,),
         )
-        inputs = cash_flow_view(repo, "2026-06").month_inputs
+        inputs = cash_flow_view(repo, M("2026-06")).month_inputs
         assert (inputs.other_income_minor, inputs.uncategorized_inflow_minor) == (0, 500_00)
 
 
@@ -285,7 +288,7 @@ def test_month_inputs_use_trades_and_the_loan(tmp_path: Path) -> None:
         repo.sell_units(position.id, Decimal(1), 90_00, date(2026, 6, 20))
         terms = LoanTerms(Decimal(12000), Decimal("0.12"), 12, 0, date(2026, 1, 1), Decimal(5))
         repo.save_loan(Loan(debt, "CHF", terms))
-        inputs = month_inputs(repo, "2026-06")
+        inputs = month_inputs(repo, M("2026-06"))
         assert inputs.net_buys_minor == 160_00
         # Month 6 of a 12-month annuity of 12'000 at 1 % a month: 1'066.19 paid.
         assert inputs.loan_interest_insurance_minor + inputs.loan_principal_minor == 1066_19 + 5_00
@@ -330,18 +333,18 @@ def test_vested_shares_are_income_and_unvested_ones_contingent(tmp_path: Path) -
         repo.set_price("UBSG", date(2026, 2, 27), Decimal("25"), "yahoo")
         # 12 shares delivered on 1 March 2026, at the price on or before that day.
         assert vested_shares(repo) == [(date(2026, 3, 1), 300_00)]
-        assert month_inputs(repo, "2026-03").vested_minor == 300_00
-        assert month_inputs(repo, "2026-04").vested_minor == 0
+        assert month_inputs(repo, M("2026-03")).vested_minor == 300_00
+        assert month_inputs(repo, M("2026-04")).vested_minor == 0
         # 6.667 + 0.180 notional shares still to vest on 1 March 2028, at the latest 30.00.
         found = unvested_shares(repo, date(2026, 12, 31))
         assert found is not None and found.first_vest == date(2028, 3, 1)
         assert found.gross_minor == 205_41 and 0 < found.net_minor < found.gross_minor
-        view = cash_flow_view(repo, "2026-12")
+        view = cash_flow_view(repo, M("2026-12"))
         assert view.unvested == found
         assert view.year_statement.investment_minor >= 300_00  # the vesting counts in the year
         # A dividend equivalent of 0.180 granted on 23 April 2026, at that day's price (25).
-        april = granted_shares(repo, ["2026-04"])
+        april = granted_shares(repo, [M("2026-04")])
         assert april.quantity == Decimal("0.180") and april.vest_dates == (date(2028, 3, 1),)
         assert 0 < april.net_minor < 4_50  # 0.18 x 25, less the tax withheld in shares
-        assert granted_shares(repo, ["2026-05"]).quantity == 0
+        assert granted_shares(repo, [M("2026-05")]).quantity == 0
         assert view.granted_year == april and view.granted_month == granted_shares(repo, [])

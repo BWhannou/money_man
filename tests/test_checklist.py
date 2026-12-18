@@ -13,8 +13,9 @@ from money_man.data.payslip_import import Payslip
 from money_man.data.repository import Repository
 from money_man.engine.fixed_costs import SPENDING
 from money_man.models.account import AccountSide
+from money_man.models.month import Month
 
-MONTH = "2026-12"
+MONTH = Month(2026, 12)
 TODAY = date(2026, 12, 16)
 
 
@@ -120,7 +121,7 @@ def test_a_tick_closes_a_step_and_can_be_undone(repo) -> None:
     set_tick(repository, MONTH, "balances", True)  # also closes a step the app sees open
     assert steps(repository)["balances"].status == DONE
     # Ticks belong to their month.
-    assert not month_checklist(repository, "2026-11", TODAY)[0].ticked
+    assert not month_checklist(repository, Month(2026, 11), TODAY)[0].ticked
 
     set_tick(repository, MONTH, "transfers", False)
     set_tick(repository, MONTH, "balances", False)

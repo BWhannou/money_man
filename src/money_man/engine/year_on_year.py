@@ -105,9 +105,9 @@ class YearChange:
         return self.check.market_minor / self.start_minor
 
 
-def window_months(start: date, end: date) -> list[str]:
+def window_months(start: date, end: date) -> list[Month]:
     """The statement months a window covers: the month after the start's to the end's."""
-    return [str(m) for m in (Month.of(start) + 1).until(Month.of(end))]
+    return list((Month.of(start) + 1).until(Month.of(end)))
 
 
 @dataclass(frozen=True)
@@ -140,7 +140,7 @@ def check_year(accounts: Iterable[AccountYear], start: date, end: date) -> YearC
 
 def year_on_year(
     history: Sequence[NetWorthPoint],
-    new_money: Callable[[list[str]], int | None] = lambda months: None,
+    new_money: Callable[[list[Month]], int | None] = lambda months: None,
     check: Callable[[date, date], YearCheck] = lambda start, end: YearCheck(),
 ) -> list[YearChange]:
     """One change per balance sheet with one about a year before it, oldest first."""

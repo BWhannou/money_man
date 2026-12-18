@@ -17,6 +17,7 @@ from ..engine.balance_sheet import (
 from ..engine.year_on_year import YearChange, YearCheck, year_on_year
 from ..models.account import AccountSide
 from ..models.money import chart_value
+from ..models.month import Month
 
 
 @dataclass(frozen=True)
@@ -128,7 +129,7 @@ class OverviewModel:
 
 def build_overview(
     rows: list[EntryRow],
-    new_money: Callable[[list[str]], int | None] | None = None,
+    new_money: Callable[[list[Month]], int | None] | None = None,
     check: Callable[[date, date], YearCheck] | None = None,
 ) -> OverviewModel | None:
     """``new_money``: what was kept over some months (services.cash_flow.new_money), to split

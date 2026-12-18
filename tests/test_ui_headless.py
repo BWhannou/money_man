@@ -15,6 +15,7 @@ from money_man.app import PAGES
 from money_man.data.database import Database
 from money_man.data.repository import Repository
 from money_man.models.account import AccountSide
+from money_man.models.month import Month
 from money_man.ui.balance_page import account_dialog, update_balance_dialog
 from money_man.ui.shell import AppContext
 
@@ -1026,6 +1027,6 @@ def test_ubs_transactions_check_the_year(app, tmp_path: Path) -> None:
     assert "Checked with the banks' transaction lists" in texts
     assert "checked: 1 of 1 accounts, market +CHF 25.00" in texts
     assert any("(checked)" in (t or "") for t in texts)  # every account checked
-    steps = context.read(lambda r: month_checklist(r, "2026-12", date(2026, 12, 18)))
+    steps = context.read(lambda r: month_checklist(r, Month(2026, 12), date(2026, 12, 18)))
     [step] = [s for s in steps if s.key == "ubs_transactions"]
     assert step.status == "done"

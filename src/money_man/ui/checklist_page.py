@@ -31,7 +31,7 @@ def checklist_page(ctx: AppContext) -> list[ft.Control]:
     month = ctx.state.extra.get(MONTH_KEY)
     if month not in months:
         month = months[0]
-    steps = ctx.read(lambda r: month_checklist(r, month, today))
+    steps = ctx.read(lambda r: month_checklist(r, Month.parse(month), today))
 
     def choose(e: Any) -> None:
         ctx.state.extra[MONTH_KEY] = e.control.value
@@ -73,7 +73,7 @@ def _row(ctx: AppContext, month: str, number: int, step: Step) -> ft.Control:
         label = "Done (ticked)"
 
     def tick(e: Any) -> None:
-        ctx.change(lambda r: set_tick(r, month, step.key, bool(e.control.value)))
+        ctx.change(lambda r: set_tick(r, Month.parse(month), step.key, bool(e.control.value)))
 
     box = ft.Checkbox(value=step.ticked, on_change=tick, tooltip="Mark as done")
     actions: list[ft.Control] = [box]

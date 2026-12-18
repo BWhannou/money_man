@@ -223,7 +223,7 @@ def summary_tile(view: CashFlowView, year_label: str) -> ft.Control:
     top_right: list[ft.Control] = []
     if view.incomplete:
         top_right = [
-            ft.Text(view.month, size=12, color=TEXT_SECONDARY),
+            ft.Text(str(view.month), size=12, color=TEXT_SECONDARY),
             badge(
                 "incomplete: no payslip yet",
                 f"{view.month} has its costs without its income: its column is greyed, and "
@@ -299,7 +299,7 @@ def summary_tile(view: CashFlowView, year_label: str) -> ft.Control:
         )
     controls.append(ft.Row(legend, spacing=8))
     month = view.month_statement
-    if not view.incomplete and view.year_to != str(Month(Month.parse(view.month).year, 1)):
+    if not view.incomplete and view.year_to != Month(view.month.year, 1):
         rates = [month.rate(role) for role, _ in ROLES]
         if all(r is not None for r in rates):
             controls.append(
@@ -432,10 +432,10 @@ HOW = (
 
 
 def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
-    year = Month.parse(view.month).year
+    year = view.month.year
     year_label = f"{year} to date"
     if view.year_to != view.month:
-        year_label = f"Jan to {calendar.month_abbr[Month.parse(view.year_to).number]} {year}"
+        year_label = f"Jan to {calendar.month_abbr[view.year_to.number]} {year}"
     controls: list[ft.Control] = [summary_tile(view, year_label)]
     gaps = []
     if view.year_inputs.payslip_count < view.year_months:
@@ -455,7 +455,7 @@ def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
     controls += statement_table(
         view.month_statement,
         view.year_statement,
-        view.month,
+        str(view.month),
         year_label,
         view.incomplete,
         ctx.page.update,
