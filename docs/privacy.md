@@ -45,3 +45,22 @@ personal data: keep them out of git and delete them when no longer needed.
 
 Data will leave the PC. Before any real data is uploaded: Row Level Security on every table,
 credentials kept outside the repository, and this document updated.
+
+## Opening Money Man from a phone (decided 2026-12-18)
+
+Code: `money_man/access.py`, `ui/unlock.py`, Data screen (Phone access).
+
+- `money-man-web` listens on this computer only (127.0.0.1): no other device can connect.
+- `money-man-web --phone` also listens on the network, and starts only once a passcode is
+  set (Data, Phone access, on this computer). It prints the address to open on the phone.
+- This computer is never asked for the passcode. Another device enters it once per browser
+  session, or once for good with "Remember this device": its browser keeps a random key
+  whose hash only is stored. Data lists remembered devices and forgets them; a new passcode
+  forgets them all.
+- The passcode is stored as a salted scrypt hash. Five wrong tries lock the device's address
+  for five minutes.
+- The connection is plain HTTP: the passcode and the figures cross the Wi-Fi unencrypted.
+  Use it on the home Wi-Fi only. Windows: the home Wi-Fi is a Private network and the
+  firewall lets Python accept connections on Private networks only, so `--phone` cannot be
+  reached on a public Wi-Fi. For use away from home, encrypted: a private network app such
+  as Tailscale (not set up).

@@ -606,6 +606,38 @@ Specification: `docs/forecast.md` (schema 017).
   adds month-end history for a held fund without a price at the end of last year.
 - [x] The workbook is no longer used: its import buttons removed (Investments, Real estate,
   Goals; the command-line importers remain); the file pickers open in "Net Worth Data".
+- [x] Imports work in the browser version (the file is read from a temporary copy) and say
+  what went wrong instead of doing nothing.
+- [x] Cash flow statement: spending, saving and investment all shown positive; a last line
+  checks that they add up to the after-tax income. Cash projection: a payday on a weekend
+  is paid the Friday before.
+- [x] Fixed costs: the first month can be changed; costs ended or not yet started are folded
+  under "Ended" and "Starts later".
+- [x] Overview: year-on-year change of net worth (tile and monthly chart), split into new
+  money (the statement's saving + investment) and market and other, with the 12-month
+  average; the split needs a payslip for each month. "What you own and what you owe" is a
+  waterfall by account group, in % of assets. The per-year change chart was removed.
+- [x] Phone access: `money-man-web` listens on this computer only; `--phone` also on the
+  home network, with a passcode and remembered devices (docs/privacy.md).
+
+#### Phase 5c - Phone-friendly layout (later)
+
+Phone access works (Phase 5b), but the screens are laid out for a computer: rows of
+fixed-width cells (tables about 700 px wide), a permanent side menu, charts with 9 to 12
+bars. On a phone (about 390 px) they need sideways scrolling. Planned in two steps:
+
+1. **Usable everywhere:** below phone width, the side menu becomes a menu button, margins
+   shrink, and wide tables scroll sideways inside their own box instead of the whole page.
+   Mostly in the shared table helpers (`ui/table_style.py`) and the shell.
+2. **Comfortable where it matters:** on the screens used on the phone (to choose: e.g.
+   Overview, This month, Cash projection, Transactions), tables drop the columns they mark
+   as secondary, tiles stack, charts show fewer bars.
+
+A phone-first design (cards instead of tables) is left to the Android client (Phase 8).
+
+**Exit criteria:** every screen opens on a 390 px wide browser without content cut off;
+the chosen screens read without sideways scrolling; headless tests build them at that
+width.
 
 #### Phase 6 - Stochastic forecasting
 
@@ -654,6 +686,28 @@ Automated tests cover at minimum:
 
 Reconciliation against the workbook is exact to the centime unless a test documents a specific tolerance.
 
+### Code health (review of 2026-12-18)
+
+About 25'000 lines, 299 tests, 90 % of the code covered, lint and type checks clean. To do,
+by value:
+
+- [x] The browser version listened on every network address without a login: now this
+  computer only, `--phone` with a passcode (Phase 5b).
+- [ ] One `Month` type for the YYYY-MM months (several helpers do the same job today) and
+  amounts always in centimes: the source of repeated bugs (UTC date, weekend payday, a
+  334-day "year", francs read as centimes).
+- [ ] Stricter lint (`DTZ` for naive dates, `RUF`, `SIM`, `C4`) and strict type checking of
+  `engine/`.
+- [ ] A GitHub Actions workflow running lint, types and tests on every push.
+- [ ] Pinned dependency versions (a lock file); `yfinance` in particular changes without
+  warning.
+- [ ] Split the largest modules (`portfolio_store.py`, `database.py` with every migration
+  inside, `cli.py`) and move each migration to its own file.
+- [ ] One shared fold (open/close) component instead of three (statement, fixed costs, By
+  fund).
+- [ ] Tests for the Data screen (backup, restore: 38 %), the investments import and the price
+  fetch (70 %).
+
 ## 12. Security and Privacy
 
 - Stage 1: all data stays in the local PC folder (synchronized only by the user's own Dropbox); no network calls or analytics.
@@ -680,4 +734,5 @@ Reconciliation against the workbook is exact to the centime unless a test docume
 
 ## 14. Next Step
 
-v1 is complete with Phase 5. Next: use it monthly; then Phase 6 (stochastic forecasting).
+v1 is complete with Phase 5. Next: use it monthly; features and the code health items of
+§11 first; then Phase 5c (phone-friendly layout) and Phase 6 (stochastic forecasting).

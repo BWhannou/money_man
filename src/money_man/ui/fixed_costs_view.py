@@ -59,8 +59,9 @@ def fixed_costs_section(ctx: AppContext, month: str) -> list[ft.Control]:
         return controls
     order = {group: i for i, group in enumerate([*CATEGORIES, KINDS[TAX], KINDS[SAVING]])}
     costs.sort(key=lambda c: (order.get(c.group, 99), c.name, c.start_month))
-    current = [c for c in costs if not c.end_month or c.end_month >= month]
-    ended = [c for c in costs if c not in current]
+    ended = [c for c in costs if c.end_month and c.end_month < month]
+    later = [c for c in costs if c.start_month > month]
+    current = [c for c in costs if c not in ended and c not in later]
     controls.append(
         header_row(
             [
@@ -77,10 +78,7 @@ def fixed_costs_section(ctx: AppContext, month: str) -> list[ft.Control]:
     groups: dict[str, list[FixedCost]] = {}
     for cost in current:
         groups.setdefault(cost.group, []).append(cost)
-    if ended:
-        groups["Ended"] = ended
     for group, members in groups.items():
-        is_ended = group == "Ended"
         total = sum(c.monthly_minor for c in members)
         controls.append(
             group_row(
@@ -88,12 +86,20 @@ def fixed_costs_section(ctx: AppContext, month: str) -> list[ft.Control]:
                     text_cell(
                         group, NAME_W + AMOUNT_W + OFTEN_W + DAY_W + MONTHS_W + 32, bold=True
                     ),
-                    money_cell("" if is_ended else format_chf(total), MONTHLY_W, bold=True),
+                    money_cell(format_chf(total), MONTHLY_W, bold=True),
                 ],
                 TABLE_W,
             )
         )
-        controls += [_row(ctx, cost, month, muted=is_ended) for cost in members]
+        controls += [_row(ctx, cost, month, muted=False) for cost in members]
+    if later:
+        controls += _fold(
+            ctx, later, month, f"Starts later ({len(later)})", f"Costs starting after {month}"
+        )
+    if ended:
+        controls += _fold(
+            ctx, ended, month, f"Ended ({len(ended)})", f"Costs that ended before {month}"
+        )
     totals = {
         label: sum(c.monthly_minor for c in current if c.kind == kind)
         for kind, label in ((SPENDING, "spending"), (TAX, "income tax"), (SAVING, "saving"))
@@ -106,6 +112,38 @@ def fixed_costs_section(ctx: AppContext, month: str) -> list[ft.Control]:
         )
     )
     return controls
+
+
+def _fold(
+    ctx: AppContext, costs: list[FixedCost], month: str, title: str, about: str
+) -> list[ft.Control]:
+    """Costs not running in ``month`` (ended before it, or starting after it): out of the
+    table, under one closed line that opens on a click (to correct one, or look back or
+    ahead)."""
+    chevron = ft.Icon(ft.Icons.CHEVRON_RIGHT, size=16, color=TEXT_SECONDARY)
+    inside = ft.Column(
+        [_row(ctx, cost, month, muted=True) for cost in costs], spacing=0, visible=False
+    )
+
+    def toggle(_) -> None:
+        inside.visible = not inside.visible
+        chevron.icon = ft.Icons.EXPAND_MORE if inside.visible else ft.Icons.CHEVRON_RIGHT
+        ctx.page.update()
+
+    head = group_row(
+        [
+            ft.Row(
+                [chevron, ft.Text(title, color=TEXT_SECONDARY)],
+                spacing=6,
+                width=NAME_W + AMOUNT_W + OFTEN_W + DAY_W + MONTHS_W + 32,
+            )
+        ],
+        TABLE_W,
+    )
+    assert isinstance(head, ft.Container)
+    head.on_click = toggle
+    head.tooltip = f"{about}: show or hide"
+    return [head, inside]
 
 
 def _row(ctx: AppContext, cost: FixedCost, month: str, muted: bool) -> ft.Control:
@@ -125,6 +163,11 @@ def _row(ctx: AppContext, cost: FixedCost, month: str, muted: bool) -> ft.Contro
             )
         )
     menu += [
+        ft.PopupMenuItem(
+            content="First month",
+            icon=ft.Icons.EVENT_AVAILABLE,
+            on_click=lambda _: start_dialog(ctx, cost),
+        ),
         ft.PopupMenuItem(
             content="End", icon=ft.Icons.EVENT_BUSY, on_click=lambda _: end_dialog(ctx, cost, month)
         ),
@@ -257,6 +300,32 @@ def change_dialog(ctx: AppContext, cost: FixedCost, month: str) -> None:
             amount,
             start,
             note(f"Now {format_chf(cost.amount_minor)}. The months before keep the old amount."),
+        ],
+        save,
+    )
+
+
+def start_dialog(ctx: AppContext, cost: FixedCost) -> None:
+    first = text_field("First month paid (YYYY-MM)", cost.start_month, width=200)
+
+    def save() -> bool:
+        value = (first.value or "").strip()
+        return (
+            ctx.change(
+                lambda r: r.set_fixed_cost_start(cost.id, value) or True,
+                f"{cost.name} starts in {value}.",
+            )
+            is not None
+        )
+
+    ctx.form(
+        f"First month: {cost.name}",
+        [
+            first,
+            note(
+                f"Now from {cost.start_month}. The same amount for every month from then on; "
+                "to change the amount from a month, use New amount."
+            ),
         ],
         save,
     )

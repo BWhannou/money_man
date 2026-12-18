@@ -6,6 +6,7 @@ from collections.abc import Sequence
 import flet as ft
 import flet_charts as fc
 
+from ..engine.year_on_year import YearChange, average
 from .overview_model import OverviewModel, QuarterChange, format_chf, percent_ticks
 
 # Reference palette (dataviz skill): light surface, text inks, categorical slot 1.
@@ -16,26 +17,208 @@ GRID = "#e6e6e6"
 SERIES = "#257de0"
 
 
-def tile(label: str, value: str, detail: str | None = None) -> ft.Control:
+def tile(
+    label: str,
+    value: str,
+    detail: str | None = None,
+    more: str | None = None,
+    width: int = 210,
+    border: str = GRID,
+) -> ft.Control:
     controls: list[ft.Control] = [
         ft.Text(label, size=12, color=TEXT_SECONDARY),
         ft.Text(value, size=18, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
     ]
-    # Always three lines so that all tiles in a row have the same height.
+    # Always three lines (four with ``more``, "" included) so that tiles in a row match.
     controls.append(ft.Text(detail or "", size=12, color=TEXT_SECONDARY))
+    if more is not None:
+        controls.append(ft.Text(more, size=12, color=TEXT_SECONDARY))
     return ft.Container(
         content=ft.Column(controls, spacing=2),
         padding=12,
-        border=ft.Border.all(1, GRID),
+        border=ft.Border.all(1, border),
         border_radius=8,
-        width=210,
+        width=width,
     )
 
 
 def _change_tile(label: str, change) -> ft.Control:
     if change is None:
-        return tile(label, "-", "not enough history")
-    return tile(label, format_chf(change.amount_minor, signed=True), f"since {change.since}")
+        return tile(label, "-", "not enough history", more="")
+    return tile(
+        label, format_chf(change.amount_minor, signed=True), f"since {change.since}", more=""
+    )
+
+
+def _pct(value: float) -> str:
+    return f"{value * 100:+.1f} %"
+
+
+def year_tile(changes: Sequence[YearChange]) -> ft.Control:
+    """The latest year-on-year change, the 12-month average, and its split."""
+    latest = changes[-1] if changes else None
+    if latest is None or latest.relative is None:
+        return tile("Year on year", "-", "not enough history", more="", width=280)
+    mean = average(changes)
+    detail = f"since {latest.start:%d.%m.%Y}" + (
+        f" · 12-month avg {_pct(mean)}" if mean is not None else ""
+    )
+    new, market = latest.new_money, latest.market
+    more = (
+        f"new money {_pct(new)} · market and other {_pct(market)}"
+        if new is not None and market is not None
+        else f"split: needs a payslip for each month since {latest.start:%m.%Y}"
+    )
+    return tile(
+        "Year on year",
+        f"{_pct(latest.relative)}   {format_chf(latest.change_minor, signed=True)}",
+        detail,
+        more=more,
+        width=340,
+        border=SERIES,
+    )
+
+
+NEW_MONEY = "#257de0"  # categorical slot 1
+MARKET = "#f47230"  # categorical slot 2
+UNSPLIT = "#b3b3b3"  # the total, when the split is not known
+SHOWN_YEARS = 12  # the bars of the average
+
+
+def year_chart(changes: Sequence[YearChange]) -> ft.Control:
+    """The last 12 year-on-year changes, split into new money and market and other, with
+    their average dashed. A part below zero is drawn below the axis."""
+    shown = [c for c in changes[-SHOWN_YEARS:] if c.relative is not None]
+    lows, highs = [0.0], [0.0]
+    for c in shown:
+        new, market = c.new_money, c.market
+        if new is None or market is None:
+            lows.append(c.relative or 0.0)
+            highs.append(c.relative or 0.0)
+        else:
+            lows += [new, min(market, 0.0)]
+            highs += [new + max(market, 0.0), new]
+    ticks = percent_ticks(min(lows), max(highs))
+    low_tick, high_tick = ticks[0].value, ticks[-1].value
+    step = (ticks[1].value - low_tick) if len(ticks) > 1 else None
+    groups, labels = [], []
+    for index, c in enumerate(shown):
+        total = c.relative or 0.0
+        new, market = c.new_money, c.market
+        tip = (
+            f"{c.start:%d.%m.%Y} -> {c.end:%d.%m.%Y}\n{_pct(total)}  "
+            f"{format_chf(c.change_minor, signed=True)}"
+        )
+        if new is None or market is None or c.market_minor is None:
+            items = [fc.BarChartRodStackItem(min(0.0, total), max(0.0, total), UNSPLIT)]
+            tip += "\nnot split: a month without a payslip"
+        else:
+            items = [fc.BarChartRodStackItem(min(0.0, new), max(0.0, new), NEW_MONEY)]
+            if market >= 0:
+                items.append(fc.BarChartRodStackItem(max(new, 0.0), max(new, 0.0) + market, MARKET))
+            else:
+                items.append(fc.BarChartRodStackItem(market, 0.0, MARKET))
+            tip += (
+                f"\nnew money {_pct(new)}  {format_chf(c.new_money_minor or 0, signed=True)}"
+                f"\nmarket and other {_pct(market)}  {format_chf(c.market_minor, signed=True)}"
+            )
+        groups.append(
+            fc.BarChartGroup(
+                x=index,
+                rods=[
+                    fc.BarChartRod(
+                        from_y=min(item.from_y for item in items),
+                        to_y=max(item.to_y for item in items),
+                        width=22,
+                        color=ft.Colors.TRANSPARENT,
+                        border_radius=0,
+                        stack_items=items,
+                        tooltip=fc.BarChartRodTooltip(
+                            text=tip, text_style=ft.TextStyle(color=TEXT_PRIMARY, size=12)
+                        ),
+                    )
+                ],
+            )
+        )
+        text = f"{c.end:%b}" + (f"\n{c.end.year}" if c.end.month == 1 or index == 0 else "")
+        labels.append(
+            fc.ChartAxisLabel(
+                value=index,
+                label=ft.Text(text, size=11, color=TEXT_SECONDARY, text_align=ft.TextAlign.CENTER),
+            )
+        )
+    bars = fc.BarChart(
+        groups=groups,
+        min_y=low_tick,
+        max_y=high_tick,
+        group_spacing=8,
+        horizontal_grid_lines=fc.ChartGridLines(interval=step, color=GRID, width=1),
+        left_axis=fc.ChartAxis(
+            labels=[
+                fc.ChartAxisLabel(
+                    value=t.value, label=ft.Text(t.label, size=11, color=TEXT_SECONDARY)
+                )
+                for t in ticks
+            ],
+            label_size=48,
+            label_spacing=step,
+        ),
+        bottom_axis=fc.ChartAxis(labels=labels, label_size=36),
+        tooltip=fc.BarChartTooltip(
+            bgcolor=SURFACE, border_radius=6, border_side=ft.BorderSide(1, GRID)
+        ),
+        interactive=True,
+        height=280,
+        expand=True,
+    )
+    mean = average(changes)
+    if mean is None:
+        return bars
+    return ft.Stack(
+        [bars, ft.TransparentPointer(content=_average_line(mean, ticks, step))], height=280
+    )
+
+
+def _key(color: str, text: str, dashed: bool = False) -> ft.Control:
+    mark = (
+        ft.Text("- -", size=12, color=AVERAGE, weight=ft.FontWeight.BOLD)
+        if dashed
+        else ft.Container(width=10, height=10, bgcolor=color, border_radius=2)
+    )
+    return ft.Row([mark, ft.Text(text, size=12, color=TEXT_SECONDARY)], spacing=4, tight=True)
+
+
+def year_section(changes: Sequence[YearChange]) -> list[ft.Control]:
+    if not changes:
+        return []
+    mean = average(changes)
+    keys = [
+        _key(NEW_MONEY, "New money (saving + investment)"),
+        _key(MARKET, "Market and other"),
+    ]
+    if any(c.new_money is None for c in changes[-SHOWN_YEARS:]):
+        keys.append(_key(UNSPLIT, "Total, not split"))
+    if mean is not None:
+        keys.append(_key(AVERAGE, f"12-month average {_pct(mean)}", dashed=True))
+    return [
+        ft.Text(
+            "Year-on-year change in net worth",
+            size=16,
+            weight=ft.FontWeight.W_600,
+            color=TEXT_PRIMARY,
+        ),
+        ft.Text(
+            "Each balance sheet against the one closest to a year before, relative to net "
+            "worth then. New money is what the cash flow statement kept over those months "
+            "(after-tax income, with the employer's money, less spending); market and other "
+            "is the rest: fund prices, the house, pension updates, the loan's exchange rate "
+            "and spending the app does not see. The split needs a payslip for each month.",
+            size=12,
+            color=TEXT_SECONDARY,
+        ),
+        ft.Row(keys, spacing=16),
+        ft.Container(year_chart(changes), padding=ft.Padding.only(right=16, top=8)),
+    ]
 
 
 GAIN = "#257de0"  # diverging pair: blue for a rise, red for a fall (sign also in labels)
@@ -214,9 +397,14 @@ def overview_view(model: OverviewModel) -> list[ft.Control]:
         ft.Row(
             [
                 _change_tile("Since previous snapshot", model.since_previous),
-                _change_tile("Over 12 months", model.over_year),
-                tile("Assets", format_chf(model.assets_minor), f"on {model.as_of}"),
-                tile("Liabilities", format_chf(model.liabilities_minor), f"on {model.as_of}"),
+                year_tile(model.year_changes),
+                tile("Assets", format_chf(model.assets_minor), f"on {model.as_of}", more=""),
+                tile(
+                    "Liabilities",
+                    format_chf(model.liabilities_minor),
+                    f"on {model.as_of}",
+                    more="",
+                ),
             ],
             wrap=True,
             spacing=12,
@@ -233,4 +421,5 @@ def overview_view(model: OverviewModel) -> list[ft.Control]:
         ),
         ft.Container(quarter_chart(model.quarters), padding=ft.Padding.only(right=16, top=8)),
         ft.Text(quarter_summary(model.quarters), size=12, color=TEXT_SECONDARY),
+        *year_section(model.year_changes),
     ]

@@ -110,6 +110,24 @@ def test_fixed_costs_are_stored_changed_and_ended(repo: Repository) -> None:
     assert len(repo.fixed_costs()) == 5
 
 
+def test_the_first_month_can_be_moved(repo: Repository) -> None:
+    pillar = repo.add_fixed_cost("Pillar 3a", "saving", None, 400_00, "monthly", "2027-01")
+    repo.set_fixed_cost_start(pillar, "2026-12")
+    [cost] = repo.fixed_costs()
+    assert cost.start_month == "2026-12" and cost.due("2026-12")
+    with pytest.raises(RefusedChangeError, match="not a month"):
+        repo.set_fixed_cost_start(pillar, "2026-13")
+
+    # After a new amount, the later line cannot start inside the earlier one.
+    later = repo.change_fixed_cost(pillar, "2027-06", 500_00)
+    with pytest.raises(RefusedChangeError, match="runs until 2027-05"):
+        repo.set_fixed_cost_start(later, "2027-04")
+    repo.set_fixed_cost_start(later, "2027-07")  # a gap is allowed
+    repo.end_fixed_cost(later, "2027-12")
+    with pytest.raises(RefusedChangeError, match="ends in 2027-12"):
+        repo.set_fixed_cost_start(later, "2028-01")
+
+
 def test_fixed_costs_on_the_budget_screen(app) -> None:  # noqa: F811
     context, page, _ = app
     month = date.today().isoformat()[:7]  # no data yet: the screen shows this month
@@ -134,6 +152,69 @@ def test_fixed_costs_on_the_budget_screen(app) -> None:  # noqa: F811
     assert page.last_message == f"Rent: new amount from {month}."
     rows = context.read(lambda r: r.fixed_costs())
     assert [(c.amount_minor, c.start_month) for c in rows] == [(2100_00, month)]
+
+    menu = next(
+        c
+        for c in walk(context.body.content)
+        if isinstance(c, ft.PopupMenuButton) and c.tooltip == "Change"
+    )
+    press(next(item for item in menu.items if item.content == "First month"))
+    find(page.open_alert, ft.TextField, "First month paid (YYYY-MM)").value = "2026-01"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message == "Rent starts in 2026-01."
+    assert [c.start_month for c in context.read(lambda r: r.fixed_costs())] == ["2026-01"]
+
+
+def test_costs_not_running_are_folded_away(app) -> None:  # noqa: F811
+    context, _, _ = app
+    context.change(
+        lambda r: (
+            r.add_fixed_cost("Old gym", "spending", "Other insurance", 80_00, "monthly", "2020-01")
+            and r.end_fixed_cost(
+                next(c.id for c in r.fixed_costs() if c.name == "Old gym"), "2020-12"
+            )
+        ),
+        "",
+    )
+    context.change(
+        lambda r: r.add_fixed_cost("Rent", "spending", "Housing", 2000_00, "monthly", "2020-01"),
+        "",
+    )
+    context.change(
+        lambda r: r.add_fixed_cost(
+            "New gym", "spending", "Other insurance", 90_00, "monthly", "2099-01"
+        ),
+        "",
+    )
+    context.show(view("Cash flow"))
+
+    def shown(name: str) -> bool:
+        def visible(c: ft.Control, parents: list[ft.Control]) -> bool:
+            return all(getattr(p, "visible", True) is not False for p in [*parents, c])
+
+        found = []
+
+        def go(c: ft.Control, parents: list[ft.Control]) -> None:
+            if isinstance(c, ft.Text) and c.value == name:
+                found.append(visible(c, parents))
+            for attr in ("content", "controls"):
+                child = getattr(c, attr, None)
+                for item in child if isinstance(child, list) else [child]:
+                    if isinstance(item, ft.Control):
+                        go(item, [*parents, c])
+
+        go(context.body.content, [])
+        return any(found)
+
+    assert shown("Rent") and not shown("Old gym") and not shown("New gym")
+    for about, name in (("Costs that ended", "Old gym"), ("Costs starting after", "New gym")):
+        head = next(
+            c
+            for c in walk(context.body.content)
+            if isinstance(c, ft.Container) and str(c.tooltip or "").startswith(about)
+        )
+        head.on_click(None)
+        assert shown(name)
 
 
 def test_costs_entered_before_categories_get_one_from_their_name(tmp_path: Path) -> None:

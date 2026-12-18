@@ -355,3 +355,49 @@ def ratios(
         employer_share=ratio(a.get("employee_equity", 0), latest.net_worth_minor),
         liquid_share=ratio(liquid, latest.assets_minor),
     )
+
+
+# The waterfall of what is owned and owed: account groups (as on the Balance sheet), assets
+# in this order, then debts in this order; a group not listed follows, by name.
+CHECKING_SAVING = "Checking + saving"
+GROUP_MERGE = {"Checking Accounts": CHECKING_SAVING, "Saving Accounts": CHECKING_SAVING}
+ASSET_GROUP_ORDER = (
+    CHECKING_SAVING,
+    "Investment Accounts",
+    "Retirement Accounts",
+    "Family Accounts",
+    "Real Estate",
+)
+LIABILITY_GROUP_ORDER = ("Credit Cards", "Mortgage Loan")
+NO_GROUP = {AccountSide.ASSET: "Other assets", AccountSide.LIABILITY: "Other debts"}
+
+
+@dataclass(frozen=True)
+class GroupAmount:
+    side: AccountSide
+    name: str
+    amount_minor: int
+
+
+def account_groups(rows: Iterable[EntryRow], on: date) -> list[GroupAmount]:
+    """The balances of ``on`` summed by account group: assets first, then debts, each in
+    the order above. Empty groups are left out."""
+    totals: dict[tuple[AccountSide, str], int] = {}
+    for row in rows:
+        if row.snapshot_date != on:
+            continue
+        name = GROUP_MERGE.get(row.group_name, row.group_name) or NO_GROUP[row.side]
+        key = (row.side, name)
+        totals[key] = totals.get(key, 0) + row.amount_minor
+
+    def rank(key: tuple[AccountSide, str]) -> tuple[int, int, str]:
+        side, name = key
+        order = ASSET_GROUP_ORDER if side == AccountSide.ASSET else LIABILITY_GROUP_ORDER
+        position = order.index(name) if name in order else len(order)
+        return (0 if side == AccountSide.ASSET else 1, position, name)
+
+    return [
+        GroupAmount(side, name, totals[side, name])
+        for side, name in sorted(totals, key=rank)
+        if totals[side, name]
+    ]

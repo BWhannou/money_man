@@ -11,8 +11,10 @@ from ..engine.structure import (
     AllocationLine,
     Bucket,
     Composition,
+    GroupAmount,
     Ratios,
     YearChange,
+    account_groups,
     allocation,
     composition_history,
     liquidity,
@@ -108,6 +110,7 @@ class StructureSummary:
     ratios: Ratios
     costs: FundCosts = field(default_factory=lambda: FundCosts([]))
     mixes_as_of: list[date] = field(default_factory=list)  # factsheet dates of mixes in use
+    groups: list[GroupAmount] = field(default_factory=list)  # the latest, by account group
 
     @property
     def latest(self) -> Composition:
@@ -147,4 +150,5 @@ def structure_summary(repository: Repository) -> StructureSummary | None:
         ratios=ratios(latest, buckets, monthly_outflows(repository)),
         costs=fund_costs(held, names),
         mixes_as_of=used,
+        groups=account_groups(rows, latest.snapshot_date),
     )

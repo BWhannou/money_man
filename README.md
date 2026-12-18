@@ -28,14 +28,30 @@ In VS Code, select `%LOCALAPPDATA%\venvs\money_man\Scripts\python.exe` as the in
 
 ## Run
 
-Double-click `money-man.cmd` in this folder (`money-man-web.cmd` for the browser), or from a
-terminal with the environment activated:
+The commands below are small programs in the virtual environment's `Scripts` folder
+(`%LOCALAPPDATA%\venvs\money_man\Scripts`), which is not on the `PATH`: typed alone in a new
+terminal, they are "not recognized". Three ways to start the app:
+
+| How | Desktop app | Browser, this computer only | Browser, and your phone on the home Wi-Fi |
+|---|---|---|---|
+| Double-click in this folder | `money-man.cmd` | `money-man-web.cmd` | `money-man-phone.cmd` |
+| Command Prompt, from anywhere | `"%LOCALAPPDATA%\venvs\money_man\Scripts\money-man.exe"` | `"%LOCALAPPDATA%\venvs\money_man\Scripts\money-man-web.exe"` | the same, then ` --phone` |
+| A terminal with the environment activated (`Activate.ps1`, see Setup), or with the `Scripts` folder on the `PATH` | `money-man` | `money-man-web` | `money-man-web --phone` |
+
+`money-man-web.cmd` passes options on (`money-man-web.cmd --phone`, `--port N`). The browser
+version is a small web server in its window: keep the window open, Ctrl+C or closing it
+stops the app. `--phone` starts only once a passcode is set (Data, Phone access, on this
+computer) and prints the address to open on the phone; the rules are in
+[docs/privacy.md](docs/privacy.md). Every command takes `--help`.
+
+With the environment activated:
 
 ```powershell
 money-man-import                # preview the import of ..\Net Worth Data\Personal_Finance.xlsm
 money-man-import --commit       # write it (backs up an existing database first)
 money-man                       # open the app (or: python -m money_man.app)
-money-man-web                   # the same app in the browser, http://localhost:8551 (--port N);
+money-man-web                   # the same app in the browser, http://localhost:8551 (--port N),
+                                # this computer only; --phone: also your phone (passcode);
                                 # same database: do not edit in both at once
 money-man-backup                # copy the database to ..\financial_database\backups\
 money-man-restore               # list backups; money-man-restore <file> restores one
@@ -53,7 +69,7 @@ money-man-import-scpi-income    # preview the workbook's SCPI distributions in C
 ```
 
 The app has fourteen screens: **Overview** (net worth, quarterly change, key ratios, and the structure of the
-balance sheet: owned and owed, yearly change, liquidity, allocation), **This month** (the monthly
+balance sheet: a waterfall of what is owned and owed by account group, liquidity, allocation; the year-on-year change split into new money and market), **This month** (the monthly
 routine as a checklist: each step done, to do, or not due yet, found from the data where the app
 can see it, else ticked; a button to each step's screen), **Goals** (each yearly goal
 against a plan made from the forecast: ahead, on track or behind, saved versus market, the

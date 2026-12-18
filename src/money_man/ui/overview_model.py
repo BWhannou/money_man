@@ -1,7 +1,7 @@
 """Everything the Overview screen shows, computed without any UI code (testable headless)."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
@@ -14,6 +14,7 @@ from ..engine.balance_sheet import (
     change_since_previous,
     net_worth_history,
 )
+from ..engine.year_on_year import YearChange, year_on_year
 from ..models.account import AccountSide
 
 
@@ -121,9 +122,14 @@ class OverviewModel:
     x_ticks: tuple[Tick, ...]
     sheet: BalanceSheet
     quarters: tuple[QuarterChange, ...] = ()
+    year_changes: tuple[YearChange, ...] = ()  # one per balance sheet a year after another
 
 
-def build_overview(rows: list[EntryRow]) -> OverviewModel | None:
+def build_overview(
+    rows: list[EntryRow], new_money: Callable[[list[str]], int | None] | None = None
+) -> OverviewModel | None:
+    """``new_money``: what was kept over some months (services.cash_flow.new_money), to split
+    the year-on-year change; without it, only the totals."""
     history = net_worth_history(rows)
     sheet = balance_sheet(rows)
     if not history or sheet is None:
@@ -151,6 +157,7 @@ def build_overview(rows: list[EntryRow]) -> OverviewModel | None:
         x_ticks=year_ticks(points[0].snapshot_date, points[-1].snapshot_date),
         sheet=sheet,
         quarters=tuple(quarterly_changes(points)),
+        year_changes=tuple(year_on_year(history, new_money or (lambda months: None))),
     )
 
 

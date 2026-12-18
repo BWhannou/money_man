@@ -4,6 +4,7 @@ changed, how liquid it is, what it is invested in, key ratios)."""
 from decimal import Decimal
 
 import flet as ft
+import flet_charts as fc
 
 from ..engine.structure import (
     ASSET_CATEGORIES,
@@ -16,25 +17,26 @@ from ..engine.structure import (
     REAL_ESTATE,
     STOCKS,
     AllocationLine,
+    GroupAmount,
 )
+from ..models.account import AccountSide
 from ..services.structure import FundCosts, StructureSummary
 from .charts import (
     CATEGORY_COLORS,
     GRID,
     NEUTRAL,
     ORDINAL,
+    SURFACE,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    legend,
     section,
     segmented_bar,
-    stack,
-    stacked_bar_chart,
 )
 from .overview import tile
-from .overview_model import format_chf
+from .overview_model import format_chf, percent_ticks
 from .table_style import dot, group_row, header_row, line_row, text_cell
 
-_ORDER = [key for key, _ in ASSET_CATEGORIES] + [key for key, _ in LIABILITY_CATEGORIES]
 _LIABILITIES = {key for key, _ in LIABILITY_CATEGORIES}
 
 # Tables of the Overview: a label column, then amounts.
@@ -103,70 +105,18 @@ def structure_view(summary: StructureSummary) -> list[ft.Control]:
 
     # 1. What is owned and what is owed --------------------------------------------------
     controls.append(ft.Divider(color=GRID))
+    total = sum(g.amount_minor for g in summary.groups if g.side == AccountSide.ASSET)
     controls += section(
         f"What you own and what you owe on {latest.snapshot_date}",
-        "Top: assets by category. Bottom: the same total, split into debts and net worth.",
+        f"Each account group (as on the Balance sheet) as a share of total assets "
+        f"({format_chf(total)}), then the debts down to net worth. Hover a bar for its amount.",
     )
-    assets = [(LABELS[k], latest.assets.get(k, 0), CATEGORY_COLORS[k]) for k, _ in ASSET_CATEGORIES]
-    claims = [
-        (LABELS[k], latest.liabilities.get(k, 0), CATEGORY_COLORS[k])
-        for k, _ in LIABILITY_CATEGORIES
-    ] + [("Net worth", max(latest.net_worth_minor, 0), NEUTRAL)]
-    scale = max(latest.assets_minor, latest.liabilities_minor, 1)
-    controls.append(
-        ft.Column(
-            [
-                _bar_row("Assets", segmented_bar(assets, scale, width=TABLE_W - 150)),
-                _bar_row("Debts + net worth", segmented_bar(claims, scale, width=TABLE_W - 150)),
-            ],
-            spacing=8,
-        )
-    )
-    controls.append(_owned_table(summary))
-
-    # 3. Change per year by category -------------------------------------------------------
-    if summary.years:
-        controls.append(ft.Divider(color=GRID))
-        controls += section(
-            "Where the change in net worth came from, per year",
-            "Each category's effect on net worth: a debt that shrinks adds to it. This mixes "
-            "saving and market movements; separating them needs the valuation models of "
-            "Phase 5.",
-        )
-        year_columns = []
-        year_labels: dict[int, str] = {}
-        year_keys = [k for k in _ORDER if any(y.changes.get(k) for y in summary.years)]
-        for index, y in enumerate(summary.years):
-            label = f"{y.year}*" if y.partial else str(y.year)
-            year_labels[index] = label
-            values = [(k, y.changes.get(k, 0) / 100, CATEGORY_COLORS[k]) for k in year_keys]
-            tooltip = "\n".join(
-                [f"{label}: {format_chf(y.net_minor, signed=True)}"]
-                + [
-                    f"{LABELS[k]} {format_chf(y.changes[k], signed=True)}"
-                    for k in year_keys
-                    if y.changes.get(k)
-                ]
-            )
-            year_columns.append((label, stack(values), tooltip))
-        low = min(sum(min(v, 0) for v in y.changes.values()) for y in summary.years) / 100
-        high = max(sum(max(v, 0) for v in y.changes.values()) for y in summary.years) / 100
+    if total > 0:
+        controls.append(legend([("Assets", UP, ""), ("Debts", DOWN, ""), ("Totals", NEUTRAL, "")]))
         controls.append(
-            ft.Container(
-                stacked_bar_chart(year_columns, low, high, year_labels, bar_width=36, height=260),
-                padding=ft.Padding.only(right=16, top=8),
-            )
+            ft.Container(waterfall(summary.groups), padding=ft.Padding.only(right=16, top=8))
         )
-        controls.append(_year_table(summary, year_keys))
-        if any(y.partial for y in summary.years):
-            first = summary.years[0]
-            controls.append(
-                ft.Text(
-                    f"* {first.year} starts at the first snapshot ({first.start}).",
-                    size=12,
-                    color=TEXT_SECONDARY,
-                )
-            )
+    controls.append(_owned_table(summary))
 
     # 4. Liquidity -------------------------------------------------------------------------
     controls.append(ft.Divider(color=GRID))
@@ -519,45 +469,90 @@ def _owned_table(summary: StructureSummary) -> ft.Control:
     return ft.Column(rows, spacing=0)
 
 
-def _bar_row(label: str, bar: ft.Control) -> ft.Control:
-    return ft.Row(
-        [ft.Text(label, size=13, color=TEXT_PRIMARY, width=140), bar],
-        spacing=10,
-        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-    )
+UP, DOWN = "#257de0", "#ec4647"  # a rise, a fall (the sign is also in the labels)
 
 
-def _year_table(summary: StructureSummary, keys: list[str]) -> ft.Control:
-    year_w, net_w, cell_w = 52, 108, 94
-    width = year_w + net_w + cell_w * len(keys) + 8 * (len(keys) + 1) + 16
-    rows: list[ft.Control] = [
-        header_row(
-            [text_cell("Year", year_w, muted=True, size=12)]
-            + [text_cell("Net worth", net_w, muted=True, right=True, size=12)]
-            + [text_cell(LABELS[k], cell_w, muted=True, right=True, size=12) for k in keys],
-            width,
-        )
-    ]
-    for y in summary.years:
-        rows.append(
-            line_row(
-                [text_cell(f"{y.year}*" if y.partial else str(y.year), year_w, size=12)]
-                + [
-                    text_cell(
-                        format_chf(y.net_minor, signed=True), net_w, bold=True, right=True, size=12
+def waterfall(groups: list[GroupAmount]) -> ft.Control:
+    """Assets climbing group by group to 100 % of total assets, then the debts coming down
+    to net worth; heights and labels in % of total assets, amounts in the tooltips."""
+    total = sum(g.amount_minor for g in groups if g.side == AccountSide.ASSET)
+    steps: list[tuple[str, int, float, float, str]] = []  # label, amount, from, to, colour
+    run = 0
+    for side in (AccountSide.ASSET, AccountSide.LIABILITY):
+        for g in (g for g in groups if g.side == side):
+            change = g.amount_minor if side == AccountSide.ASSET else -g.amount_minor
+            steps.append(
+                (g.name, change, run / total, (run + change) / total, UP if change >= 0 else DOWN)
+            )
+            run += change
+        name = "Assets" if side == AccountSide.ASSET else "Net worth"
+        steps.append((name, run, 0.0, run / total, NEUTRAL))
+    ticks = percent_ticks(min(min(a, b) for _, _, a, b, _ in steps), 1.0)
+    low_tick, high_tick = ticks[0].value, ticks[-1].value
+    step = (ticks[1].value - low_tick) if len(ticks) > 1 else None
+    bars, labels = [], []
+    label_w = (TABLE_W - 48) // len(steps) - 4  # each label within its bar's slot
+    for index, (name, amount, start, end, color) in enumerate(steps):
+        share = f"{amount / total * 100:.1f} %".replace("-", "−")
+        bars.append(
+            fc.BarChartGroup(
+                x=index,
+                rods=[
+                    fc.BarChartRod(
+                        from_y=min(start, end),
+                        to_y=max(start, end),
+                        width=32,
+                        color=color,
+                        border_radius=2,
+                        tooltip=fc.BarChartRodTooltip(
+                            text=f"{name}\n{format_chf(amount, signed=color != NEUTRAL)}  {share}",
+                            text_style=ft.TextStyle(color=TEXT_PRIMARY, size=12),
+                        ),
                     )
-                ]
-                + [
-                    text_cell(
-                        format_chf(y.changes[k], signed=True) if y.changes.get(k) else "-",
-                        cell_w,
-                        right=True,
-                        size=12,
-                        muted=not y.changes.get(k),
-                    )
-                    for k in keys
                 ],
-                width,
             )
         )
-    return ft.Column(rows, spacing=0)
+        labels.append(
+            fc.ChartAxisLabel(
+                value=index,
+                label=ft.Column(
+                    [
+                        ft.Text(share, size=12, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
+                        ft.Text(
+                            name,
+                            size=10,
+                            color=TEXT_SECONDARY,
+                            text_align=ft.TextAlign.CENTER,
+                            width=label_w,
+                        ),
+                    ],
+                    spacing=0,
+                    width=label_w,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+            )
+        )
+    return fc.BarChart(
+        groups=bars,
+        min_y=low_tick,
+        max_y=high_tick,
+        group_spacing=8,
+        horizontal_grid_lines=fc.ChartGridLines(interval=step, color=GRID, width=1),
+        left_axis=fc.ChartAxis(
+            labels=[
+                fc.ChartAxisLabel(
+                    value=t.value, label=ft.Text(t.label, size=11, color=TEXT_SECONDARY)
+                )
+                for t in ticks
+            ],
+            label_size=48,
+            label_spacing=step,
+        ),
+        bottom_axis=fc.ChartAxis(labels=labels, label_size=64),
+        tooltip=fc.BarChartTooltip(
+            bgcolor=SURFACE, border_radius=6, border_side=ft.BorderSide(1, GRID)
+        ),
+        interactive=True,
+        height=320,
+        width=TABLE_W,
+    )

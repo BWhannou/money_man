@@ -1,10 +1,14 @@
 """Desktop entry point (Stage 1). Run with ``money-man`` or ``python -m money_man.app``."""
 
+import os
+
 import flet as ft
 
+from .access import is_local, passcode_set
 from .config import database_path
 from .data.database import Database
 from .data.repository import Repository
+from .services.cash_flow import new_money
 from .services.flows import refresh_estimated_flows
 from .services.structure import structure_summary
 from .ui.balance_page import balance_page
@@ -24,10 +28,11 @@ from .ui.shell import AppContext
 from .ui.structure_view import structure_view
 from .ui.transactions_page import transactions_page
 from .ui.transfers_page import transfers_page
+from .ui.unlock import unlock
 
 
 def overview_page(ctx: AppContext) -> list[ft.Control]:
-    model = build_overview(ctx.read(lambda r: r.entry_rows()))
+    model = ctx.read(lambda r: build_overview(r.entry_rows(), new_money(r)))
     if model is None:
         return [
             ft.Text("Money Man", size=28, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
@@ -64,7 +69,7 @@ PAGES = [
 ]
 
 
-def main(page: ft.Page) -> None:
+async def main(page: ft.Page) -> None:
     page.title = "Money Man"
     page.theme_mode = ft.ThemeMode.LIGHT
     page.bgcolor = SURFACE
@@ -80,9 +85,16 @@ def main(page: ft.Page) -> None:
         if migrated or flows_missing:
             refresh_estimated_flows(Repository(database))
 
-    context = AppContext(page, path, PAGES)
-    page.add(context.layout())
-    context.render()
+    def start() -> None:
+        page.controls.clear()
+        context = AppContext(page, path, PAGES)
+        page.add(context.layout())
+        context.render()
+
+    if page.web and not is_local(page.client_ip):
+        await unlock(page, path, start)  # another device: the passcode first
+        return
+    start()
 
 
 def run() -> None:
@@ -104,9 +116,46 @@ def run_web(argv: list[str] | None = None) -> None:
         prog="money-man-web", description="Open Money Man in the browser."
     )
     parser.add_argument("--port", type=int, default=WEB_PORT)
+    parser.add_argument(
+        "--phone",
+        action="store_true",
+        help="also accept other devices on the network (they enter the passcode set in Data)",
+    )
     args = parser.parse_args(argv)
-    print(f"Money Man on http://localhost:{args.port} (Ctrl+C to stop)")
-    ft.run(main, view=ft.AppView.WEB_BROWSER, port=args.port)
+    host = "127.0.0.1"  # this computer only
+    if args.phone:
+        if os.environ.get("FORWARDED_ALLOW_IPS"):
+            raise SystemExit(
+                "FORWARDED_ALLOW_IPS is set: another device could pass for this computer. "
+                "Unset it to use --phone."
+            )
+        with Database(database_path()) as database:
+            database.migrate()
+            if not passcode_set(Repository(database)):
+                raise SystemExit(
+                    "Set a passcode first: open Money Man on this computer, Data, Phone access."
+                )
+        host = None  # every network interface; the browser here still opens 127.0.0.1
+        address = lan_address()
+        print(
+            f"Money Man on http://localhost:{args.port}; on your phone (same Wi-Fi): "
+            f"http://{address or "<this computer's address>"}:{args.port} (Ctrl+C to stop)"
+        )
+    else:
+        print(f"Money Man on http://localhost:{args.port}, this computer only (Ctrl+C to stop)")
+    ft.run(main, view=ft.AppView.WEB_BROWSER, port=args.port, host=host)
+
+
+def lan_address() -> str | None:
+    """This computer's address on the local network (no packet is sent)."""
+    import socket
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("10.255.255.255", 1))
+            return probe.getsockname()[0]
+    except OSError:
+        return None
 
 
 if __name__ == "__main__":

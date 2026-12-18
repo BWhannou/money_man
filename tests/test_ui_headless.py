@@ -526,18 +526,20 @@ def test_overview_structure_charts(app) -> None:
         "Quarterly change in net worth",
         "Key ratios",
         "What you own and what you owe on 2026-11-30",
-        "Where the change in net worth came from, per year",
         "How soon could you use it?",
         "What your assets are invested in",
     ):
         assert title in texts
     assert "Debt to assets" in texts and "Available now" in texts
-    # quarterly change, yearly change
+    assert "Where the change in net worth came from, per year" not in texts
+    # quarterly change, and the waterfall of what is owned and owed
     assert sum(isinstance(c, fc.BarChart) for c in controls) == 2
+    assert "Net worth" in texts and "100.0 %" in texts
     assert "Composition over time" not in texts
-    # Every bar segment carries its figures in a tooltip, so colour is never the only key.
-    segments = [c for c in controls if isinstance(c, ft.Container) and c.tooltip]
-    assert any("Cash: CHF 1'500.00" in str(c.tooltip) for c in segments)
+    # Every waterfall bar carries its amount in a tooltip, so colour is never the only key.
+    waterfall = [c for c in controls if isinstance(c, fc.BarChart)][-1]
+    tips = [str(rod.tooltip.text) for g in waterfall.groups for rod in g.rods if rod.tooltip]
+    assert len(tips) == len(waterfall.groups) and any("CHF 1'500.00" in t for t in tips)
     # The tables: the ladder adds up, the allocation's bars have their own lengths.
     assert "Usable by then" in texts and "Net worth" in texts
     bars = [
@@ -693,7 +695,7 @@ def test_money_man_web_opens_the_browser(monkeypatch) -> None:
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(app_module.ft, "run", lambda target, **kw: calls.append(kw))
     app_module.run_web(["--port", "9000"])
-    assert calls == [{"view": ft.AppView.WEB_BROWSER, "port": 9000}]
+    assert calls == [{"view": ft.AppView.WEB_BROWSER, "port": 9000, "host": "127.0.0.1"}]
 
 
 def test_balance_sheet_marks_computed_accounts(app, monkeypatch) -> None:

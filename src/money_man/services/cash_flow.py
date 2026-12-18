@@ -1,7 +1,7 @@
 """The cash flow statement (docs/cash_flow.md)."""
 
 from calendar import monthrange
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -301,6 +301,25 @@ def cash_flow_months(repository: Repository) -> list[str]:
     months |= {s.month.isoformat()[:7] for s in repository.payslips()}
     months |= {r.receipt_date.isoformat()[:7] for r in repository.income_receipts()}
     return sorted(months, reverse=True)
+
+
+def new_money(repository: Repository) -> Callable[[list[str]], int | None]:
+    """For the year-on-year split: what the statement kept over some months (saving +
+    investment = after-tax income - spending); None when a month has no payslip, since its
+    income would be missing. Each month's inputs are read once."""
+    paid = {s.month.isoformat()[:7] for s in repository.payslips()}
+    inputs: dict[str, PeriodInputs] = {}
+
+    def kept(months: list[str]) -> int | None:
+        if not months or any(m not in paid for m in months):
+            return None
+        for m in months:
+            if m not in inputs:
+                inputs[m] = month_inputs(repository, m)
+        total = statement(add([inputs[m] for m in months]))
+        return total.saving_minor + total.investment_minor
+
+    return kept
 
 
 EMPLOYER_PENSION_KEY = "forecast.employer_pension_minor"  # CHF centimes a month

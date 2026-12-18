@@ -242,6 +242,31 @@ class IncomeMixin:
         self.end_fixed_cost(cost_id, previous_month(from_month))
         return new_id
 
+    def set_fixed_cost_start(self, cost_id: str, start_month: str) -> None:
+        """The first month it is paid. Refused if it would overlap an earlier amount of the
+        same cost (a "New amount" splits a cost into consecutive lines of the same name)."""
+        cost = self._fixed_cost(cost_id)
+        if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", start_month):
+            raise RefusedChangeError(f"{start_month!r} is not a month (use YYYY-MM).")
+        if cost.end_month and start_month > cost.end_month:
+            raise RefusedChangeError(
+                f"It ends in {cost.end_month}: the first month must be before."
+            )
+        for other in self.fixed_costs():
+            if other.id == cost.id or other.name != cost.name or other.kind != cost.kind:
+                continue
+            if other.start_month < cost.start_month and (
+                other.end_month is None or other.end_month >= start_month
+            ):
+                raise RefusedChangeError(
+                    f"An earlier amount of {cost.name} runs until "
+                    f"{other.end_month or 'now'}: start after it, or end that one first."
+                )
+        with self.connection:
+            self.connection.execute(
+                "UPDATE fixed_costs SET start_month = ? WHERE id = ?", (start_month, cost_id)
+            )
+
     def end_fixed_cost(self, cost_id: str, last_month: str) -> None:
         cost = self._fixed_cost(cost_id)
         if last_month < cost.start_month:
