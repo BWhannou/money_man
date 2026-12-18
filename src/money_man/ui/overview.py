@@ -7,6 +7,7 @@ import flet as ft
 import flet_charts as fc
 
 from ..engine.year_on_year import YearChange, average
+from ..models.money import amount_text
 from .overview_model import OverviewModel, QuarterChange, format_chf, percent_ticks
 
 # Reference palette (dataviz skill): light surface, text inks, categorical slot 1.
@@ -24,6 +25,7 @@ def tile(
     more: str | None = None,
     width: int = 210,
     border: str = GRID,
+    extra: str | None = None,
 ) -> ft.Control:
     controls: list[ft.Control] = [
         ft.Text(label, size=12, color=TEXT_SECONDARY),
@@ -33,6 +35,8 @@ def tile(
     controls.append(ft.Text(detail or "", size=12, color=TEXT_SECONDARY))
     if more is not None:
         controls.append(ft.Text(more, size=12, color=TEXT_SECONDARY))
+    if extra is not None:  # one line more, in a row whose tiles all pass it
+        controls.append(ft.Text(extra, size=12, color=SERIES))
     return ft.Container(
         content=ft.Column(controls, spacing=2),
         padding=12,
@@ -42,11 +46,15 @@ def tile(
     )
 
 
-def _change_tile(label: str, change) -> ft.Control:
+def _change_tile(label: str, change, extra: str | None = None) -> ft.Control:
     if change is None:
-        return tile(label, "-", "not enough history", more="")
+        return tile(label, "-", "not enough history", more="", extra=extra)
     return tile(
-        label, format_chf(change.amount_minor, signed=True), f"since {change.since}", more=""
+        label,
+        format_chf(change.amount_minor, signed=True),
+        f"since {change.since}",
+        more="",
+        extra=extra,
     )
 
 
@@ -64,11 +72,23 @@ def year_tile(changes: Sequence[YearChange]) -> ft.Control:
         f" · 12-month avg {_pct(mean)}" if mean is not None else ""
     )
     new, market = latest.new_money, latest.market
-    more = (
-        f"new money {_pct(new)} · market and other {_pct(market)}"
-        if new is not None and market is not None
-        else f"split: needs a payslip for each month since {latest.start:%m.%Y}"
-    )
+    check = latest.check
+    checked = latest.checked_market
+    if checked is not None:
+        more = f"new money {_pct(latest.relative - checked)} · market {_pct(checked)} (checked)"
+    elif new is not None and market is not None:
+        more = f"new money {_pct(new)} · market and other {_pct(market)}" + (
+            " (estimate)" if check.accounts else ""
+        )
+    else:
+        more = f"split: needs a payslip for each month since {latest.start:%m.%Y}"
+    extra = None
+    if check.accounts:
+        total = len(check.accounts) + len(check.unchecked)
+        extra = (
+            f"checked: {len(check.accounts)} of {total} accounts, market "
+            f"{format_chf(check.market_minor, signed=True)}"
+        )
     return tile(
         "Year on year",
         f"{_pct(latest.relative)}   {format_chf(latest.change_minor, signed=True)}",
@@ -76,7 +96,85 @@ def year_tile(changes: Sequence[YearChange]) -> ft.Control:
         more=more,
         width=340,
         border=SERIES,
+        extra=extra,
     )
+
+
+def _amount(minor: int, signed: bool = False) -> str:
+    text = amount_text(minor, grouped=True)
+    return ("+" + text if signed and minor > 0 else text).replace("-", "\u2212")
+
+
+def check_section(changes: Sequence[YearChange]) -> list[ft.Control]:
+    """The latest year checked account by account with the banks' transaction lists."""
+    latest = changes[-1] if changes else None
+    if latest is None or not latest.check.accounts:
+        return []
+    check = latest.check
+
+    def cells(texts: list[str], color: str = TEXT_PRIMARY, colors: list[str] | None = None):
+        widths = [260, 120, 120, 120]
+        return ft.Row(
+            [
+                ft.Text(
+                    t,
+                    size=13,
+                    width=w,
+                    color=(colors or [color] * 4)[i],
+                    text_align=ft.TextAlign.LEFT if i == 0 else ft.TextAlign.RIGHT,
+                )
+                for i, (t, w) in enumerate(zip(texts, widths, strict=True))
+            ],
+            spacing=8,
+        )
+
+    rows = [cells(["Account", "Change", "Money put in", "Market"], TEXT_SECONDARY)]
+    for a in check.accounts:
+        rows.append(
+            cells(
+                [
+                    a.name,
+                    _amount(a.end_minor - a.start_minor, signed=True),
+                    _amount(a.money_in_minor),
+                    _amount(a.market_minor, signed=True),
+                ],
+                colors=[TEXT_PRIMARY] * 3 + [LOSS if a.market_minor < 0 else TEXT_PRIMARY],
+            )
+        )
+    if len(check.accounts) > 1:
+        rows.append(
+            cells(
+                [
+                    "Total",
+                    _amount(sum(a.end_minor - a.start_minor for a in check.accounts), True),
+                    _amount(sum(a.money_in_minor for a in check.accounts)),
+                    _amount(check.market_minor, signed=True),
+                ]
+            )
+        )
+    tail = (
+        f"Not checked yet ({len(check.unchecked)}): {', '.join(check.unchecked)}. Once all "
+        "are checked, the tile shows the checked split instead of the estimate."
+        if check.unchecked
+        else "Every account with a market part is checked: the tile shows the checked split."
+    )
+    return [
+        ft.Text(
+            "Checked with the banks' transaction lists",
+            size=16,
+            weight=ft.FontWeight.W_600,
+            color=TEXT_PRIMARY,
+        ),
+        ft.Text(
+            f"Year {latest.start:%d.%m.%Y} to {latest.end:%d.%m.%Y} · market = change − "
+            "money put in, account by account (Investments screen, "
+            '"Import UBS transactions", once a year).',
+            size=12,
+            color=TEXT_SECONDARY,
+        ),
+        *rows,
+        ft.Text(tail, size=12, color=TEXT_SECONDARY),
+    ]
 
 
 NEW_MONEY = "#257de0"  # categorical slot 1
@@ -385,6 +483,8 @@ def quarter_summary(changes: Sequence[QuarterChange]) -> str:
 
 
 def overview_view(model: OverviewModel) -> list[ft.Control]:
+    checked = bool(model.year_changes) and bool(model.year_changes[-1].check.accounts)
+    extra = "" if checked else None  # the year tile's line "checked: ...": the row matches
     return [
         ft.Text("Net worth", size=14, color=TEXT_SECONDARY),
         ft.Text(
@@ -396,14 +496,21 @@ def overview_view(model: OverviewModel) -> list[ft.Control]:
         ft.Text(f"As of {model.as_of}", size=12, color=TEXT_SECONDARY),
         ft.Row(
             [
-                _change_tile("Since previous snapshot", model.since_previous),
+                _change_tile("Since previous snapshot", model.since_previous, extra),
                 year_tile(model.year_changes),
-                tile("Assets", format_chf(model.assets_minor), f"on {model.as_of}", more=""),
+                tile(
+                    "Assets",
+                    format_chf(model.assets_minor),
+                    f"on {model.as_of}",
+                    more="",
+                    extra=extra,
+                ),
                 tile(
                     "Liabilities",
                     format_chf(model.liabilities_minor),
                     f"on {model.as_of}",
                     more="",
+                    extra=extra,
                 ),
             ],
             wrap=True,
@@ -422,4 +529,5 @@ def overview_view(model: OverviewModel) -> list[ft.Control]:
         ft.Container(quarter_chart(model.quarters), padding=ft.Padding.only(right=16, top=8)),
         ft.Text(quarter_summary(model.quarters), size=12, color=TEXT_SECONDARY),
         *year_section(model.year_changes),
+        *check_section(model.year_changes),
     ]

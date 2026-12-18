@@ -16,6 +16,7 @@ from ..models.money import amount_text
 from ..models.month import month_text
 from .database import Database
 from .errors import RefusedChangeError
+from .flow_store import FlowMixin
 from .forecast_store import ForecastMixin
 from .income_store import IncomeMixin
 from .ledger import LedgerMixin
@@ -116,7 +117,9 @@ CARRIED = "carried"
 MANUAL = "manual"
 
 
-class Repository(LedgerMixin, PortfolioMixin, RealEstateMixin, IncomeMixin, ForecastMixin):
+class Repository(
+    LedgerMixin, PortfolioMixin, RealEstateMixin, IncomeMixin, ForecastMixin, FlowMixin
+):
     def __init__(self, database: Database) -> None:
         self.database = database
         self.connection = database.connection

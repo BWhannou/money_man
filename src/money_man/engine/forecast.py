@@ -337,7 +337,9 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
         return audit[(year, account_id)]
 
     def outflow_of(month: str, spend: float) -> int:
-        due = [c for c in inputs.fixed_costs if c.due(month) and c.kind in (SPENDING, TAX)]
+        due = [
+            c for c in inputs.fixed_costs if c.due(Month.parse(month)) and c.kind in (SPENDING, TAX)
+        ]
         loan = inputs.loan_months.get(month, (0, 0, 0))
         return (
             round(sum(c.amount_minor for c in due) * spend)
@@ -391,7 +393,7 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
         move(inputs.equity_account_id, round(inputs.equity_minor * salary_factor), "income")
         # 3. Fixed costs and card spending.
         for cost in inputs.fixed_costs:
-            if not cost.due(month):
+            if not cost.due(Month.parse(month)):
                 continue
             if cost.kind == SAVING:
                 target = cost.target_account_id

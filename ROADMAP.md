@@ -668,6 +668,32 @@ Moved from Stage 2: it needs the Phase 5 engine, not the cloud or the phone.
 
 **Exit criteria:** a signed APK installs, signs in, and shows the same Overview as the desktop app.
 
+## Year-on-year split from account flows (done 2026-12-18: UBS transaction lists)
+
+The split of the year-on-year change into new money and market is computed today from the
+statement (after-tax income - spending): unrecorded spending inflates new money, and it
+needs a payslip for every month. Planned: split account by account, market = change in
+value - money put in + money taken out; transfers between own accounts cancel. Rules
+decided with the user:
+
+- the employer's pension contributions are new money;
+- gifts would be a separate bar ("gifts"; none today);
+- dividends and interest left in the account are market.
+
+Source: the banks' transaction lists (first: a UBS portfolio export, fund purchases),
+mapped to the app's accounts. Cash and card accounts need none: their whole change counts
+as new money.
+
+- [x] UBS transaction list import (yearly), `account_flows`, the check on the Overview
+  (tile line and table), December's checklist step.
+- [ ] Import the other UBS portfolios' lists; flows of the accounts outside UBS (pillar 2
+  contributions, AXA pillar 3a, House, BOA, SCPI, Wiseed; the SCPI loan from its schedule).
+- [x] Cash flow statement: the yearly list corrects the app's trades to the bank's
+  (record the missing, fix the amounts, remove the others; positions unchanged), so the
+  statement's investment is the bank's. 2026: the trades are recorded from the list
+  (none were recorded); from 2027 they are recorded during the year and the list checks
+  them.
+
 ## 11. Verification
 
 Automated tests cover at minimum:

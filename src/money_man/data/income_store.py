@@ -14,7 +14,6 @@ from ..engine.fixed_costs import (
     SAVING,
     SPENDING,
     FixedCost,
-    previous_month,
 )
 from ..models.month import Month, month_text
 from .database import Database
@@ -161,7 +160,21 @@ class IncomeMixin:
             "day_of_month, target_account_id FROM fixed_costs "
             "ORDER BY kind, category, name, start_month"
         ).fetchall()
-        return [FixedCost(*tuple(r)) for r in rows]
+        return [
+            FixedCost(
+                r[0],
+                r[1],
+                r[2],
+                r[3],
+                r[4],
+                r[5],
+                Month.parse(r[6]),
+                Month.parse(r[7]) if r[7] else None,
+                r[8],
+                r[9],
+            )
+            for r in rows
+        ]
 
     def add_fixed_cost(
         self,
@@ -188,10 +201,8 @@ class IncomeMixin:
             raise RefusedChangeError(f"Unknown frequency {frequency!r}.")
         if amount_minor <= 0:
             raise RefusedChangeError("The amount must be positive.")
-        for month in (start_month, end_month):
-            if month is not None:
-                _month(month)
-        if end_month and end_month < start_month:
+        first = _month(start_month)
+        if end_month and _month(end_month) < first:
             raise RefusedChangeError("The last month is before the first.")
         _day_ok(day_of_month)
         if kind != SAVING:
@@ -226,7 +237,8 @@ class IncomeMixin:
     def change_fixed_cost(self, cost_id: str, from_month: str, amount_minor: int) -> str:
         """A new amount from ``from_month``: the old one stays for the months before."""
         cost = self._fixed_cost(cost_id)
-        if from_month <= cost.start_month:
+        start = _month(from_month)
+        if start <= cost.start_month:
             if amount_minor <= 0:
                 raise RefusedChangeError("The amount must be positive.")
             with self.connection:
@@ -234,7 +246,7 @@ class IncomeMixin:
                     "UPDATE fixed_costs SET amount_minor = ? WHERE id = ?", (amount_minor, cost_id)
                 )
             return cost_id
-        if cost.end_month and from_month > cost.end_month:
+        if cost.end_month and start > cost.end_month:
             raise RefusedChangeError(f"This cost ended in {cost.end_month}.")
         new_id = self.add_fixed_cost(
             cost.name,
@@ -242,20 +254,20 @@ class IncomeMixin:
             cost.category,
             amount_minor,
             cost.frequency,
-            from_month,
-            cost.end_month,
+            str(start),
+            str(cost.end_month) if cost.end_month else None,
             cost.day_of_month,
             cost.target_account_id,
         )
-        self.end_fixed_cost(cost_id, previous_month(from_month))
+        self.end_fixed_cost(cost_id, str(start - 1))
         return new_id
 
     def set_fixed_cost_start(self, cost_id: str, start_month: str) -> None:
         """The first month it is paid. Refused if it would overlap an earlier amount of the
         same cost (a "New amount" splits a cost into consecutive lines of the same name)."""
         cost = self._fixed_cost(cost_id)
-        _month(start_month)
-        if cost.end_month and start_month > cost.end_month:
+        start = _month(start_month)
+        if cost.end_month and start > cost.end_month:
             raise RefusedChangeError(
                 f"It ends in {cost.end_month}: the first month must be before."
             )
@@ -263,7 +275,7 @@ class IncomeMixin:
             if other.id == cost.id or other.name != cost.name or other.kind != cost.kind:
                 continue
             if other.start_month < cost.start_month and (
-                other.end_month is None or other.end_month >= start_month
+                other.end_month is None or other.end_month >= start
             ):
                 raise RefusedChangeError(
                     f"An earlier amount of {cost.name} runs until "
@@ -271,18 +283,19 @@ class IncomeMixin:
                 )
         with self.connection:
             self.connection.execute(
-                "UPDATE fixed_costs SET start_month = ? WHERE id = ?", (start_month, cost_id)
+                "UPDATE fixed_costs SET start_month = ? WHERE id = ?", (str(start), cost_id)
             )
 
     def end_fixed_cost(self, cost_id: str, last_month: str) -> None:
         cost = self._fixed_cost(cost_id)
-        if last_month < cost.start_month:
+        last = _month(last_month)
+        if last < cost.start_month:
             raise RefusedChangeError(
                 f"It starts in {cost.start_month}: delete it instead of ending it."
             )
         with self.connection:
             self.connection.execute(
-                "UPDATE fixed_costs SET end_month = ? WHERE id = ?", (last_month, cost_id)
+                "UPDATE fixed_costs SET end_month = ? WHERE id = ?", (str(last), cost_id)
             )
 
     def delete_fixed_cost(self, cost_id: str) -> None:

@@ -312,6 +312,17 @@ balance sheet: `snapshot_date` (unique; the balance sheet it starts from), `made
 change], ...]}`, 24 months, centimes; per month the net worth changes by income - spending +
 valuation change). Remade while its balance sheet is the latest, then left as made.
 
+## Account flows (schema 026)
+
+`account_flows`: money put into an account or taken out of it, from a bank's transaction
+list imported once a year (`source_format` `ubs_transactions` in `import_batches`, with the
+list's `period_start`/`period_end` in trade dates). Per row: `account_id`, `flow_date` (the
+booking date, which a balance sees), `trade_date` (which the period counts), `kind`
+(`money in`, `money out`, `distribution`, `other`), `amount_minor` (+ in, - out; a
+distribution's amount, > 0), `description`, `isin`, `reference` and `import_batch_id`.
+Importing a period again replaces the account's flows of that period. Used by the
+year-on-year check (engine/year_on_year.py, `check_year`).
+
 ## Import batches
 
 Provenance for imported rows: `source_file`, `source_kind` (`workbook`, `csv`, `manual`),

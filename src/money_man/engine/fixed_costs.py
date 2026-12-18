@@ -24,19 +24,6 @@ CATEGORIES = (
 FREQUENCIES = {"monthly": 1, "quarterly": 3, "yearly": 12}
 
 
-def month_index(month: str) -> int:
-    """YYYY-MM to a count of months, for arithmetic."""
-    return Month.parse(month).index
-
-
-def month_text(index: int) -> str:
-    return str(Month.from_index(index))
-
-
-def previous_month(month: str) -> str:
-    return str(Month.parse(month) - 1)
-
-
 @dataclass(frozen=True)
 class FixedCost:
     id: str
@@ -45,20 +32,19 @@ class FixedCost:
     category: str | None  # one of CATEGORIES for spending, else None
     amount_minor: int  # paid each time it falls due
     frequency: str  # monthly, quarterly or yearly
-    start_month: str  # YYYY-MM, the first payment
-    end_month: str | None = None  # YYYY-MM, the last month it may fall due
+    start_month: Month  # the first payment
+    end_month: Month | None = None  # the last month it may fall due
     day_of_month: int = 1  # paid on this day; past the month's end, on its last day
     target_account_id: str | None = None  # saving: the account it is paid into
 
-    def due(self, month: str) -> bool:
+    def due(self, month: Month) -> bool:
         """Paid in ``month``: from the start month, every 1, 3 or 12 months, until the end."""
         if month < self.start_month or (self.end_month and month > self.end_month):
             return False
-        step = FREQUENCIES[self.frequency]
-        return (month_index(month) - month_index(self.start_month)) % step == 0
+        return (month - self.start_month) % FREQUENCIES[self.frequency] == 0
 
-    def pay_date(self, month: str) -> date:
-        return Month.parse(month).day(self.day_of_month)
+    def pay_date(self, month: Month) -> date:
+        return month.day(self.day_of_month)
 
     @property
     def group(self) -> str:

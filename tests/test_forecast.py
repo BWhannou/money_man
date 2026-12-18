@@ -18,6 +18,9 @@ from money_man.engine.forecast import (
     scenario,
 )
 from money_man.engine.goals import Goal, projected_month, value_of
+from money_man.models.month import Month
+
+M = Month.parse
 
 START = date(2026, 12, 15)
 FLAT = Assumptions(salary_growth=0.0, spending_growth=0.0, horizon_years=1)
@@ -64,9 +67,9 @@ def test_cash_sequence_salary_costs_saving_and_surplus() -> None:
     cash = one("flat", 5000_00, name="cash")
     pot = one("flat", 0, name="pot")
     fund = one("equities", 0, 0.0, name="fund")
-    rent = FixedCost("r", "Rent", "spending", "Housing", 2000_00, "monthly", "2020-01")
-    tax = FixedCost("t", "Tax", "tax", None, 1000_00, "monthly", "2020-01")
-    order = FixedCost("o", "Pot", "saving", None, 300_00, "monthly", "2020-01", None, 1, "pot")
+    rent = FixedCost("r", "Rent", "spending", "Housing", 2000_00, "monthly", M("2020-01"))
+    tax = FixedCost("t", "Tax", "tax", None, 1000_00, "monthly", M("2020-01"))
+    order = FixedCost("o", "Pot", "saving", None, 300_00, "monthly", M("2020-01"), None, 1, "pot")
     a = Assumptions(
         salary_growth=0.0, spending_growth=0.0, horizon_years=1, allocation={"fund": 1.0}
     )
@@ -168,7 +171,7 @@ def test_employer_pension_contribution_goes_into_pillar_2() -> None:
 def _cash_and_fund(**kw):
     cash = one("flat", 5000_00, name="cash")
     fund = one("equities", 10000_00, 0.06, name="fund")
-    rent = FixedCost("r", "Rent", "spending", "Housing", 2000_00, "monthly", "2020-01")
+    rent = FixedCost("r", "Rent", "spending", "Housing", 2000_00, "monthly", M("2020-01"))
     a = Assumptions(
         salary_growth=0.0, spending_growth=0.0, horizon_years=1, allocation={"fund": 1.0}
     )

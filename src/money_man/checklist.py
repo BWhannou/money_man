@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from .data.repository import CARRIED, Repository
-from .engine.cash_projection import add_months, on_day
+from .engine.cash_projection import add_months
 from .engine.goals import MONTHLY_METRICS
 from .goal_board import invest_hint
 from .models.month import Month, month_text
@@ -130,6 +130,39 @@ def _ubs_export(repository: Repository, month: str) -> Step | None:
     )
 
 
+def _ubs_transactions(repository: Repository, month: str) -> Step | None:
+    """December: each UBS portfolio's transaction list of the year (from 01.12 of last
+    year), which checks the year-on-year split on the Overview."""
+    shown = Month.parse(month)
+    if shown.number != 12:
+        return None
+    candidates = set(repository.ubs_export_dates()) | {
+        p.account_id for p in repository.flow_periods()
+    }
+    if not candidates:
+        return None
+    title = "Import the UBS transaction lists (yearly)"
+    names = {a.id: a.name for a in repository.list_accounts()}
+    done = {p.account_id for p in repository.flow_periods() if p.end in shown}
+    missing = sorted(names.get(a, a) for a in candidates - done)
+    if missing:
+        return Step(
+            "ubs_transactions",
+            title,
+            TODO,
+            f"No transaction list this year for {_names(missing)}: export each portfolio's "
+            f"transactions from 01.12.{shown.year - 1} (CSV) and import them.",
+            "Investments",
+        )
+    return Step(
+        "ubs_transactions",
+        title,
+        DONE,
+        f"{len(done)} account(s): the year-on-year split is checked.",
+        "Investments",
+    )
+
+
 def _real_estate(repository: Repository) -> Step | None:
     holdings = repository.real_estate_holdings()
     if not holdings:
@@ -198,7 +231,7 @@ def _payslip(repository: Repository, month: str, today: date) -> Step | None:
     if any(month_text(s.month) == month for s in slips):
         return Step("payslip", title, DONE, f"Payslip of {month} imported.", "Cash flow")
     pay_days = [s.pay_date.day for s in slips if s.pay_date]
-    expected = on_day(month, pay_days[-1]) if pay_days else None
+    expected = Month.parse(month).day(pay_days[-1]) if pay_days else None
     if expected is not None and today < expected:
         return Step("payslip", title, WAITING, f"Expected around {expected}.", "Cash flow")
     return Step("payslip", title, TODO, f"No payslip for {month} yet.", "Cash flow")
@@ -251,7 +284,7 @@ def _card(repository: Repository, month: str) -> Step | None:
 
 
 def _fixed_costs(repository: Repository, month: str) -> Step:
-    due = [c for c in repository.fixed_costs() if c.due(month)]
+    due = [c for c in repository.fixed_costs() if c.due(Month.parse(month))]
     return Step(
         "fixed_costs",
         "Fixed costs: only if one changed",
@@ -305,7 +338,7 @@ def _cash_step(repository: Repository, month: str, today: date) -> Step | None:
             f"{format_chf(bought)} invested this month ({len(buys)} trade(s)).",
             "Investments",
         )
-    end = on_day(month, 31)
+    end = Month.parse(month).last_day
     planned = [t for t in projection.transfers if t.day <= end]
     if not planned:
         later = projection.transfers[:1]
@@ -362,6 +395,7 @@ def month_checklist(repository: Repository, month: str, today: date | None = Non
         _equity(repository, month),
         _prices(repository, month),
         _ubs_export(repository, month),
+        _ubs_transactions(repository, month),
         _real_estate(repository),
         _balances(repository, month),
         _transfers(repository, month),

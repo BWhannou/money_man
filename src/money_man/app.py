@@ -11,6 +11,7 @@ from .data.repository import Repository
 from .services.cash_flow import new_money
 from .services.flows import refresh_estimated_flows
 from .services.structure import structure_summary
+from .services.year_check import year_check
 from .ui.balance_page import balance_page
 from .ui.cash_flow_page import cash_flow_page
 from .ui.cash_projection_page import cash_projection_page
@@ -22,7 +23,7 @@ from .ui.forecast_page import forecast_page
 from .ui.goals_page import goals_page
 from .ui.investments_page import investments_page
 from .ui.overview import SURFACE, TEXT_PRIMARY, TEXT_SECONDARY, overview_view
-from .ui.overview_model import build_overview
+from .ui.overview_model import OverviewModel, build_overview
 from .ui.real_estate_page import real_estate_page
 from .ui.shell import AppContext
 from .ui.structure_view import structure_view
@@ -32,7 +33,11 @@ from .ui.unlock import unlock
 
 
 def overview_page(ctx: AppContext) -> list[ft.Control]:
-    model = ctx.read(lambda r: build_overview(r.entry_rows(), new_money(r)))
+    def overview(r: Repository) -> OverviewModel | None:
+        rows = r.entry_rows()
+        return build_overview(rows, new_money(r), year_check(r, rows))
+
+    model = ctx.read(overview)
     if model is None:
         return [
             ft.Text("Money Man", size=28, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),

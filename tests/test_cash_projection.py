@@ -19,7 +19,10 @@ from money_man.engine.cash_projection import (
 )
 from money_man.engine.fixed_costs import FixedCost
 from money_man.models.account import AccountSide
+from money_man.models.month import Month
 from money_man.services.cash_projection import card_spending_by_month, cash_projection
+
+M = Month.parse
 
 
 def pays() -> list[Pay]:
@@ -28,32 +31,42 @@ def pays() -> list[Pay]:
     for i in range(12):
         month = f"{2025 + (i + 11) // 12}-{(i + 11) % 12 + 1:02d}"  # 2025-12 .. 2026-11
         net = 8000_00 if month.endswith("-02") else 5000_00
-        out.append(Pay(month, date(int(month[:4]), int(month[5:]), 20), net))
+        out.append(Pay(M(month), date(int(month[:4]), int(month[5:]), 20), net))
     return out
 
 
 def test_bonus_found_and_dates_clipped() -> None:
     bonus = find_bonus(pays())
     assert bonus is not None and (bonus.month_number, bonus.extra_minor) == (2, 3000_00)
-    assert find_bonus([Pay("2026-01", None, 100), Pay("2026-02", None, 101)]) is None
-    assert find_bonus(pays()[:-9] + [Pay(f"2026-0{m}", None, 5000_00) for m in (3, 4)]) is not None
+    assert find_bonus([Pay(M("2026-01"), None, 100), Pay(M("2026-02"), None, 101)]) is None
+    assert (
+        find_bonus(pays()[:-9] + [Pay(M(f"2026-0{m}"), None, 5000_00) for m in (3, 4)]) is not None
+    )
     assert add_months(date(2026, 1, 31), 1) == date(2026, 2, 28)
-    rent = FixedCost("r", "Rent", "spending", "Housing", 1000_00, "monthly", "2026-01", None, 31)
-    assert rent.pay_date("2027-02") == date(2027, 2, 28)
+    rent = FixedCost("r", "Rent", "spending", "Housing", 1000_00, "monthly", M("2026-01"), None, 31)
+    assert rent.pay_date(M("2027-02")) == date(2027, 2, 28)
 
 
 def test_card_average_uses_the_complete_months() -> None:
-    card = {"2026-09": 900_00, "2026-10": 1200_00, "2026-11": 600_00, "2026-12": 50_00}
-    assert card_average(card, "2026-12") == 900_00
-    assert card_average({}, "2026-12") == 0
+    card = {M("2026-09"): 900_00, M("2026-10"): 1200_00, M("2026-11"): 600_00, M("2026-12"): 50_00}
+    assert card_average(card, M("2026-12")) == 900_00
+    assert card_average({}, M("2026-12")) == 0
 
 
 def test_projection_flows_reserve_and_free_amount() -> None:
-    rent = FixedCost("r", "Rent", "spending", "Housing", 2000_00, "monthly", "2025-01", None, 1)
-    moto = FixedCost("m", "Moto", "spending", "Moto insurance", 600_00, "yearly", "2025-11")
-    pot = FixedCost("p", "Pot", "saving", None, 500_00, "monthly", "2025-01", None, 21)
-    tax = FixedCost("t", "Tax", "tax", None, 1000_00, "monthly", "2026-10", None, 10)
-    card = {"2026-09": 900_00, "2026-10": 1200_00, "2026-11": 600_00, "2026-12": 1500_00}
+    rent = FixedCost("r", "Rent", "spending", "Housing", 2000_00, "monthly", M("2025-01"), None, 1)
+    moto = FixedCost("m", "Moto", "spending", "Moto insurance", 600_00, "yearly", M("2025-11"))
+    pot = FixedCost("p", "Pot", "saving", None, 500_00, "monthly", M("2025-01"), None, 21)
+    tax = FixedCost("t", "Tax", "tax", None, 1000_00, "monthly", M("2026-10"), None, 10)
+    card = {
+        M(k): v
+        for k, v in {
+            "2026-09": 900_00,
+            "2026-10": 1200_00,
+            "2026-11": 600_00,
+            "2026-12": 1500_00,
+        }.items()
+    }
     bill = PlannedFlow("x", date(2027, 3, 31), "Tax bill 2026", 9000_00, "outflow")
     p = project(
         date(2026, 12, 14),
@@ -97,7 +110,7 @@ def test_projection_from_the_database(tmp_path: Path) -> None:
         from test_ledger import row, statement
 
         repo.commit_statement(card, statement(row(5, -100_00, "SHOP"), row(6, 500_00, "PAY")))
-        assert card_spending_by_month(repo) == {"2026-03": 100_00}  # the payment is ignored
+        assert card_spending_by_month(repo) == {M("2026-03"): 100_00}  # the payment is ignored
         repo.add_fixed_cost("Rent", "spending", "Housing", 2000_00, "monthly", "2026-01", None, 28)
         repo.add_planned_flow(date(2027, 4, 30), "Tax bill", 5000_00, "outflow")
         p = cash_projection(repo, cash, today=date(2026, 12, 15))
@@ -227,8 +240,8 @@ def test_loan_account_from_the_database(tmp_path: Path) -> None:
 def test_transfers_to_investments_keep_the_low_point_under_the_ceiling() -> None:
     from money_man.engine.cash_projection import CEILING_FACTOR, SWEEP_MINIMUM
 
-    rent = FixedCost("r", "Rent", "spending", "Housing", 3000_00, "monthly", "2025-01", None, 1)
-    salary = [Pay(f"2026-{m:02d}", date(2026, m, 20), 5000_00) for m in range(1, 12)]
+    rent = FixedCost("r", "Rent", "spending", "Housing", 3000_00, "monthly", M("2025-01"), None, 1)
+    salary = [Pay(M(f"2026-{m:02d}"), date(2026, m, 20), 5000_00) for m in range(1, 12)]
     p = project(date(2026, 12, 14), 30000_00, date(2026, 12, 15), salary, [rent], {}, [])
     assert p.reserve_minor == 3000_00 and p.ceiling_minor == round(3000_00 * CEILING_FACTOR)
     transfers = p.transfers
@@ -288,8 +301,8 @@ def test_a_salary_dated_on_a_weekend_is_paid_the_friday_before() -> None:
     # The December payslip says 20.12.2026, a Sunday: the salary arrived on Friday 18.12,
     # already in that day's balance, so it is not expected again.
     pays = [
-        Pay("2026-11", date(2026, 11, 20), 6000_00),
-        Pay("2026-12", date(2026, 12, 20), 6000_00),
+        Pay(M("2026-11"), date(2026, 11, 20), 6000_00),
+        Pay(M("2026-12"), date(2026, 12, 20), 6000_00),
     ]
     p = project(date(2026, 12, 18), 10000_00, date(2026, 12, 18), pays, [], {}, [])
     salaries = [f.day for f in p.flows if f.kind == "salary"]

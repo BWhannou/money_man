@@ -26,6 +26,7 @@ from .database import Database
 from .equity_import import INSTRUMENT_ID, INSTRUMENT_NAME, EquityImport
 from .equity_sale_import import SaleConfirmation
 from .errors import RefusedChangeError
+from .flow_store import UBS_PORTFOLIO_KEY
 from .investments_import import InvestmentsImport
 from .market_prices import HISTORY_SOURCE, SOURCE, HistoryPrice, InstrumentRef, PriceUpdate
 from .ubs_positions_import import FORMAT as UBS_FORMAT
@@ -33,7 +34,6 @@ from .ubs_positions_import import UbsPortfolio
 
 WITHHOLDING_KEY = "equity_plan.withholding_rate"
 TRADES_TRACKED_KEY = "investments.trades_tracked_from"
-UBS_PORTFOLIO_KEY = "ubs.portfolio."  # + the portfolio number: the account it belongs to
 CASH_ID = "CASH-CHF"  # cash kept in an investment account (a fund account), worth 1 CHF a unit
 CASH_TYPE = "Cash"
 WHOLE_UNIT_TYPES = frozenset({"ETF", "STOCK"})  # bought in whole units only
@@ -526,18 +526,27 @@ class PortfolioMixin:
     def list_trades(self, account_id: str | None = None) -> list[Trade]:
         rows = self.connection.execute(
             "SELECT id, account_id, instrument_id, trade_date, units, cash_minor, "
-            "cost_basis_change_minor FROM investment_trades "
+            "cost_basis_change_minor, import_batch_id FROM investment_trades "
             + ("WHERE account_id = ? " if account_id else "")
             + "ORDER BY trade_date, created_at",
             (account_id,) if account_id else (),
         ).fetchall()
         return [
-            Trade(r[0], r[1], r[2], date.fromisoformat(r[3]), Decimal(r[4]), r[5], r[6])
+            Trade(r[0], r[1], r[2], date.fromisoformat(r[3]), Decimal(r[4]), r[5], r[6], bool(r[7]))
             for r in rows
         ]
 
     def undo_trade(self, trade_id: str) -> None:
-        """Reverse a recorded trade on its position and delete it, with its transfer."""
+        """Reverse a recorded trade on its position and delete it, with its transfer. A
+        trade from a transaction list left the position as it was: it is only deleted."""
+        imported = self.connection.execute(
+            "SELECT 1 FROM investment_trades WHERE id = ? AND import_batch_id IS NOT NULL",
+            (trade_id,),
+        ).fetchone()
+        if imported:
+            with self.connection:
+                self.connection.execute("DELETE FROM investment_trades WHERE id = ?", (trade_id,))
+            return
         row = self.connection.execute(
             "SELECT t.units, t.cost_basis_change_minor, p.id, p.quantity, p.cost_basis_minor, "
             "t.transfer_id "

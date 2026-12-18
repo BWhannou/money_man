@@ -4,6 +4,7 @@ internet, subscriptions), income tax under ordinary taxation, and fixed saving (
 import flet as ft
 
 from ..engine.fixed_costs import CATEGORIES, KINDS, SAVING, SPENDING, TAX, FixedCost
+from ..models.month import Month
 from .forms import parse_amount
 from .overview import TEXT_SECONDARY
 from .overview_model import format_chf
@@ -59,8 +60,9 @@ def fixed_costs_section(ctx: AppContext, month: str) -> list[ft.Control]:
         return controls
     order = {group: i for i, group in enumerate([*CATEGORIES, KINDS[TAX], KINDS[SAVING]])}
     costs.sort(key=lambda c: (order.get(c.group, 99), c.name, c.start_month))
-    ended = [c for c in costs if c.end_month and c.end_month < month]
-    later = [c for c in costs if c.start_month > month]
+    shown = Month.parse(month)
+    ended = [c for c in costs if c.end_month and c.end_month < shown]
+    later = [c for c in costs if c.start_month > shown]
     current = [c for c in costs if c not in ended and c not in later]
     controls.append(
         header_row(
@@ -306,7 +308,7 @@ def change_dialog(ctx: AppContext, cost: FixedCost, month: str) -> None:
 
 
 def start_dialog(ctx: AppContext, cost: FixedCost) -> None:
-    first = text_field("First month paid (YYYY-MM)", cost.start_month, width=200)
+    first = text_field("First month paid (YYYY-MM)", str(cost.start_month), width=200)
 
     def save() -> bool:
         value = (first.value or "").strip()
@@ -332,7 +334,7 @@ def start_dialog(ctx: AppContext, cost: FixedCost) -> None:
 
 
 def end_dialog(ctx: AppContext, cost: FixedCost, month: str) -> None:
-    last = text_field("Last month paid (YYYY-MM)", cost.end_month or month, width=200)
+    last = text_field("Last month paid (YYYY-MM)", str(cost.end_month or month), width=200)
 
     def save() -> bool:
         return (

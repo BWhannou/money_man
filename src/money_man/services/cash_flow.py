@@ -161,7 +161,7 @@ def month_inputs(repository: Repository, month: str) -> PeriodInputs:
         for t in repository.list_trades()
         if month_text(t.trade_date) == month and t.account_id not in saving_ids
     )
-    due = [c for c in repository.fixed_costs() if c.due(month)]
+    due = [c for c in repository.fixed_costs() if c.due(Month.parse(month))]
     into_saving = [c for c in due if c.kind == SAVING and c.target_account_id in saving_ids]
     return PeriodInputs(
         payslip_count=len(slips),

@@ -171,7 +171,7 @@ class Actuals:
             for c in self.fixed_saving
             if c.target_account_id == account_id
             for m in year_months(self.year)
-            if c.due(m) and c.pay_date(m) <= day
+            if c.due(Month.parse(m)) and c.pay_date(Month.parse(m)) <= day
         )
         from_pay = 0
         if account_id == self.equity_id:

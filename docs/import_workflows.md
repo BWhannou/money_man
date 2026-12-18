@@ -153,6 +153,37 @@ The import is recorded per account (`import_batches`, format `ubs_positions`): t
 table shows the date, and December's checklist asks for this year's export. Between
 exports, units come from purchases (by the rule or by hand): estimates the export corrects.
 
+## UBS transaction list (Investments screen, "Import UBS transactions", yearly)
+
+In December, in UBS e-banking, export each portfolio's transactions (CSV) from 01.12 of the
+previous year to today, all transaction types. One or more files at once; each portfolio
+goes into its account, chosen once and remembered (the same setting as the positions
+export). Per row: a trade ("Purchase from issue", "Sale", "Redemption") is units x price, to
+the centime ("Trans. value" is rounded to the franc); a distribution ("Dividend...",
+"Capital gain...") is the amount in "Number/Amt.". Purchases count as money in, sales and
+redemptions as money out, distributions as market (they stay in the portfolio); any other
+row (a fee) is listed in the preview and left out. A backup is made first; importing the
+same period again replaces the account's flows of that period.
+
+The list also checks the trades recorded in the app during the year (Investments screen,
+"Invest" or a purchase by hand): a bank trade matches a recorded one of the same fund and
+direction within 7 days and CHF 1. The preview lists the bank's trades not recorded, the
+amounts that differ and the app's trades the bank does not have. "Correct the app's trades
+to the bank's" records the missing ones, sets the differing ones to the bank's amount and
+units, and removes the others (with their transfer), so the cash flow statement's
+"Investment buys less sales" is the bank's for the period, backwards. Positions are left as
+they are (the positions export sets them); a trade recorded this way is only deleted by
+"Undo". For 2026, when no trade was recorded, this records the year's trades at once.
+
+The Overview then checks the year-on-year split: for each account whose imported period
+covers the whole year window, market = change in value - money put in (dated by booking,
+which is what a balance sees). Cash, savings and card accounts have no market part; the
+other accounts are listed as not checked yet. The tile shows "checked: n of m accounts";
+once every account with a market part is checked, it shows the checked split instead of the
+statement's estimate. Money is assumed to come from outside the portfolio: a dividend
+reinvested by a later purchase is counted twice (once as market, once as money in), a small
+error. December's checklist asks for this year's lists.
+
 ## Real-estate import (`money-man-import-real-estate`, Real estate screen)
 
 Reads the workbook's Amortization sheet (loan amount, annual rate, total term, deferral, monthly

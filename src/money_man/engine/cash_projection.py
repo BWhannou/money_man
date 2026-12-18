@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from ..models.month import Month
-from .fixed_costs import SAVING, TAX, FixedCost, month_index, month_text
+from .fixed_costs import SAVING, TAX, FixedCost
 
 HORIZON_MONTHS = 12
 CARD_DEBIT_DAY = 25
@@ -73,7 +73,7 @@ class PlannedFlow:
 class Pay:
     """What the projection needs of a payslip."""
 
-    month: str  # YYYY-MM
+    month: Month
     pay_date: date | None
     net_pay_minor: int
 
@@ -145,10 +145,6 @@ def add_months(day: date, months: int) -> date:
     return (Month.of(day) + months).day(day.day)
 
 
-def on_day(month: str, day_of_month: int) -> date:
-    return Month.parse(month).day(day_of_month)
-
-
 def paid_on(day: date) -> date:
     """The day a salary reaches the account: a pay date on a Saturday or Sunday is paid the
     Friday before (the payslip keeps the nominal date, e.g. the 20th)."""
@@ -166,14 +162,13 @@ def find_bonus(pays: Sequence[Pay]) -> Bonus | None:
     extra = top.net_pay_minor - usual
     if usual <= 0 or extra < BONUS_THRESHOLD * usual:
         return None
-    return Bonus(Month.parse(top.month).number, extra, usual)
+    return Bonus(top.month.number, extra, usual)
 
 
-def card_average(card_by_month: Mapping[str, int], running_month: str) -> int:
+def card_average(card_by_month: Mapping[Month, int], running_month: Month) -> int:
     """Average card spending of the ``CARD_AVERAGE_MONTHS`` complete months before the
     running month (a month without transactions counts as 0)."""
-    last = month_index(running_month)
-    months = [month_text(last - k) for k in range(1, CARD_AVERAGE_MONTHS + 1)]
+    months = [running_month - k for k in range(1, CARD_AVERAGE_MONTHS + 1)]
     return round(sum(card_by_month.get(m, 0) for m in months) / CARD_AVERAGE_MONTHS)
 
 
@@ -183,21 +178,19 @@ def project(
     today: date,
     pays: Sequence[Pay],
     fixed_costs: Iterable[FixedCost],
-    card_by_month: Mapping[str, int],
+    card_by_month: Mapping[Month, int],
     planned: Iterable[PlannedFlow],
     months: int = HORIZON_MONTHS,
     loan: "LoanAccountProjection | None" = None,
 ) -> Projection:
     end = add_months(start, months)
-    running = str(Month.of(today))
+    running = Month.of(today)
     flows: list[Flow] = []
 
     def keep(day: date) -> bool:
         return start < day <= end
 
-    first_month = month_index(str(Month.of(start)))
-    last_month = month_index(str(Month.of(end)))
-    month_list = [month_text(i) for i in range(first_month - 1, last_month + 1)]
+    month_list = list((Month.of(start) - 1).until(Month.of(end)))
 
     # Salary and bonus.
     bonus = find_bonus(pays)
@@ -205,21 +198,21 @@ def project(
     if latest is not None:
         pay_day = latest.pay_date.day if latest.pay_date else 20
         regular = latest.net_pay_minor
-        if bonus is not None and Month.parse(latest.month).number == bonus.month_number:
+        if bonus is not None and latest.month.number == bonus.month_number:
             regular = bonus.usual_minor  # the latest payslip is the bonus month itself
         actual = {p.month: p for p in pays}
         for month in month_list:
             slip = actual.get(month)
             if slip is not None:  # a payslip already imported: its own net pay and date
-                day = paid_on(slip.pay_date or on_day(month, pay_day))
+                day = paid_on(slip.pay_date or month.day(pay_day))
                 if keep(day):
                     flows.append(Flow(day, "Salary (payslip)", slip.net_pay_minor, "salary"))
                 continue
-            day = paid_on(on_day(month, pay_day))
+            day = paid_on(month.day(pay_day))
             if not keep(day):
                 continue
             flows.append(Flow(day, "Salary (net pay)", regular, "salary", estimated=True))
-            if bonus is not None and Month.parse(month).number == bonus.month_number:
+            if bonus is not None and month.number == bonus.month_number:
                 flows.append(
                     Flow(day, "Bonus (as last year, net)", bonus.extra_minor, "bonus", True)
                 )
@@ -229,7 +222,7 @@ def project(
         for month in month_list:
             if not cost.due(month):
                 continue
-            day = on_day(month, cost.day_of_month)
+            day = month.day(cost.day_of_month)
             if keep(day):
                 kind = {TAX: "tax", SAVING: "saving"}.get(cost.kind, "spending")
                 flows.append(Flow(day, cost.name, -cost.amount_minor, kind))
@@ -237,7 +230,7 @@ def project(
     # Card bills.
     average = card_average(card_by_month, running)
     for month in month_list:
-        day = on_day(month_text(month_index(month) + 1), CARD_DEBIT_DAY)
+        day = (month + 1).day(CARD_DEBIT_DAY)
         if not keep(day):
             continue
         actual = card_by_month.get(month)

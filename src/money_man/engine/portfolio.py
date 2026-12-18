@@ -193,6 +193,7 @@ class Trade:
     units: Decimal
     cash_minor: int  # CHF put in (+, cost of a buy) or taken out (-, proceeds of a sale)
     cost_basis_change_minor: int
+    imported: bool = False  # from a transaction list: the position was left as it was
 
 
 @dataclass(frozen=True)

@@ -945,6 +945,35 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         );
         """,
     ),
+    (
+        "026_account_flows",
+        """
+        -- Money put into an account (+) or taken out of it (-), from a bank's transaction
+        -- list imported once a year (the UBS transaction list): it checks the year-on-year
+        -- split of net worth into new money and market. Distributions (dividends, capital
+        -- gains) are kept with amount_minor > 0 and kind 'distribution': they are market.
+        CREATE TABLE account_flows (
+            id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL REFERENCES accounts(id),
+            flow_date TEXT NOT NULL,  -- booked: when a balance sees it
+            trade_date TEXT NOT NULL,  -- what the imported period counts
+            kind TEXT NOT NULL
+                CHECK (kind IN ('money in', 'money out', 'distribution', 'other')),
+            amount_minor INTEGER NOT NULL,
+            description TEXT NOT NULL,
+            isin TEXT,
+            reference TEXT,
+            import_batch_id TEXT NOT NULL REFERENCES import_batches(id),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX account_flows_account_date ON account_flows(account_id, flow_date);
+        -- A trade recorded from a transaction list (the trades not recorded in the app): it
+        -- did not change the position (the positions export holds its units), so undoing it
+        -- only deletes it.
+        ALTER TABLE investment_trades ADD COLUMN import_batch_id TEXT
+            REFERENCES import_batches(id);
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

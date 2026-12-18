@@ -29,7 +29,7 @@ from ..engine.goals import NEEDS_START, GoalStatus, projected_month, value_of
 from ..engine.loan import schedule
 from ..models.account import AccountSide
 from ..models.money import round_to_minor
-from ..models.month import month_text
+from ..models.month import Month, month_text
 from .balances import latest_balances, snapshot_values
 from .cash_flow import employer_pension_minor
 from .cash_projection import card_spending_by_month, projection_account
@@ -70,7 +70,7 @@ def forecast_inputs(repository: Repository, today: date | None = None) -> Foreca
 
     slips = sorted(repository.payslips(), key=lambda s: s.month)
     recent = slips[-12:]
-    pays = [Pay(month_text(s.month), s.pay_date, s.net_pay_minor) for s in recent]
+    pays = [Pay(Month.of(s.month), s.pay_date, s.net_pay_minor) for s in recent]
     bonus = find_bonus(pays)
     salary = 0
     if recent:
@@ -81,7 +81,7 @@ def forecast_inputs(repository: Repository, today: date | None = None) -> Foreca
     equity_account = repository.equity_account_id()
 
     card = card_spending_by_month(repository)
-    running = month_text(today or date.today())  # the 3 complete months before it
+    running = Month.of(today or date.today())  # the 3 complete months before it
     card_minor = card_average(card, running) if card else 0
 
     loan_account: str | None = None

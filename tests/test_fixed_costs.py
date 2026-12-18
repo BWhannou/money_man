@@ -11,29 +11,34 @@ from money_man.data.database import Database
 from money_man.data.repository import RefusedChangeError, Repository
 from money_man.engine.cash_flow_statement import PeriodInputs, add, statement
 from money_man.engine.fixed_costs import FixedCost
+from money_man.models.month import Month
 from money_man.services.cash_flow import month_inputs
+
+M = Month.parse
 
 
 def test_a_cost_falls_due_by_its_frequency() -> None:
-    rent = FixedCost("a", "Rent", "spending", "Housing", 2000_00, "monthly", "2026-03", "2026-05")
-    assert [rent.due(m) for m in ("2026-02", "2026-03", "2026-05", "2026-06")] == [
+    rent = FixedCost(
+        "a", "Rent", "spending", "Housing", 2000_00, "monthly", M("2026-03"), M("2026-05")
+    )
+    assert [rent.due(M(m)) for m in ("2026-02", "2026-03", "2026-05", "2026-06")] == [
         False,
         True,
         True,
         False,
     ]
     insurance = FixedCost(
-        "b", "Insurance", "spending", "Other insurance", 600_00, "quarterly", "2025-11"
+        "b", "Insurance", "spending", "Other insurance", 600_00, "quarterly", M("2025-11")
     )
     assert [
-        m for m in ("2025-11", "2025-12", "2026-01", "2026-02", "2026-05") if insurance.due(m)
+        m for m in ("2025-11", "2025-12", "2026-01", "2026-02", "2026-05") if insurance.due(M(m))
     ] == [
         "2025-11",
         "2026-02",
         "2026-05",
     ]
-    tax = FixedCost("c", "Tax bill", "tax", None, 12000_00, "yearly", "2026-04")
-    assert tax.due("2027-04") and not tax.due("2026-10") and tax.monthly_minor == 1000_00
+    tax = FixedCost("c", "Tax bill", "tax", None, 12000_00, "yearly", M("2026-04"))
+    assert tax.due(M("2027-04")) and not tax.due(M("2026-10")) and tax.monthly_minor == 1000_00
 
 
 def test_statement_with_fixed_costs_and_ordinary_tax() -> None:
@@ -82,8 +87,8 @@ def test_fixed_costs_are_stored_changed_and_ended(repo: Repository) -> None:
     newer = repo.change_fixed_cost(rent, "2026-07", 2100_00)
     rents = [c for c in repo.fixed_costs() if c.name == "Rent"]
     assert [(c.amount_minor, c.start_month, c.end_month) for c in rents] == [
-        (2000_00, "2026-01", "2026-06"),
-        (2100_00, "2026-07", None),
+        (2000_00, M("2026-01"), M("2026-06")),
+        (2100_00, M("2026-07"), None),
     ]
     assert dict(month_inputs(repo, "2026-06").fixed) == {
         "Housing": 2250_00,  # rent and charges, one line
@@ -114,7 +119,7 @@ def test_the_first_month_can_be_moved(repo: Repository) -> None:
     pillar = repo.add_fixed_cost("Pillar 3a", "saving", None, 400_00, "monthly", "2027-01")
     repo.set_fixed_cost_start(pillar, "2026-12")
     [cost] = repo.fixed_costs()
-    assert cost.start_month == "2026-12" and cost.due("2026-12")
+    assert cost.start_month == M("2026-12") and cost.due(M("2026-12"))
     with pytest.raises(RefusedChangeError, match="not a month"):
         repo.set_fixed_cost_start(pillar, "2026-13")
 
@@ -151,7 +156,7 @@ def test_fixed_costs_on_the_budget_screen(app) -> None:  # noqa: F811
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert page.last_message == f"Rent: new amount from {month}."
     rows = context.read(lambda r: r.fixed_costs())
-    assert [(c.amount_minor, c.start_month) for c in rows] == [(2100_00, month)]
+    assert [(c.amount_minor, c.start_month) for c in rows] == [(2100_00, M(month))]
 
     menu = next(
         c
@@ -162,7 +167,7 @@ def test_fixed_costs_on_the_budget_screen(app) -> None:  # noqa: F811
     find(page.open_alert, ft.TextField, "First month paid (YYYY-MM)").value = "2026-01"
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert page.last_message == "Rent starts in 2026-01."
-    assert [c.start_month for c in context.read(lambda r: r.fixed_costs())] == ["2026-01"]
+    assert [c.start_month for c in context.read(lambda r: r.fixed_costs())] == [M("2026-01")]
 
 
 def test_costs_not_running_are_folded_away(app) -> None:  # noqa: F811

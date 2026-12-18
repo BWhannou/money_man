@@ -13,20 +13,20 @@ from ..engine.cash_projection import (
 )
 from ..engine.loan import schedule
 from ..models.money import round_to_minor
-from ..models.month import month_text
+from ..models.month import Month
 
 PROJECTION_ACCOUNT_KEY = "cash_projection.account_id"
 LOAN_ACCOUNT_KEY = "cash_projection.loan_account_id"  # the account paying the SCPI loan
 
 
-def card_spending_by_month(repository: Repository) -> dict[str, int]:
+def card_spending_by_month(repository: Repository) -> dict[Month, int]:
     """The credit cards' spending per month: purchases less refunds; repayments, transfers
     and other excluded rows left out."""
     cards = {a.id for a in repository.list_accounts() if a.account_type == "credit_card"}
-    totals: dict[str, int] = {}
+    totals: dict[Month, int] = {}
     for t in repository.list_transactions():
         if t.account_id in cards and t.bucket == "expense":
-            month = month_text(t.transaction_date)
+            month = Month.of(t.transaction_date)
             totals[month] = totals.get(month, 0) - t.signed_minor
     return totals
 
@@ -84,7 +84,7 @@ def cash_projection(
         if loan_account and loan_account != account_id
         else None
     )
-    pays = [Pay(month_text(s.month), s.pay_date, s.net_pay_minor) for s in repository.payslips()]
+    pays = [Pay(Month.of(s.month), s.pay_date, s.net_pay_minor) for s in repository.payslips()]
     return project(
         start[0],
         start[1],

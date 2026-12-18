@@ -993,3 +993,39 @@ def test_leftover_import_copies_are_removed(tmp_path) -> None:
     os.utime(other, (0, 0))
     assert remove_leftovers(tmp_path, now) == 1
     assert not old.exists() and new.exists() and other.exists()
+
+
+def test_ubs_transactions_check_the_year(app, tmp_path: Path) -> None:
+    from test_ubs_transactions import EXPORT
+
+    from money_man.checklist import month_checklist
+    from money_man.ui.ubs_transactions_dialog import ubs_transactions_dialog
+
+    context, page, ids = app
+    context.change(lambda r: r.set_balance(date(2025, 12, 19), ids["fund"], 1000_00))
+    context.change(lambda r: r.set_balance(date(2026, 12, 18), ids["fund"], 1200_00))
+    path = tmp_path / "transactions.csv"
+    path.write_text(EXPORT, encoding="utf-8")
+    ubs_transactions_dialog(context, [path])
+    form = page.open_alert
+    texts = [c.value for c in walk(form) if isinstance(c, ft.Text)]
+    assert any("Money in       CHF 195.00" in (t or "") for t in texts)
+    press(find(form, ft.FilledButton, "Save"))
+    assert page.open_alerts  # refused: no account chosen
+    dropdown = find(form, ft.Dropdown, "Account of portfolio 0001")
+    dropdown.value = ids["fund"]
+    dropdown.on_select(None)  # rebuilds the preview: the trades against the app's
+    texts = [c.value for c in walk(form) if isinstance(c, ft.Text)]
+    assert any("Not recorded in the app (3)" in (t or "") for t in texts)
+    assert any("a fund the app does not know" in (t or "") for t in texts)
+    press(find(form, ft.FilledButton, "Save"))
+    assert page.last_message.startswith("5 transaction(s) imported from 1 portfolio(s):")
+
+    context.show(view("Overview"))
+    texts = [c.value for c in walk(context.body) if isinstance(c, ft.Text)]
+    assert "Checked with the banks' transaction lists" in texts
+    assert "checked: 1 of 1 accounts, market +CHF 25.00" in texts
+    assert any("(checked)" in (t or "") for t in texts)  # every account checked
+    steps = context.read(lambda r: month_checklist(r, "2026-12", date(2026, 12, 18)))
+    [step] = [s for s in steps if s.key == "ubs_transactions"]
+    assert step.status == "done"

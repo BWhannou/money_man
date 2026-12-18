@@ -39,6 +39,7 @@ from .portfolio_charts import portfolio_charts
 from .shell import AppContext, dropdown, heading, money_cell, note, text_field
 from .table_style import badge, header_row, line_row, text_cell
 from .ubs_export_dialog import pick_ubs_exports
+from .ubs_transactions_dialog import pick_ubs_transactions
 
 WARN = "#b3261e"
 
@@ -217,6 +218,13 @@ def investments_page(ctx: AppContext) -> list[ft.Control]:
                     content="Import UBS export",
                     icon=ft.Icons.UPLOAD_FILE,
                     on_click=lambda _: ctx.page.run_task(pick_ubs_exports, ctx),
+                ),
+                ft.OutlinedButton(
+                    content="Import UBS transactions",
+                    icon=ft.Icons.RECEIPT_LONG,
+                    tooltip="Once a year: what went into each portfolio, to check the "
+                    "year-on-year split",
+                    on_click=lambda _: ctx.page.run_task(pick_ubs_transactions, ctx),
                 ),
                 ft.FilledButton(
                     content="Fetch prices (Yahoo)",

@@ -14,7 +14,7 @@ from ..engine.balance_sheet import (
     change_since_previous,
     net_worth_history,
 )
-from ..engine.year_on_year import YearChange, year_on_year
+from ..engine.year_on_year import YearChange, YearCheck, year_on_year
 from ..models.account import AccountSide
 from ..models.money import chart_value
 
@@ -127,10 +127,13 @@ class OverviewModel:
 
 
 def build_overview(
-    rows: list[EntryRow], new_money: Callable[[list[str]], int | None] | None = None
+    rows: list[EntryRow],
+    new_money: Callable[[list[str]], int | None] | None = None,
+    check: Callable[[date, date], YearCheck] | None = None,
 ) -> OverviewModel | None:
     """``new_money``: what was kept over some months (services.cash_flow.new_money), to split
-    the year-on-year change; without it, only the totals."""
+    the year-on-year change; without it, only the totals. ``check``: the accounts' imported
+    flows over a window (services.year_check), to check the split."""
     history = net_worth_history(rows)
     sheet = balance_sheet(rows)
     if not history or sheet is None:
@@ -158,7 +161,13 @@ def build_overview(
         x_ticks=year_ticks(points[0].snapshot_date, points[-1].snapshot_date),
         sheet=sheet,
         quarters=tuple(quarterly_changes(points)),
-        year_changes=tuple(year_on_year(history, new_money or (lambda months: None))),
+        year_changes=tuple(
+            year_on_year(
+                history,
+                new_money or (lambda months: None),
+                check or (lambda start, end: YearCheck()),
+            )
+        ),
     )
 
 
