@@ -111,7 +111,9 @@ def test_projection_from_the_database(tmp_path: Path) -> None:
 
         repo.commit_statement(card, statement(row(5, -100_00, "SHOP"), row(6, 500_00, "PAY")))
         assert card_spending_by_month(repo) == {M("2026-03"): 100_00}  # the payment is ignored
-        repo.add_fixed_cost("Rent", "spending", "Housing", 2000_00, "monthly", "2026-01", None, 28)
+        repo.add_fixed_cost(
+            "Rent", "spending", "Housing", 2000_00, "monthly", Month(2026, 1), None, 28
+        )
         repo.add_planned_flow(date(2027, 4, 30), "Tax bill", 5000_00, "outflow")
         p = cash_projection(repo, cash, today=date(2026, 12, 15))
         assert p is not None and p.start == date(2026, 12, 14) and p.start_minor == 20000_00
@@ -125,7 +127,9 @@ def test_cash_projection_screen(app) -> None:  # noqa: F811
     context, page, ids = app
     context.change(lambda r: r.set_balance(date(2026, 12, 14), ids["cash"], 15000_00))
     context.change(
-        lambda r: r.add_fixed_cost("Rent", "spending", "Housing", 2000_00, "monthly", "2026-01")
+        lambda r: r.add_fixed_cost(
+            "Rent", "spending", "Housing", 2000_00, "monthly", Month(2026, 1)
+        )
     )
     context.show(view("Cash projection"))
     texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]

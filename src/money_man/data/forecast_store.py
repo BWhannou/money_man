@@ -20,6 +20,7 @@ from ..engine.goals import (
     YEARLY_ONLY,
     Goal,
 )
+from ..models.month import Month
 from .database import Database
 from .errors import RefusedChangeError
 
@@ -263,7 +264,7 @@ class ForecastMixin:
                 made_on=date.fromisoformat(r[2]),
                 from_date=date.fromisoformat(r[3]),
                 start_change_minor=r[4],
-                months=tuple(m[0] for m in months),
+                months=tuple(Month.parse(m[0]) for m in months),
                 shares=tuple(float(m[1]) for m in months),
                 saved_path=None if any(s is None for s in saved) else tuple(saved),
                 linear=bool(r[6]),
@@ -282,7 +283,7 @@ class ForecastMixin:
                 )
                 months = [
                     [
-                        m,
+                        str(m),
                         plan.shares[i],
                         plan.saved_path[i] if plan.saved_path is not None else None,
                     ]

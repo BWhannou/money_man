@@ -16,6 +16,7 @@ from money_man.data.repository import Repository
 from money_man.engine.forecast import BASELINE, Assumptions
 from money_man.engine.goals import Goal
 from money_man.models.account import AccountSide
+from money_man.models.month import Month
 from money_man.services.forecast import forecast_inputs, forecast_scenarios, goal_views
 
 
@@ -55,8 +56,8 @@ def _setup(repo: Repository) -> dict[str, str]:
     repo.set_balance(date(2026, 11, 30), ids["p3"], 10000_00)
     months = [f"2025-{m:02d}" for m in range(12, 13)] + [f"2026-{m:02d}" for m in range(1, 12)]
     repo.commit_payslips([_slip(m, 9000_00 if m == "2026-02" else 6000_00) for m in months])
-    repo.add_fixed_cost("Rent", "spending", "Housing", 2000_00, "monthly", "2025-01")
-    repo.add_fixed_cost("3a", "saving", None, 600_00, "monthly", "2025-01", None, 1, ids["p3"])
+    repo.add_fixed_cost("Rent", "spending", "Housing", 2000_00, "monthly", Month(2025, 1))
+    repo.add_fixed_cost("3a", "saving", None, 600_00, "monthly", Month(2025, 1), None, 1, ids["p3"])
     return ids
 
 

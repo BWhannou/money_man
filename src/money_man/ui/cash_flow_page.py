@@ -85,7 +85,7 @@ def cash_flow_page(ctx: AppContext) -> list[ft.Control]:
     ]
     controls += cash_flow_section(ctx, ctx.read(lambda r: cash_flow_view(r, Month.parse(month))))
     controls.append(ft.Divider(color=GRID, height=32))
-    controls += fixed_costs_section(ctx, month)
+    controls += fixed_costs_section(ctx, Month.parse(month))
     controls.append(ft.Divider(color=GRID, height=32))
     controls += categories_section(ctx, month)
     return controls

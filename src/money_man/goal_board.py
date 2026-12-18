@@ -27,7 +27,6 @@ from .engine.goal_plan import (
     REACHED,
     Plan,
     make_plan,
-    month_text,
     status,
     straight_plan,
     year_months,
@@ -68,14 +67,6 @@ def _direction(goal: Goal) -> int:
     return -1 if goal.metric in AT_MOST else 1
 
 
-def _month_end(month: str) -> date:
-    return Month.parse(month).last_day
-
-
-def _previous_month(month: str) -> str:
-    return str(Month.parse(month) - 1)
-
-
 # --- What happened ------------------------------------------------------------------------------
 
 
@@ -97,21 +88,21 @@ class Actuals:
         self.fixed_saving = [c for c in repository.fixed_costs() if c.kind == SAVING]
         slips_of_year = [s for s in repository.payslips() if s.month.year == year]
         self.equity_contributions = [
-            (s.pay_date or _month_end(month_text(s.month)), s.equity_minor) for s in slips_of_year
+            (s.pay_date or Month.of(s.month).last_day, s.equity_minor) for s in slips_of_year
         ]
         self.equity_contributions += [
             (d, v) for d, v in vested_shares(repository) if d.year == year
         ]
         employer = employer_pension_minor(repository)
         self.pension_contributions = [
-            (s.pay_date or _month_end(month_text(s.month)), s.pension_minor + employer)
+            (s.pay_date or Month.of(s.month).last_day, s.pension_minor + employer)
             for s in slips_of_year
         ]
-        slips = {month_text(s.month) for s in repository.payslips()}
-        running = month_text(today)
+        slips = {Month.of(s.month) for s in repository.payslips()}
+        running = Month.of(today)
         self.months = [m for m in year_months(year) if m < running or (m == running and m in slips)]
-        self.inputs: dict[str, PeriodInputs] = {
-            m: month_inputs(repository, Month.parse(m)) for m in self.months
+        self.inputs: dict[Month, PeriodInputs] = {
+            m: month_inputs(repository, m) for m in self.months
         }
 
     # Balance sheets.
@@ -154,8 +145,8 @@ class Actuals:
             return sum(self.spent(m, goal.category) for m in months)
         return 0
 
-    def _months_to(self, day: date) -> list[str]:
-        return [m for m in self.months if _month_end(m) <= day or m == month_text(day)]
+    def _months_to(self, day: date) -> list[Month]:
+        return [m for m in self.months if m.last_day <= day or day in m]
 
     def not_spent_on(self, day: date) -> int:
         """Saving and investment together since 1 January: income - spending."""
@@ -173,7 +164,7 @@ class Actuals:
             for c in self.fixed_saving
             if c.target_account_id == account_id
             for m in year_months(self.year)
-            if c.due(Month.parse(m)) and c.pay_date(Month.parse(m)) <= day
+            if c.due(m) and c.pay_date(m) <= day
         )
         from_pay = 0
         if account_id == self.equity_id:
@@ -190,7 +181,7 @@ class Actuals:
 
     # The cash flow statement, month by month.
 
-    def spent(self, month: str, category: str | None) -> int:
+    def spent(self, month: Month, category: str | None) -> int:
         inputs = self.inputs[month]
         if category is None:
             return statement(inputs).spending_minor
@@ -198,9 +189,9 @@ class Actuals:
             return sum(amount for _, amount in inputs.spending)
         return dict(inputs.fixed).get(category, 0) + dict(inputs.spending).get(category, 0)
 
-    def monthly(self, goal: Goal) -> list[tuple[str, int | None]]:
+    def monthly(self, goal: Goal) -> list[tuple[Month, int | None]]:
         """Each month's value: a share (hundredths of a percent) or the spending."""
-        found: list[tuple[str, int | None]] = []
+        found: list[tuple[Month, int | None]] = []
         for m in self.months:
             if goal.metric in RATE_ROLES:
                 rate = statement(self.inputs[m]).rate(RATE_ROLES[goal.metric])
@@ -372,7 +363,7 @@ class GoalLine:
     month_expected: int | None  # this month's expected change
     month_actual: int | None  # this month's change so far
     quarters: tuple[QuarterLine, ...] = ()
-    months: tuple[tuple[str, int | None], ...] = ()  # monthly goals: each month's value
+    months: tuple[tuple[Month, int | None], ...] = ()  # monthly goals: each month's value
     year_value: int | None = None  # monthly goals: the year so far (rate, or monthly average)
 
     @property
@@ -446,9 +437,10 @@ def _quarters(
     goal: Goal, actuals: Actuals, plan: Plan, target_change: int, as_of: date, band: float
 ) -> tuple[QuarterLine, ...]:
     lines = []
-    for q, month in enumerate(("03", "06", "09", "12"), start=1):
-        end = _month_end(f"{actuals.year}-{month}")
-        expected = plan.expected_month_end(target_change, f"{actuals.year}-{month}")
+    for q in range(1, 5):
+        quarter_end = Month(actuals.year, 3 * q)
+        end = quarter_end.last_day
+        expected = plan.expected_month_end(target_change, quarter_end)
         actual = actuals.change_on(goal, end) if end <= as_of else None
         state = None
         if actual is not None:
@@ -469,7 +461,7 @@ def goal_board(repository: Repository, year: int, today: date | None = None) -> 
         results, start = [], day
     lines: list[GoalLine] = []
     unplanned: list[Goal] = []
-    running = month_text(day)
+    running = Month.of(day)
     for goal in goals:
         as_of = actuals.as_of(goal)
         if goal.metric in MONTHLY_METRICS:
@@ -519,11 +511,11 @@ def goal_board(repository: Repository, year: int, today: date | None = None) -> 
             expected = plan.expected_on(target_change, as_of)
             state, gap = status(actual, expected, target_change, _direction(goal), band)
             quarters = _quarters(goal, actuals, plan, target_change, as_of, band)
-            if Month.parse(running).year == year:
-                previous_end = _month_end(_previous_month(running))
+            if running.year == year:
+                previous_end = (running - 1).last_day
                 month_expected = plan.expected_month_end(
                     target_change, running
-                ) - plan.expected_month_end(target_change, _previous_month(running))
+                ) - plan.expected_month_end(target_change, running - 1)
                 month_actual = actual - actuals.change_on(goal, previous_end)
         if goal.reached(start_value + actual if goal.metric in LEVEL_METRICS else actual):
             state = REACHED
@@ -534,7 +526,7 @@ def goal_board(repository: Repository, year: int, today: date | None = None) -> 
             if plan is not None and plan.saved_path is not None:
                 # The plan's saving counts from its date; add what was saved before it.
                 before = actuals.not_spent_on(plan.from_date) if plan.from_date.year == year else 0
-                plan_saved = before + (plan.expected_saved(month_text(as_of)) or 0)
+                plan_saved = before + (plan.expected_saved(Month.of(as_of)) or 0)
             saved = (actuals.not_spent_on(as_of), plan_saved)
         needed = None
         if goal.metric in FLOW_METRICS and day.year == year:

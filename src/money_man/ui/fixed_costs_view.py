@@ -32,7 +32,7 @@ def _months(cost: FixedCost) -> str:
     )
 
 
-def fixed_costs_section(ctx: AppContext, month: str) -> list[ft.Control]:
+def fixed_costs_section(ctx: AppContext, month: Month) -> list[ft.Control]:
     costs = ctx.read(lambda r: r.fixed_costs())
     controls: list[ft.Control] = [
         title_row(
@@ -60,9 +60,8 @@ def fixed_costs_section(ctx: AppContext, month: str) -> list[ft.Control]:
         return controls
     order = {group: i for i, group in enumerate([*CATEGORIES, KINDS[TAX], KINDS[SAVING]])}
     costs.sort(key=lambda c: (order.get(c.group, 99), c.name, c.start_month))
-    shown = Month.parse(month)
-    ended = [c for c in costs if c.end_month and c.end_month < shown]
-    later = [c for c in costs if c.start_month > shown]
+    ended = [c for c in costs if c.end_month and c.end_month < month]
+    later = [c for c in costs if c.start_month > month]
     current = [c for c in costs if c not in ended and c not in later]
     controls.append(
         header_row(
@@ -117,7 +116,7 @@ def fixed_costs_section(ctx: AppContext, month: str) -> list[ft.Control]:
 
 
 def _fold(
-    ctx: AppContext, costs: list[FixedCost], month: str, title: str, about: str
+    ctx: AppContext, costs: list[FixedCost], month: Month, title: str, about: str
 ) -> list[ft.Control]:
     """Costs not running in ``month`` (ended before it, or starting after it): out of the
     table, under one closed line that opens on a click (to correct one, or look back or
@@ -148,7 +147,7 @@ def _fold(
     return [head, inside]
 
 
-def _row(ctx: AppContext, cost: FixedCost, month: str, muted: bool) -> ft.Control:
+def _row(ctx: AppContext, cost: FixedCost, month: Month, muted: bool) -> ft.Control:
     menu: list[ft.PopupMenuItem] = [
         ft.PopupMenuItem(
             content="New amount",
@@ -225,7 +224,7 @@ def _row(ctx: AppContext, cost: FixedCost, month: str, muted: bool) -> ft.Contro
     )
 
 
-def add_dialog(ctx: AppContext, month: str) -> None:
+def add_dialog(ctx: AppContext, month: Month) -> None:
     name = text_field("Name (e.g. Rent, Basic health insurance)")
     kind = dropdown("Type", list(KINDS.items()), SPENDING, width=260)
     category = dropdown(
@@ -233,13 +232,15 @@ def add_dialog(ctx: AppContext, month: str) -> None:
     )
     amount = text_field("Amount each time (CHF)", width=200)
     frequency = dropdown("How often", list(FREQUENCY_LABELS.items()), "monthly", width=200)
-    start = text_field("First month paid (YYYY-MM)", month, width=200)
+    start = text_field("First month paid (YYYY-MM)", str(month), width=200)
     day = text_field("Day of the month paid (1-31)", "1", width=200)
     end = text_field("Last month (YYYY-MM, blank: still running)", width=320)
     target = dropdown("Paid into (saving)", _target_options(ctx), NO_TARGET, width=380)
 
     def save() -> bool:
         cents = parse_amount(amount.value or "", allow_negative=False)
+        first = Month.parse(start.value or "")
+        last = Month.parse(end.value) if (end.value or "").strip() else None
         target_id = None if target.value in (None, NO_TARGET) else target.value
         return (
             ctx.change(
@@ -249,8 +250,8 @@ def add_dialog(ctx: AppContext, month: str) -> None:
                     category.value,
                     cents,
                     frequency.value or "monthly",
-                    (start.value or "").strip(),
-                    (end.value or "").strip() or None,
+                    first,
+                    last,
                     _day(day.value),
                     target_id,
                 ),
@@ -282,16 +283,17 @@ def add_dialog(ctx: AppContext, month: str) -> None:
     )
 
 
-def change_dialog(ctx: AppContext, cost: FixedCost, month: str) -> None:
+def change_dialog(ctx: AppContext, cost: FixedCost, month: Month) -> None:
     amount = text_field("New amount (CHF)", width=200)
-    start = text_field("From month (YYYY-MM)", month, width=200)
+    start = text_field("From month (YYYY-MM)", str(month), width=200)
 
     def save() -> bool:
         cents = parse_amount(amount.value or "", allow_negative=False)
+        since = Month.parse(start.value or "")
         return (
             ctx.change(
-                lambda r: r.change_fixed_cost(cost.id, (start.value or "").strip(), cents),
-                f"{cost.name}: new amount from {(start.value or '').strip()}.",
+                lambda r: r.change_fixed_cost(cost.id, since, cents),
+                f"{cost.name}: new amount from {since}.",
             )
             is not None
         )
@@ -311,7 +313,7 @@ def start_dialog(ctx: AppContext, cost: FixedCost) -> None:
     first = text_field("First month paid (YYYY-MM)", str(cost.start_month), width=200)
 
     def save() -> bool:
-        value = (first.value or "").strip()
+        value = Month.parse(first.value or "")
         return (
             ctx.change(
                 lambda r: r.set_fixed_cost_start(cost.id, value) or True,
@@ -333,14 +335,15 @@ def start_dialog(ctx: AppContext, cost: FixedCost) -> None:
     )
 
 
-def end_dialog(ctx: AppContext, cost: FixedCost, month: str) -> None:
+def end_dialog(ctx: AppContext, cost: FixedCost, month: Month) -> None:
     last = text_field("Last month paid (YYYY-MM)", str(cost.end_month or month), width=200)
 
     def save() -> bool:
+        until = Month.parse(last.value or "")
         return (
             ctx.change(
-                lambda r: r.end_fixed_cost(cost.id, (last.value or "").strip()) or True,
-                f"{cost.name} ends after {(last.value or '').strip()}.",
+                lambda r: r.end_fixed_cost(cost.id, until) or True,
+                f"{cost.name} ends after {until}.",
             )
             is not None
         )

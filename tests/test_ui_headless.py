@@ -1030,3 +1030,31 @@ def test_ubs_transactions_check_the_year(app, tmp_path: Path) -> None:
     steps = context.read(lambda r: month_checklist(r, Month(2026, 12), date(2026, 12, 18)))
     [step] = [s for s in steps if s.key == "ubs_transactions"]
     assert step.status == "done"
+
+
+def test_fixed_cost_dialogs_read_the_months_typed(app) -> None:
+    from money_man.ui.fixed_costs_view import add_dialog, end_dialog
+
+    context, page, _ = app
+    add_dialog(context, Month(2026, 12))
+    form = page.open_alert
+    assert find(form, ft.TextField, "First month paid (YYYY-MM)").value == "2026-12"
+    find(form, ft.TextField, "Name (e.g. Rent, Basic health insurance)").value = "Rent"
+    find(form, ft.TextField, "Amount each time (CHF)").value = "2000"
+    find(form, ft.TextField, "Last month (YYYY-MM, blank: still running)").value = "2026-13"
+    press(find(form, ft.FilledButton, "Save"))
+    assert "'2026-13' is not a month" in page.last_message and page.open_alerts
+    find(form, ft.TextField, "Last month (YYYY-MM, blank: still running)").value = ""
+    press(find(form, ft.FilledButton, "Save"))
+    assert page.last_message == "Rent added."
+    [rent] = context.read(lambda r: r.fixed_costs())
+    assert rent.start_month == Month(2026, 12) and rent.end_month is None
+
+    end_dialog(context, rent, Month(2027, 3))
+    form = page.open_alert
+    field = find(form, ft.TextField, "Last month paid (YYYY-MM)")
+    assert field.value == "2027-03"
+    field.value = " 2027-06 "
+    press(find(form, ft.FilledButton, "Save"))
+    assert page.last_message == "Rent ends after 2027-06."
+    assert context.read(lambda r: r.fixed_costs())[0].end_month == Month(2027, 6)

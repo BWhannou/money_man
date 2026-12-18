@@ -60,7 +60,7 @@ def test_plan_before_the_year(repo) -> None:
     plans = {p.goal_id: p for p in make_plans(repository, 2027, TODAY)}
     assert set(plans) == {nw, inv, given}  # a monthly goal needs no plan
     for plan in plans.values():
-        assert plan.months == tuple(f"2027-{m:02d}" for m in range(1, 13))
+        assert plan.months == tuple(Month(2027, m) for m in range(1, 13))
         assert plan.start_change_minor == 0 and plan.from_date == date(2026, 11, 30)
     assert plans[nw].saved_path is not None and plans[given].linear
     assert make_plans(repository, 2027, TODAY) == []  # already planned
@@ -71,7 +71,7 @@ def test_plan_before_the_year(repo) -> None:
     assert lines[nw].expected_change == 0 and lines[nw].landing is not None
     assert lines[nw].landing.low < lines[nw].landing.base < lines[nw].landing.high
     # The forecast puts 600 a month into pillar 3a, and the surplus into the fund.
-    assert plans[inv].expected_month_end(12000_00, "2027-12") == 12000_00
+    assert plans[inv].expected_month_end(12000_00, Month(2027, 12)) == 12000_00
     assert lines[rate].plan is None and lines[rate].months == ()
 
     # A re-plan during the year keeps the old one and says why.
@@ -90,7 +90,7 @@ def test_plan_during_the_year_and_actual_values(repo) -> None:
     rate = repository.save_goal(yearly_goal("", "Rate", "saving_rate", 2026, 2000))
     plans = {p.goal_id: p for p in make_plans(repository, 2026, TODAY)}
     # Net worth 15'000 on 31 Dec 2025, 102'000 on 30 Nov 2026: 87'000 done when planned.
-    assert plans[nw].start_change_minor == 87000_00 and plans[nw].months == ("2026-12",)
+    assert plans[nw].start_change_minor == 87000_00 and plans[nw].months == (Month(2026, 12),)
 
     board = goal_board(repository, 2026, TODAY)
     assert board.replans == 0  # a first plan made during the year is not a re-plan
@@ -105,7 +105,7 @@ def test_plan_during_the_year_and_actual_values(repo) -> None:
     assert lines[inv].needed_this_month == 0
     # The saving rate of each month with a payslip: January to November.
     months = lines[rate].months
-    assert [m for m, _ in months] == [f"2026-{m:02d}" for m in range(1, 12)]
+    assert [m for m, _ in months] == [Month(2026, m) for m in range(1, 12)]
     assert all(v is not None and v > 0 for _, v in months)
 
 
@@ -170,7 +170,7 @@ def test_spending_cap_on_the_card_total(repo) -> None:
     line = next(g for g in goal_board(repository, 2026, TODAY).lines if g.goal.id == goal)
     # No card statement in the fixture: 0 a month, while all spending holds the rent.
     assert all(v == 0 for _, v in line.months)
-    assert actuals.spent("2026-03", None) == 2000_00
+    assert actuals.spent(Month(2026, 3), None) == 2000_00
 
 
 def test_money_invested_into_one_account(repo) -> None:
@@ -207,7 +207,7 @@ def test_plan_follows_one_account_and_updates_before_the_year(repo) -> None:
     assert goals[p3].account_id == ids["p3"]
     plans = {p.goal_id: p for p in make_plans(repository, 2027, TODAY)}
     # 600 every month into pillar 3a: a straight path; the fund gets the surplus.
-    assert plans[p3].expected_month_end(7200_00, "2027-06") == 3600_00
+    assert plans[p3].expected_month_end(7200_00, Month(2027, 6)) == 3600_00
     assert plans[p3].shares != plans[fund].shares
 
     # Before 1 January the plan is updated, not re-planned.
@@ -244,8 +244,8 @@ def test_goals_on_the_shares_of_after_tax_income(repo) -> None:
     lines = {line.goal.id: line for line in goal_board(repository, 2026, TODAY).lines}
     # Each month: pension 400 + equity 300 + pillar 3a 600 of 6'700 after-tax income (19.4 %)
     # and rent 2'000 (29.9 %); February's bonus month is lower.
-    assert lines[invest].months[0] == ("2026-01", 1940)
-    assert lines[spend].months[0] == ("2026-01", 2985)
+    assert lines[invest].months[0] == (Month(2026, 1), 1940)
+    assert lines[spend].months[0] == (Month(2026, 1), 2985)
     assert lines[invest].status == "reached" and lines[spend].status == "reached"
     assert lines[spend].goal.reached(2985) and not lines[spend].goal.reached(9500)
 
@@ -328,3 +328,15 @@ def test_the_card_and_the_fixed_costs_fold_their_categories(repo) -> None:
         head.on_click(None)
         assert inside.visible
     assert len(redrawn) == len(folds)
+
+
+def test_monthly_goal_details_name_each_month(repo) -> None:
+    from dataclasses import replace
+
+    from money_man.ui.goals_page import _monthly_details
+
+    repository, _ = repo
+    rate = repository.save_goal(yearly_goal("", "Rate", "saving_rate", 2026, 2000))
+    line = next(x for x in goal_board(repository, 2026, TODAY).lines if x.goal.id == rate)
+    shown = _monthly_details(replace(line, months=((Month(2026, 1), None), *line.months[1:])))
+    assert shown[0].startswith("01 - · 02 ")

@@ -132,7 +132,7 @@ def test_a_tick_closes_a_step_and_can_be_undone(repo) -> None:
 def test_cash_step_asks_for_a_top_up_below_the_reserve(repo) -> None:
     repository, ids = repo
     repository.set_balance(date(2026, 12, 15), ids["cash"], 500_00)
-    repository.add_fixed_cost("Rent", SPENDING, "Housing", 2_000_00, "monthly", "2026-01")
+    repository.add_fixed_cost("Rent", SPENDING, "Housing", 2_000_00, "monthly", Month(2026, 1))
     step = steps(repository)["cash"]
     assert step.status == TODO
     assert step.detail.startswith("Top up") and " now:" in step.detail
@@ -141,7 +141,7 @@ def test_cash_step_asks_for_a_top_up_below_the_reserve(repo) -> None:
 def test_cash_step_points_to_the_transfer_to_investments(repo) -> None:
     repository, _ = repo
     repository.add_fixed_cost(
-        "Rent", SPENDING, "Housing", 2_000_00, "monthly", "2026-01", day_of_month=1
+        "Rent", SPENDING, "Housing", 2_000_00, "monthly", Month(2026, 1), day_of_month=1
     )
     repository.commit_payslips([_slip("2026-11", 25)])
     step = steps(repository)["cash"]

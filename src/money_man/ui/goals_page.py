@@ -279,9 +279,11 @@ def _monthly_details(line: GoalLine) -> list[str]:
     parts = []
     for month, value in line.months:
         if value is None:
-            parts.append(f"{month[5:]} -")
+            parts.append(f"{month.number:02d} -")
         else:
-            parts.append(f"{month[5:]} {_value(goal, value)} {'✓' if goal.reached(value) else '✗'}")
+            parts.append(
+                f"{month.number:02d} {_value(goal, value)} {'✓' if goal.reached(value) else '✗'}"
+            )
     texts = [" · ".join(parts) if parts else "no complete month yet"]
     if line.year_value is not None:
         label = "year so far" if goal.metric in RATE_METRICS else "monthly average"

@@ -12,6 +12,7 @@ from money_man.engine.fixed_costs import SPENDING
 from money_man.engine.forecast import AccountState, Assumptions, ForecastInputs
 from money_man.engine.forecast_runs import RUN_MONTHS, ForecastRun, make_run
 from money_man.models.account import AccountSide
+from money_man.models.month import Month
 from money_man.services.forecast import record_forecast_run
 
 TODAY = date(2026, 12, 16)
@@ -67,7 +68,7 @@ def test_a_run_per_balance_sheet_frozen_once_a_newer_one_exists(repo) -> None:
 
     # December's update: a second run; November's stays as made, even when the inputs change.
     repository.set_balance(date(2026, 12, 15), cash, 22_000_00)
-    repository.add_fixed_cost("Rent", SPENDING, "Housing", 2_000_00, "monthly", "2026-01")
+    repository.add_fixed_cost("Rent", SPENDING, "Housing", 2_000_00, "monthly", Month(2026, 1))
     assert record_forecast_run(repository, TODAY) == date(2026, 12, 15)
     runs = repository.forecast_runs()
     assert [r.snapshot_date for r in runs] == [date(2026, 11, 30), date(2026, 12, 15)]

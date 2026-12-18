@@ -79,12 +79,12 @@ def repo(tmp_path: Path):
 
 
 def test_fixed_costs_are_stored_changed_and_ended(repo: Repository) -> None:
-    rent = repo.add_fixed_cost("Rent", "spending", "Housing", 2000_00, "monthly", "2026-01")
-    repo.add_fixed_cost("Charges", "spending", "Housing", 250_00, "monthly", "2026-01")
-    repo.add_fixed_cost("Health", "spending", "Health insurance", 450_00, "monthly", "2026-01")
-    repo.add_fixed_cost("Tax instalment", "tax", "Housing", 1200_00, "monthly", "2026-10")
-    repo.add_fixed_cost("Pillar 3a", "saving", None, 7258_00, "yearly", "2026-12")
-    newer = repo.change_fixed_cost(rent, "2026-07", 2100_00)
+    rent = repo.add_fixed_cost("Rent", "spending", "Housing", 2000_00, "monthly", Month(2026, 1))
+    repo.add_fixed_cost("Charges", "spending", "Housing", 250_00, "monthly", Month(2026, 1))
+    repo.add_fixed_cost("Health", "spending", "Health insurance", 450_00, "monthly", Month(2026, 1))
+    repo.add_fixed_cost("Tax instalment", "tax", "Housing", 1200_00, "monthly", Month(2026, 10))
+    repo.add_fixed_cost("Pillar 3a", "saving", None, 7258_00, "yearly", Month(2026, 12))
+    newer = repo.change_fixed_cost(rent, Month(2026, 7), 2100_00)
     rents = [c for c in repo.fixed_costs() if c.name == "Rent"]
     assert [(c.amount_minor, c.start_month, c.end_month) for c in rents] == [
         (2000_00, M("2026-01"), M("2026-06")),
@@ -101,36 +101,32 @@ def test_fixed_costs_are_stored_changed_and_ended(repo: Repository) -> None:
     assert (december.fixed_investing_minor, december.fixed_saving_minor) == (7258_00, 0)
     assert [c.category for c in repo.fixed_costs() if c.kind != "spending"] == [None, None]
 
-    repo.end_fixed_cost(newer, "2026-12")
+    repo.end_fixed_cost(newer, Month(2026, 12))
     assert dict(month_inputs(repo, M("2027-01")).fixed)["Housing"] == 250_00
     with pytest.raises(RefusedChangeError, match="delete it"):
-        repo.end_fixed_cost(newer, "2026-05")
-    with pytest.raises(RefusedChangeError, match="not a month"):
-        repo.add_fixed_cost("Phone", "spending", "Telecom", 80_00, "monthly", "2026-13")
+        repo.end_fixed_cost(newer, Month(2026, 5))
     with pytest.raises(RefusedChangeError, match="positive"):
-        repo.add_fixed_cost("Phone", "spending", "Telecom", 0, "monthly", "2026-01")
+        repo.add_fixed_cost("Phone", "spending", "Telecom", 0, "monthly", Month(2026, 1))
     with pytest.raises(RefusedChangeError, match="category"):
-        repo.add_fixed_cost("Phone", "spending", None, 80_00, "monthly", "2026-01")
+        repo.add_fixed_cost("Phone", "spending", None, 80_00, "monthly", Month(2026, 1))
     repo.delete_fixed_cost(newer)
     assert len(repo.fixed_costs()) == 5
 
 
 def test_the_first_month_can_be_moved(repo: Repository) -> None:
-    pillar = repo.add_fixed_cost("Pillar 3a", "saving", None, 400_00, "monthly", "2027-01")
-    repo.set_fixed_cost_start(pillar, "2026-12")
+    pillar = repo.add_fixed_cost("Pillar 3a", "saving", None, 400_00, "monthly", Month(2027, 1))
+    repo.set_fixed_cost_start(pillar, Month(2026, 12))
     [cost] = repo.fixed_costs()
     assert cost.start_month == M("2026-12") and cost.due(M("2026-12"))
-    with pytest.raises(RefusedChangeError, match="not a month"):
-        repo.set_fixed_cost_start(pillar, "2026-13")
 
     # After a new amount, the later line cannot start inside the earlier one.
-    later = repo.change_fixed_cost(pillar, "2027-06", 500_00)
+    later = repo.change_fixed_cost(pillar, Month(2027, 6), 500_00)
     with pytest.raises(RefusedChangeError, match="runs until 2027-05"):
-        repo.set_fixed_cost_start(later, "2027-04")
-    repo.set_fixed_cost_start(later, "2027-07")  # a gap is allowed
-    repo.end_fixed_cost(later, "2027-12")
+        repo.set_fixed_cost_start(later, Month(2027, 4))
+    repo.set_fixed_cost_start(later, Month(2027, 7))  # a gap is allowed
+    repo.end_fixed_cost(later, Month(2027, 12))
     with pytest.raises(RefusedChangeError, match="ends in 2027-12"):
-        repo.set_fixed_cost_start(later, "2028-01")
+        repo.set_fixed_cost_start(later, Month(2028, 1))
 
 
 def test_fixed_costs_on_the_budget_screen(app) -> None:  # noqa: F811
@@ -174,20 +170,24 @@ def test_costs_not_running_are_folded_away(app) -> None:  # noqa: F811
     context, _, _ = app
     context.change(
         lambda r: (
-            r.add_fixed_cost("Old gym", "spending", "Other insurance", 80_00, "monthly", "2020-01")
+            r.add_fixed_cost(
+                "Old gym", "spending", "Other insurance", 80_00, "monthly", Month(2020, 1)
+            )
             and r.end_fixed_cost(
-                next(c.id for c in r.fixed_costs() if c.name == "Old gym"), "2020-12"
+                next(c.id for c in r.fixed_costs() if c.name == "Old gym"), Month(2020, 12)
             )
         ),
         "",
     )
     context.change(
-        lambda r: r.add_fixed_cost("Rent", "spending", "Housing", 2000_00, "monthly", "2020-01"),
+        lambda r: r.add_fixed_cost(
+            "Rent", "spending", "Housing", 2000_00, "monthly", Month(2020, 1)
+        ),
         "",
     )
     context.change(
         lambda r: r.add_fixed_cost(
-            "New gym", "spending", "Other insurance", 90_00, "monthly", "2099-01"
+            "New gym", "spending", "Other insurance", 90_00, "monthly", Month(2099, 1)
         ),
         "",
     )

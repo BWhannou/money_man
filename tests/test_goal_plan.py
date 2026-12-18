@@ -15,6 +15,7 @@ from money_man.engine.goal_plan import (
     straight_plan,
     year_months,
 )
+from money_man.models.month import Month
 
 MONTHS = year_months(2027)
 
@@ -49,13 +50,13 @@ def test_a_small_step_back_is_kept_and_a_debt_falls() -> None:
 
 
 def test_plan_made_before_the_year() -> None:
-    path = [("2026-12", 999)] + [(m, 100 * (i + 1)) for i, m in enumerate(MONTHS)]
+    path = [("2026-12", 999)] + [(str(m), 100 * (i + 1)) for i, m in enumerate(MONTHS)]
     plan = make_plan("g", 2027, date(2026, 12, 20), date(2026, 12, 15), 0, path, 1)
     assert plan.months == tuple(MONTHS)  # December 2026 is the run-up only
     target = 24000_00
-    assert plan.expected_month_end(target, "2027-06") == 12000_00
-    assert plan.expected_month_end(target, "2027-12") == target
-    assert plan.expected_month_end(target, "2026-12") == 0
+    assert plan.expected_month_end(target, Month(2027, 6)) == 12000_00
+    assert plan.expected_month_end(target, Month(2027, 12)) == target
+    assert plan.expected_month_end(target, Month(2026, 12)) == 0
     # Mid-month: between the two month-ends, by day (June: 30 days).
     assert plan.expected_on(target, date(2027, 7, 15)) == 12000_00 + round(2000_00 * 15 / 31)
     assert plan.expected_on(target, date(2026, 12, 31)) == 0
@@ -63,26 +64,26 @@ def test_plan_made_before_the_year() -> None:
 
 def test_plan_made_during_the_year_keeps_what_is_done() -> None:
     # Made on 15 May: 10'000 done; the forecast adds the same each month from June.
-    path = [(m, 1000 * (i + 1)) for i, m in enumerate(MONTHS[5:])]
+    path = [(str(m), 1000 * (i + 1)) for i, m in enumerate(MONTHS[5:])]
     plan = make_plan("g", 2027, date(2027, 5, 16), date(2027, 5, 15), 10000_00, path, 1)
     assert plan.months == tuple(MONTHS[5:])
     target = 31000_00  # 21'000 left over 7 months: 3'000 a month
-    assert plan.expected_month_end(target, "2027-03") == 10000_00
-    assert plan.expected_month_end(target, "2027-05") == 10000_00
-    assert plan.expected_month_end(target, "2027-06") == 13000_00
-    assert plan.expected_month_end(target, "2027-12") == target
+    assert plan.expected_month_end(target, Month(2027, 3)) == 10000_00
+    assert plan.expected_month_end(target, Month(2027, 5)) == 10000_00
+    assert plan.expected_month_end(target, Month(2027, 6)) == 13000_00
+    assert plan.expected_month_end(target, Month(2027, 12)) == target
     assert plan.expected_on(target, date(2027, 5, 10)) == 10000_00
     # The target edited later: the shape stays, the amounts follow.
-    assert plan.expected_month_end(38000_00, "2027-06") == 14000_00
+    assert plan.expected_month_end(38000_00, Month(2027, 6)) == 14000_00
 
 
 def test_straight_plan_and_saved_path() -> None:
     plan = straight_plan("g", 2027, date(2026, 12, 20), date(2026, 12, 15), 0)
-    assert plan.linear and plan.expected_month_end(1200_00, "2027-01") == 100_00
-    path = [(m, 0) for m in MONTHS]
+    assert plan.linear and plan.expected_month_end(1200_00, Month(2027, 1)) == 100_00
+    path = [(str(m), 0) for m in MONTHS]
     plan = make_plan("g", 2027, date(2026, 12, 20), date(2026, 12, 15), 0, path, 1, list(range(12)))
     assert plan.linear  # flat forecast: a straight line
-    assert plan.expected_saved("2027-03") == 2 and plan.expected_saved("2026-12") == 0
+    assert plan.expected_saved(Month(2027, 3)) == 2 and plan.expected_saved(Month(2026, 12)) == 0
 
 
 def test_status_bands() -> None:

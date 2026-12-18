@@ -27,14 +27,6 @@ def _day_ok(day: int) -> None:
         raise RefusedChangeError("The day of the month is between 1 and 31.")
 
 
-def _month(text: str) -> Month:
-    """A month typed as YYYY-MM; refused otherwise."""
-    try:
-        return Month.parse(text)
-    except ValueError as error:
-        raise RefusedChangeError(str(error)) from None
-
-
 class IncomeMixin:
     database: Database
     connection: sqlite3.Connection
@@ -183,8 +175,8 @@ class IncomeMixin:
         category: str | None,
         amount_minor: int,
         frequency: str,
-        start_month: str,
-        end_month: str | None = None,
+        start_month: Month,
+        end_month: Month | None = None,
         day_of_month: int = 1,
         target_account_id: str | None = None,
     ) -> str:
@@ -201,8 +193,7 @@ class IncomeMixin:
             raise RefusedChangeError(f"Unknown frequency {frequency!r}.")
         if amount_minor <= 0:
             raise RefusedChangeError("The amount must be positive.")
-        first = _month(start_month)
-        if end_month and _month(end_month) < first:
+        if end_month and end_month < start_month:
             raise RefusedChangeError("The last month is before the first.")
         _day_ok(day_of_month)
         if kind != SAVING:
@@ -220,8 +211,8 @@ class IncomeMixin:
                     category,
                     amount_minor,
                     frequency,
-                    start_month,
-                    end_month,
+                    str(start_month),
+                    str(end_month) if end_month else None,
                     day_of_month,
                     target_account_id,
                 ),
@@ -234,10 +225,9 @@ class IncomeMixin:
             raise RefusedChangeError("Unknown fixed cost.")
         return found[0]
 
-    def change_fixed_cost(self, cost_id: str, from_month: str, amount_minor: int) -> str:
-        """A new amount from ``from_month``: the old one stays for the months before."""
+    def change_fixed_cost(self, cost_id: str, start: Month, amount_minor: int) -> str:
+        """A new amount from ``start``: the old one stays for the months before."""
         cost = self._fixed_cost(cost_id)
-        start = _month(from_month)
         if start <= cost.start_month:
             if amount_minor <= 0:
                 raise RefusedChangeError("The amount must be positive.")
@@ -254,19 +244,18 @@ class IncomeMixin:
             cost.category,
             amount_minor,
             cost.frequency,
-            str(start),
-            str(cost.end_month) if cost.end_month else None,
+            start,
+            cost.end_month,
             cost.day_of_month,
             cost.target_account_id,
         )
-        self.end_fixed_cost(cost_id, str(start - 1))
+        self.end_fixed_cost(cost_id, start - 1)
         return new_id
 
-    def set_fixed_cost_start(self, cost_id: str, start_month: str) -> None:
+    def set_fixed_cost_start(self, cost_id: str, start: Month) -> None:
         """The first month it is paid. Refused if it would overlap an earlier amount of the
         same cost (a "New amount" splits a cost into consecutive lines of the same name)."""
         cost = self._fixed_cost(cost_id)
-        start = _month(start_month)
         if cost.end_month and start > cost.end_month:
             raise RefusedChangeError(
                 f"It ends in {cost.end_month}: the first month must be before."
@@ -286,9 +275,8 @@ class IncomeMixin:
                 "UPDATE fixed_costs SET start_month = ? WHERE id = ?", (str(start), cost_id)
             )
 
-    def end_fixed_cost(self, cost_id: str, last_month: str) -> None:
+    def end_fixed_cost(self, cost_id: str, last: Month) -> None:
         cost = self._fixed_cost(cost_id)
-        last = _month(last_month)
         if last < cost.start_month:
             raise RefusedChangeError(
                 f"It starts in {cost.start_month}: delete it instead of ending it."

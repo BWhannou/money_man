@@ -25,15 +25,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
-from ..models.month import Month, month_text
+from ..models.month import Month
 
 BACKWARDS_LIMIT = 0.10
 DEFAULT_TOLERANCE = 0.02  # of the year's target change: within it, on track
 AHEAD, ON_TRACK, BEHIND, REACHED = "ahead", "on track", "behind", "reached"
 
 
-def year_months(year: int) -> list[str]:
-    return [str(m) for m in Month(year, 1).until(Month(year, 12))]
+def year_months(year: int) -> list[Month]:
+    return list(Month(year, 1).until(Month(year, 12)))
 
 
 def shares(path: Sequence[int], direction: int) -> tuple[tuple[float, ...], bool]:
@@ -63,16 +63,16 @@ class Plan:
     made_on: date
     from_date: date  # the balance sheet the plan starts from
     start_change_minor: int
-    months: tuple[str, ...]  # the year's month-ends after from_date's month
+    months: tuple[Month, ...]  # the year's month-ends after from_date's month
     shares: tuple[float, ...]
     saved_path: tuple[int, ...] | None  # forecast saving since from_date, per month
     linear: bool
     reason: str | None = None  # why it was re-planned
     replans: int = 0  # how many plans of this goal came before
 
-    def expected_month_end(self, target_change: int, month: str) -> int:
-        """The expected change since 1 January at the end of ``month`` (YYYY-MM)."""
-        if month < f"{self.year}-01":
+    def expected_month_end(self, target_change: int, month: Month) -> int:
+        """The expected change since 1 January at the end of ``month``."""
+        if month < Month(self.year, 1):
             return 0
         if month not in self.months:
             if self.months and month > self.months[-1]:
@@ -86,13 +86,12 @@ class Plan:
         """The expected change on ``day``, between the month-ends by day."""
         if day <= self.from_date:
             return self.start_change_minor if day.year == self.year else 0
-        previous = f"{day.year - 1}-12" if day.month == 1 else f"{day.year}-{day.month - 1:02d}"
-        before = self.expected_month_end(target_change, previous)
-        after = self.expected_month_end(target_change, month_text(day))
+        before = self.expected_month_end(target_change, Month.of(day) - 1)
+        after = self.expected_month_end(target_change, Month.of(day))
         days = calendar.monthrange(day.year, day.month)[1]
         return before + round((after - before) * day.day / days)
 
-    def expected_saved(self, month: str) -> int | None:
+    def expected_saved(self, month: Month) -> int | None:
         """The forecast's saving from the plan's start to the end of ``month``."""
         if self.saved_path is None:
             return None
@@ -114,8 +113,12 @@ def make_plan(
 ) -> Plan:
     """A plan from the forecast's path; only the months of ``year`` after from_date's month
     are kept."""
-    first = month_text(from_date)
-    kept = [(i, m, v) for i, (m, v) in enumerate(path) if Month.parse(m).year == year and m > first]
+    first = Month.of(from_date)
+    kept = [
+        (i, month, v)
+        for i, (m, v) in enumerate(path)
+        if (month := Month.parse(m)).year == year and month > first
+    ]
     months = tuple(m for _, m, _ in kept)
     found, linear = shares([v for _, _, v in kept], direction)
     saved = tuple(saved_path[i] for i, _, _ in kept) if saved_path is not None else None
@@ -137,7 +140,7 @@ def straight_plan(
     goal_id: str, year: int, made_on: date, from_date: date, start_change_minor: int
 ) -> Plan:
     """A plan without a forecast shape: a straight line to December (money given)."""
-    first = month_text(from_date)
+    first = Month.of(from_date)
     months = tuple(m for m in year_months(year) if m > first)
     return Plan(
         goal_id,
