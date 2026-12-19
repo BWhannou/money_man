@@ -1,5 +1,6 @@
 """Payslips, SCPI income and the cash flow statement. All data is invented."""
 
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -78,6 +79,37 @@ def test_payslip_parser_reads_only_the_pay_lines() -> None:
     )
     assert buy_in.errors == [] and buy_in.issues == []
     assert (buy_in.equity_minor, buy_in.other_minor) == (1560_00, 0)
+
+
+def test_payslip_recalls_bonus_plan_and_advance_are_counted() -> None:
+    # "*" lines correct an earlier month: added to the line above. "Plan bonus" is pension.
+    text = payslip_text()
+    text = re.sub(
+        r"( +)(Charges sociales\s+)924\.00-\n",
+        lambda m: (
+            f"{m[1]}Plan bonus   100.00-\n{m[1]}{m[2]}1'024.00-\n{m[1]}*  Charges sociales   9.00\n"
+        ),
+        text,
+    )
+    text = re.sub(
+        r"( +)(Indemnit\S+s et retenues\s+3'760\.00-\n)",
+        lambda m: f"{m[1]}{m[2]}{m[1]}*  Indemnit\ufffds et retenues   40.00\n",
+        text,
+    )
+    assert "Plan bonus" in text and "*  Indemnit" in text
+    recalled = parse_payslip(text.replace("3'316.00", "3'265.00"))
+    assert recalled.errors == []
+    assert (recalled.social_minor, recalled.pension_minor) == (1015_00, 600_00)
+    assert recalled.net_pay_minor == 3265_00
+
+    # A final payslip pays only what the advance left: the month's pay adds the advance back.
+    text = payslip_text()
+    final_text = re.sub(
+        r"(Net \S payer\s+)3'316\.00", r"Acompte   3'300.00\n          \g<1>16.00", text
+    )
+    assert "Acompte" in final_text
+    final = parse_payslip(final_text)
+    assert final.errors == [] and final.net_pay_minor == 3316_00
 
 
 def test_payslips_are_stored_and_replaced(tmp_path: Path) -> None:

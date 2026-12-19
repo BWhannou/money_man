@@ -13,7 +13,12 @@ Read from the summary lines (the "Montant" or "Somme" column, a trailing "-" is 
   (the payslip shows the cumulative tax of the year and what was already paid);
 - ``Contribution salaire EP``: the equity-plan contribution (saved: it buys UBS shares);
 - ``Indemnités et retenues``: tax, equity plan and any other item; the rest is ``other``;
-- ``Net à payer`` and its value date.
+- ``Net à payer`` and its value date; on a final payslip that deducts an advance paid
+  earlier in the month (``Acompte``), the advance is added back: the month's pay.
+
+A line marked ``*`` (``Rappel mois précédent(s)``) corrects an earlier month: it is added to
+the line it follows. ``Plan bonus`` (the pension fund's bonus plan) is a pension
+contribution, like ``Plan de rentes``.
 
 The identity gross - social charges - (tax + equity plan + other) = net pay is checked.
 """
@@ -46,12 +51,14 @@ _LABELS = {
     "gross": r"BRUT",
     "social": r"Charges sociales",
     "pension": r"Plan de rentes",
+    "pension_bonus": r"Plan bonus",
     "tax": r"Imp.t . la source(?! pay)",
     "tax_paid": r"Imp.t . la source pay.",
     "equity": r"Contribution salaire EP",
     "equity_cash": r"Contribution Cash A\. EP",  # a cash buy-in into the equity plan
     "withheld": r"Indemnit.s et retenues",
     "net_pay": r"Net . payer",
+    "advance": r"Acompte",
 }
 
 
@@ -84,13 +91,16 @@ def _minor(text: str, sign: str) -> int:
 
 
 def _last_amount(lines: list[str], label: str) -> int | None:
-    pattern = re.compile(rf"^\s*{label}(?=\s|$)", re.IGNORECASE)
+    """The line's amount, with the recall lines (``*``) of the same label added; None when
+    the label is not there."""
+    pattern = re.compile(rf"^\s*(\*\s*)?{label}(?=\s|$)", re.IGNORECASE)
+    total = None
     for line in lines:
         if pattern.search(line):
             amounts = _AMOUNT.findall(line)
             if amounts:
-                return _minor(*amounts[-1])
-    return None
+                total = (total or 0) + _minor(*amounts[-1])
+    return total
 
 
 def parse_payslip(text: str) -> Payslip:
@@ -120,12 +130,12 @@ def parse_payslip(text: str) -> Payslip:
         return slip
     slip.gross_minor = found["gross"] or 0
     slip.social_minor = -(found["social"] or 0)
-    slip.pension_minor = -(found["pension"] or 0)
+    slip.pension_minor = -(found["pension"] or 0) - (found["pension_bonus"] or 0)
     slip.tax_minor = -(found["tax"] or 0) - (found["tax_paid"] or 0)
     slip.equity_minor = -(found["equity"] or 0) - (found["equity_cash"] or 0)
     withheld = -(found["withheld"] or 0)
     slip.other_minor = withheld - slip.tax_minor - slip.equity_minor
-    slip.net_pay_minor = found["net_pay"] or 0
+    slip.net_pay_minor = (found["net_pay"] or 0) + (found["advance"] or 0)
     value = re.search(r"Valeur\s+(\d{2})\.(\d{2})\.(\d{4})", "\n".join(body))
     if value:
         slip.pay_date = date(int(value.group(3)), int(value.group(2)), int(value.group(1)))
