@@ -98,6 +98,9 @@ def year_check(
     for f in repository.account_flows():
         if f.flow_minor:
             flows.setdefault(f.account_id, []).append((f.flow_date, f.flow_minor))
+    trades: dict[str, list[tuple[date, int]]] = {}
+    for t in repository.list_trades():
+        trades.setdefault(t.account_id, []).append((t.trade_date, t.cash_minor))
     periods: dict[str, list[tuple[date, date]]] = {}
     for p in repository.flow_periods():
         periods.setdefault(p.account_id, []).append((p.start, p.end))
@@ -122,6 +125,7 @@ def year_check(
             periods.get(account_id, ()),
             recorded.get(account_id, ()),
             account_id in losses,
+            trades.get(account_id, ()),
         )
         for account_id in values
     ]

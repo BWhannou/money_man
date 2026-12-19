@@ -6,7 +6,17 @@ from typing import Any
 
 import flet as ft
 
-from ..checklist import CHECK, DONE, TODO, WAITING, Step, month_checklist, set_tick
+from ..checklist import (
+    CHECK,
+    DONE,
+    SUGGESTED,
+    TODO,
+    WAITING,
+    Step,
+    month_checklist,
+    progress,
+    set_tick,
+)
 from ..models.month import Month
 from .overview import GRID, TEXT_PRIMARY, TEXT_SECONDARY
 from .shell import AppContext, dropdown, heading, note
@@ -17,6 +27,7 @@ STATUS_LOOK = {  # icon, colour, label (the label carries the meaning, not the c
     TODO: (ft.Icons.RADIO_BUTTON_UNCHECKED, "#b3261e", "To do"),
     WAITING: (ft.Icons.SCHEDULE, "#8c8c8c", "Not due yet"),
     CHECK: (ft.Icons.CHECK_BOX_OUTLINE_BLANK, "#257de0", "Tick when done"),
+    SUGGESTED: (ft.Icons.LIGHTBULB_OUTLINE, "#8a6d00", "Suggestion, not required"),
 }
 
 
@@ -39,17 +50,16 @@ def checklist_page(ctx: AppContext) -> list[ft.Control]:
 
     picker = dropdown("Month", [(m, m) for m in months], month, 160)
     picker.on_select = choose
-    done = sum(1 for s in steps if s.status == DONE)
-    open_now = [s for s in steps if s.status in (TODO, CHECK)]
+    done, tasks, left = progress(steps)  # a suggestion is not a task
     summary = (
-        f"{done} of {len(steps)} done."
-        + (f" {len(open_now)} left now." if open_now else " Nothing left for now.")
+        f"{done} of {tasks} done."
+        + (f" {left} left now." if left else " Nothing left for now.")
         + (" Do the whole routine on the same day: the balance sheet takes that day's date.")
     )
     controls: list[ft.Control] = [
         heading("This month"),
         ft.Row(
-            [picker, ft.ProgressBar(value=done / len(steps) if steps else 0, width=260)],
+            [picker, ft.ProgressBar(value=done / tasks if tasks else 0, width=260)],
             spacing=16,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         ),

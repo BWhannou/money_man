@@ -179,7 +179,10 @@ without a position. A trade recorded in the app in the list's last 7 days that t
 has not booked yet is listed as pending and kept, never removed. The preview and the
 account's Trades section net the trades per day.
 
-The Overview checks the year account by account: investment accounts with their lists;
+The Overview checks the year account by account: investment accounts with their lists
+(imported yearly, a list keeps checking the windows that end up to a year after its last
+day, the trades recorded in the app covering the time since; a trade of its last 7 days
+that the bank has not booked yet counts too);
 the others (pension, 3a, the equity plan, real estate, loans) with what the app records
 of the money put in (payslips and the employer's part, standing orders, vested shares less
 sales, the loan schedule, transfers). "Count as a loss" on an account's row (a

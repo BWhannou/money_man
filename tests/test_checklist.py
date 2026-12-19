@@ -6,7 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from money_man.checklist import CHECK, DONE, TODO, WAITING, month_checklist, set_tick
+from money_man.checklist import (
+    CHECK,
+    DONE,
+    SUGGESTED,
+    TODO,
+    WAITING,
+    month_checklist,
+    progress,
+    set_tick,
+)
 from money_man.data.database import Database
 from money_man.data.income_import import IncomeReceipt
 from money_man.data.payslip_import import Payslip
@@ -134,7 +143,7 @@ def test_cash_step_asks_for_a_top_up_below_the_reserve(repo) -> None:
     repository.set_balance(date(2026, 12, 15), ids["cash"], 500_00)
     repository.add_fixed_cost("Rent", SPENDING, "Housing", 2_000_00, "monthly", Month(2026, 1))
     step = steps(repository)["cash"]
-    assert step.status == TODO
+    assert step.status == SUGGESTED  # advice: it does not block the month
     assert step.detail.startswith("Top up") and " now:" in step.detail
 
 
@@ -146,5 +155,17 @@ def test_cash_step_points_to_the_transfer_to_investments(repo) -> None:
     repository.commit_payslips([_slip("2026-11", 25)])
     step = steps(repository)["cash"]
     # 20'000 in cash against a reserve of about 2'000: money to move out.
-    assert step.status in (TODO, WAITING)
+    assert step.status in (SUGGESTED, WAITING)
     assert "to investments on" in step.detail
+
+
+def test_a_suggestion_does_not_count_as_left(repo) -> None:
+    repository, ids = repo
+    repository.set_balance(date(2026, 12, 15), ids["cash"], 500_00)
+    repository.add_fixed_cost("Rent", SPENDING, "Housing", 2_000_00, "monthly", Month(2026, 1))
+    found = month_checklist(repository, MONTH, TODAY)
+    assert any(s.status == SUGGESTED for s in found)
+    done, total, left = progress(found)
+    assert total == len(found) - 1  # the cash suggestion is not a task
+    assert left == sum(1 for s in found if s.status in (TODO, CHECK))
+    assert done == sum(1 for s in found if s.status == DONE)

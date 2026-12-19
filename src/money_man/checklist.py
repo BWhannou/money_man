@@ -5,7 +5,9 @@ Statuses:
 - ``done``: the app sees it done, or it was ticked;
 - ``todo``: to do now;
 - ``waiting``: not due yet (the payslip before payday, a transfer planned later in the month);
-- ``check``: the app cannot see it; tick it when done.
+- ``check``: the app cannot see it; tick it when done;
+- ``suggested``: advice, not a task (the cash step: top up, or move the surplus): it never
+  counts as left to do, and the month can be done without it.
 
 Ticks are kept per month in the setting ``checklist.YYYY-MM`` (a JSON list of step keys).
 A tick also marks a step the app sees as not done (e.g. no SCPI distribution this quarter).
@@ -22,7 +24,7 @@ from .models.month import Month
 from .services.cash_projection import cash_projection, projection_account
 from .ui.overview_model import format_chf
 
-DONE, TODO, WAITING, CHECK = "done", "todo", "waiting", "check"
+DONE, TODO, WAITING, CHECK, SUGGESTED = "done", "todo", "waiting", "check", "suggested"
 PRICE_GRACE_DAYS = 4  # a close up to 4 days before the month counts (weekend, holidays)
 EQUITY_FORMAT = "ubs_equity_plan"
 
@@ -320,7 +322,7 @@ def _cash_step(repository: Repository, month: Month, today: date) -> Step | None
         return Step(
             "cash",
             title,
-            TODO,
+            SUGGESTED,
             f"Top up {format_chf(-free)}{when}: the account falls below its reserve.{stale}",
             "Cash projection",
         )
@@ -341,7 +343,7 @@ def _cash_step(repository: Repository, month: Month, today: date) -> Step | None
             detail += f" Next: {format_chf(-later[0].amount_minor)} on {later[0].day}."
         return Step("cash", title, DONE, detail, "Cash projection")
     first = planned[0]
-    status = WAITING if first.day > today else TODO
+    status = WAITING if first.day > today else SUGGESTED
     return Step(
         "cash",
         title,
@@ -379,6 +381,13 @@ def _plan_next_year(repository: Repository, month: Month) -> Step | None:
             "Goals",
         )
     return Step("plan_next", title, DONE, f"{len(goals)} goal(s) for {year}, planned.", "Goals")
+
+
+def progress(steps: list[Step]) -> tuple[int, int, int]:
+    """(done, tasks, left now): a suggestion is not a task, so it never holds the month."""
+    tasks = [s for s in steps if s.status != SUGGESTED]
+    done = sum(1 for s in tasks if s.status == DONE)
+    return done, len(tasks), sum(1 for s in tasks if s.status in (TODO, CHECK))
 
 
 def month_checklist(repository: Repository, month: Month, today: date | None = None) -> list[Step]:

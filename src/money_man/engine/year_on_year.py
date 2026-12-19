@@ -53,6 +53,9 @@ NO_MARKET_TYPES = frozenset({"cash", "savings", "credit_card"})  # their change 
 LIST_TYPES = frozenset({"investment", "brokerage"})
 IMPORTED = "transaction list"
 NOTHING_RECORDED = "nothing recorded"
+LIST_GRACE_DAYS = 7  # a trade of a list's last days may not be booked by the bank yet
+LIST_VALID_DAYS = 365  # lists are imported yearly: one checks windows up to a year after it
+WITH_TRADES = "transaction list + trades"
 
 
 @dataclass(frozen=True)
@@ -185,6 +188,7 @@ class AccountYear:
     # What the app records of the money put in: (day, amount, source), e.g. "payslips".
     recorded: Sequence[tuple[date, int, str]] = ()
     loss: bool = False  # marked as a loss on the Overview
+    trades: Sequence[tuple[date, int]] = ()  # recorded in the app: (day, + bought / - sold)
 
 
 def check_year(accounts: Iterable[AccountYear], start: date, end: date) -> YearCheck:
@@ -196,10 +200,32 @@ def check_year(accounts: Iterable[AccountYear], start: date, end: date) -> YearC
         first, last = a.values.get(start, 0), a.values.get(end, 0)
         if a.account_type in NO_MARKET_TYPES or (first == 0 and last == 0):
             continue
-        if any(p_start <= start and end <= p_end for p_start, p_end in a.periods):
-            money_in = sum(amount for day, amount in a.flows if start < day <= end)
+        # Lists are imported once a year: one keeps checking the windows that end up to a
+        # year after it, the trades recorded in the app filling the time since (a list of
+        # 18.12.2026 checks to 18.12.2027). A trade of the list's last days that the bank
+        # has not booked yet (no flow of that amount near it) counts too.
+        covering = [
+            p_end
+            for p_start, p_end in a.periods
+            if p_start <= start and (end - p_end).days <= LIST_VALID_DAYS
+        ]
+        if covering:
+            listed_to = min(max(covering), end)
+            money_in = sum(amount for day, amount in a.flows if start < day <= listed_to)
+            gap = [amount for day, amount in a.trades if listed_to < day <= end]
+            gap += [
+                amount
+                for day, amount in a.trades
+                if (listed_to - day).days < LIST_GRACE_DAYS
+                and start < day <= listed_to
+                and not any(
+                    amount == flow and abs((booked - day).days) <= LIST_GRACE_DAYS
+                    for booked, flow in a.flows
+                )
+            ]
+            source = WITH_TRADES if gap else IMPORTED
             checked.append(
-                AccountCheck(a.account_id, a.name, first, last, money_in, IMPORTED, a.loss)
+                AccountCheck(a.account_id, a.name, first, last, money_in + sum(gap), source, a.loss)
             )
             continue
         if a.account_type in LIST_TYPES:

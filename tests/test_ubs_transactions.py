@@ -14,7 +14,7 @@ from money_man.data.ubs_transactions_import import (
     OTHER,
     parse_ubs_transactions,
 )
-from money_man.engine.year_on_year import AccountYear, check_year
+from money_man.engine.year_on_year import AccountYear, YearCheck, check_year
 from money_man.models.account import AccountSide
 from money_man.services.year_check import year_check
 
@@ -321,3 +321,38 @@ def test_dollar_amounts_and_average_prices_are_read_in_francs() -> None:
     assert (chf.units, chf.amount_minor) == (Decimal(145), 4989_45)
     assert dividend.kind == DISTRIBUTION and dividend.amount_minor == 85_10
     assert export.errors == ["Line 5: an amount in USD without a rate."]
+
+
+def test_a_list_ending_a_few_days_short_is_completed_by_the_trades() -> None:
+    start, end = date(2025, 12, 19), date(2026, 12, 19)
+    values = {start: 1000_00, end: 1400_00}
+    flows = [(date(2026, 6, 1), 200_00)]
+    periods = [(date(2025, 1, 1), date(2026, 12, 18))]  # exported the day before
+    trades = [(date(2026, 6, 1), 200_00), (date(2026, 12, 19), 100_00)]  # one after the list
+    fund = AccountYear("f", "Fund", "investment", values, flows, periods, trades=trades)
+    [checked] = check_year([fund], start, end).accounts
+    assert checked.money_in_minor == 300_00  # the list's 200 + the trade of 19.12
+    assert (checked.market_minor, checked.source) == (100_00, "transaction list + trades")
+
+    def window_to(day: date) -> YearCheck:
+        before = date(day.year - 1, day.month, day.day)
+        periods = [(date(2025, 1, 1), date(2026, 12, 18))]  # the list of 18.12.2026
+        values = {before: 1000_00, day: 1400_00}
+        fund = AccountYear("f", "Fund", "investment", values, flows, periods, trades=trades)
+        return check_year([fund], before, day)
+
+    # imported yearly: it checks the windows up to 18.12.2027, not the one after
+    assert window_to(date(2027, 12, 18)).complete
+    late = window_to(date(2027, 12, 19))
+    assert late.unchecked == ("Fund",) and not late.accounts
+
+
+def test_a_recent_trade_the_bank_has_not_booked_counts_in_the_year() -> None:
+    start, end = date(2025, 12, 19), date(2026, 12, 18)
+    values = {start: 1000_00, end: 700_00}
+    flows = [(date(2026, 12, 15), 50_00)]  # a buy of 12.12, booked on 15.12
+    trades = [(date(2026, 12, 12), 50_00), (date(2026, 12, 18), -400_00)]  # the sale: unbooked
+    fund = AccountYear("f", "Fund", "investment", values, flows, [(start, end)], trades=trades)
+    [checked] = check_year([fund], start, end).accounts
+    assert checked.money_in_minor == -350_00  # 50 bought (once), 400 taken out
+    assert checked.market_minor == 50_00 and checked.source == "transaction list + trades"
