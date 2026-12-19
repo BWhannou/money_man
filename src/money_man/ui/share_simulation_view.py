@@ -28,10 +28,20 @@ from .shell import AppContext, dropdown, money_cell, note, subheading
 CUSTOM = "custom"
 RISK_FREE = "risk_free"
 OUTER, INNER, MEDIAN, BREAK_EVEN = "#9fc6f2", "#5a9fe8", "#257de0", "#ec4647"
+LOSS = "#d03b3b"  # the chance of ending below the break-even: red, as the dashed lines
 
 
 def _pct(value: float, digits: int = 0) -> str:
     return f"{value * 100:.{digits}f} %"
+
+
+def _loss_cell(chance: float, width: int) -> ft.Control:
+    """A chance of ending below the break-even, in red."""
+    return ft.Container(
+        ft.Text(_pct(chance), color=LOSS, text_align=ft.TextAlign.RIGHT),
+        width=width,
+        alignment=ft.Alignment.CENTER_RIGHT,
+    )
 
 
 def simulation_section(ctx: AppContext, summary: EquitySummary) -> list[ft.Control]:
@@ -152,8 +162,10 @@ def simulation_section(ctx: AppContext, summary: EquitySummary) -> list[ft.Contr
                     ft.Text(
                         "Chance of a loss at vesting",
                         weight=ft.FontWeight.W_600,
+                        color=LOSS,
                         text_align=ft.TextAlign.RIGHT,
-                        tooltip="The price below the break-even price on the vesting day",
+                        tooltip="The chance that the price ends below the break-even price on "
+                        "the vesting day (a gain: 100 % minus this)",
                     ),
                     width=210,
                     alignment=ft.Alignment.CENTER_RIGHT,
@@ -172,7 +184,7 @@ def simulation_section(ctx: AppContext, summary: EquitySummary) -> list[ft.Contr
                     money_cell(f"{risk.average_price:.2f}", 90),
                     money_cell(f"{risk.break_even:.2f}", 100),
                     money_cell(f"{risk.shares:,.1f}".replace(",", "'"), 140),
-                    money_cell(_pct(risk.chance_loss), 210),
+                    _loss_cell(risk.chance_loss, 210),
                     money_cell(format_chf(round(risk.put_total * 100)), 140),
                 ],
                 spacing=4,
@@ -359,24 +371,28 @@ def _market_rows(
             money_cell("Put, market", 100, bold=True),
             ft.Container(
                 ft.Text(
-                    "Chance (model)",
+                    "Loss chance (model)",
                     weight=ft.FontWeight.W_600,
+                    color=LOSS,
                     text_align=ft.TextAlign.RIGHT,
-                    tooltip="The model's chance of a loss at vesting, with the volatility and "
+                    tooltip="The model's chance of ending below the break-even at vesting, with "
+                    "the volatility and "
                     "the expected return chosen above (with the risk-free rate, it compares "
                     "with the market's)",
                 ),
-                width=115,
+                width=140,
                 alignment=ft.Alignment.CENTER_RIGHT,
             ),
             ft.Container(
                 ft.Text(
-                    "Chance (market)",
+                    "Loss chance (market)",
                     weight=ft.FontWeight.W_600,
+                    color=LOSS,
                     text_align=ft.TextAlign.RIGHT,
-                    tooltip="Risk-neutral: includes the premium paid for insurance",
+                    tooltip="The market's chance of ending below the break-even at vesting. "
+                    "Risk-neutral: includes the premium paid for insurance",
                 ),
-                width=120,
+                width=150,
                 alignment=ft.Alignment.CENTER_RIGHT,
             ),
             money_cell("Listed put", 95, bold=True),
@@ -395,8 +411,8 @@ def _market_rows(
                     money_cell(_pct(m.dividend, 1), 70),
                     money_cell(format_chf(round(model[m.plan_year].put_total * 100)), 90),
                     money_cell(format_chf(round(m.put_total * 100)), 100),
-                    money_cell(_pct(model[m.plan_year].chance_loss), 115),
-                    money_cell(_pct(m.chance_loss), 120),
+                    _loss_cell(model[m.plan_year].chance_loss, 140),
+                    _loss_cell(m.chance_loss, 150),
                     money_cell(f"{m.listed_strike:.2f} at {m.listed_put:.2f}", 95),
                     money_cell(
                         f"{m.contracts} x 100: {format_chf(round(m.contracts_cost * 100))}", 135
