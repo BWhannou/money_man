@@ -8,6 +8,7 @@ from decimal import Decimal
 from ..data.equity_import import INSTRUMENT_ID
 from ..data.portfolio_store import WITHHOLDING_KEY
 from ..data.repository import Repository
+from ..data.ubs_transactions_import import MONEY_IN, MONEY_OUT
 from ..engine.cash_flow_statement import (
     SAVING_ACCOUNT_TYPES,
     PeriodInputs,
@@ -154,13 +155,32 @@ def month_inputs(repository: Repository, month: Month) -> PeriodInputs:
                 continue
             interest += round_to_minor((row.interest + row.insurance) * quote[0])[0]
             principal += round_to_minor(row.principal * quote[0])[0]
-    # A sale of the equity plan's shares is stored as a sale, not a trade: it counts as
-    # one, for what it paid (the shares came in as contributions and vesting).
-    buys = sum(
-        t.cash_minor
-        for t in repository.list_trades()
-        if t.trade_date in month and t.account_id not in saving_ids
-    ) - sum(s.net_minor for s in repository.equity_sales() if s.sale_date in month)
+    # Where the bank's transaction list covers a day, its money in and out is what was
+    # invested; elsewhere, the trades recorded in the app. A sale of the equity plan's
+    # shares is stored as a sale, not a trade: it counts as one, for what it paid (the
+    # shares came in as contributions and vesting).
+    periods = repository.flow_periods()
+
+    def listed(account_id: str, day: date) -> bool:
+        return any(p.account_id == account_id and p.start <= day <= p.end for p in periods)
+
+    buys = (
+        sum(
+            t.cash_minor
+            for t in repository.list_trades()
+            if t.trade_date in month
+            and t.account_id not in saving_ids
+            and not listed(t.account_id, t.trade_date)
+        )
+        + sum(
+            f.amount_minor
+            for f in repository.account_flows()
+            if f.flow_date in month
+            and f.kind in (MONEY_IN, MONEY_OUT)
+            and f.account_id not in saving_ids
+        )
+        - sum(s.net_minor for s in repository.equity_sales() if s.sale_date in month)
+    )
     due = [c for c in repository.fixed_costs() if c.due(month)]
     into_saving = [c for c in due if c.kind == SAVING and c.target_account_id in saving_ids]
     return PeriodInputs(

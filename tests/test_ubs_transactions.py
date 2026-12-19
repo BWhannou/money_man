@@ -356,3 +356,26 @@ def test_a_recent_trade_the_bank_has_not_booked_counts_in_the_year() -> None:
     [checked] = check_year([fund], start, end).accounts
     assert checked.money_in_minor == -350_00  # 50 bought (once), 400 taken out
     assert checked.market_minor == 50_00 and checked.source == "transaction list + trades"
+
+
+def test_the_cash_flow_statement_counts_the_list_where_it_covers_the_month(
+    repo: Repository,
+) -> None:
+    from money_man.models.month import Month
+    from money_man.services.cash_flow import month_inputs
+
+    fund = repo.create_account("Fund", AccountSide.ASSET, "investment", "Investment Accounts")
+    repo.save_position(fund, "LU0000000001", Decimal("10"), 1000_00, "Stocks", name="Fund 01")
+    position = repo.list_positions(fund)[0].id
+    repo.buy_units(position, Decimal("1"), 300_00, date(2025, 11, 10))  # before the list
+    repo.buy_units(position, Decimal("1"), 50_00, date(2026, 1, 22))  # the list has 81.09
+    export = parse_ubs_transactions(EXPORT)
+    assert export.period is not None
+    repo.commit_ubs_transactions("t.csv", [FlowImport(fund, export.portfolios[0], export.period)])
+
+    def buys(month: str) -> int:
+        return month_inputs(repo, Month.parse(month)).net_buys_minor
+
+    assert buys("2025-11") == 300_00  # no list: the trade
+    assert buys("2026-01") == 81_09 + 113_91  # the list's money in, not the trade typed
+    assert buys("2026-06") == -20_00  # a sale; the custody fee is not a buy
