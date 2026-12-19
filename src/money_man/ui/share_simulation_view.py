@@ -352,7 +352,6 @@ def _market_rows(
         if chain.source == "eurex"
         else f"Yahoo (the New York listing, USD, converted) of {chain.as_of:%d.%m.%Y}"
     )
-    model = {r.plan_year: r for r in risks}
     expiries = {c.plan_year: c for c in summary.cycles}
 
     def expiry_of(plan_year: int) -> str:
@@ -367,22 +366,7 @@ def _market_rows(
             money_cell("Expiry used", 90, bold=True),
             money_cell("Implied vol", 85, bold=True),
             money_cell("Dividend", 70, bold=True),
-            money_cell("Put, model", 90, bold=True),
             money_cell("Put, market", 100, bold=True),
-            ft.Container(
-                ft.Text(
-                    "Loss chance (model)",
-                    weight=ft.FontWeight.W_600,
-                    color=LOSS,
-                    text_align=ft.TextAlign.RIGHT,
-                    tooltip="The model's chance of ending below the break-even at vesting, with "
-                    "the volatility and "
-                    "the expected return chosen above (with the risk-free rate, it compares "
-                    "with the market's)",
-                ),
-                width=140,
-                alignment=ft.Alignment.CENTER_RIGHT,
-            ),
             ft.Container(
                 ft.Text(
                     "Loss chance (market)",
@@ -409,9 +393,7 @@ def _market_rows(
                     money_cell(expiry_of(m.plan_year), 90),
                     money_cell(_pct(m.volatility, 1), 85),
                     money_cell(_pct(m.dividend, 1), 70),
-                    money_cell(format_chf(round(model[m.plan_year].put_total * 100)), 90),
                     money_cell(format_chf(round(m.put_total * 100)), 100),
-                    _loss_cell(model[m.plan_year].chance_loss, 140),
                     _loss_cell(m.chance_loss, 150),
                     money_cell(f"{m.listed_strike:.2f} at {m.listed_put:.2f}", 95),
                     money_cell(

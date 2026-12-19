@@ -133,11 +133,10 @@ For each cycle, with the chain whose expiry is the first after its vesting date:
 | Implied vol | the $\sigma$ at which Black 76 gives the listed put's price, per listed strike (`implied_volatility`), interpolated linearly at the break-even (`volatility_at`) |
 | Dividend | $q = r - \ln(F/S_0)/T$, with the forward $F$ from put-call parity $C - P = (F - K)e^{-rT}$: the median over the three strikes closest to the spot (`implied_forward`) |
 | Put, market | Black 76: $e^{-rT}\big(K N(-d_2) - F N(-d_1)\big)$ on the forward at the vesting date $F_v = S_0 e^{(r-q)T_v}$, at the break-even and the implied volatility, times the shares at vesting |
-| Loss chance (model) | the model's chance of a loss at vesting, as in the cycles table: the historical volatility and the expected return chosen; with the risk-free rate it is the model's risk-neutral chance, directly comparable to the next column |
-| Loss chance (market) | $N(-d_2)$ with those inputs: risk-neutral, including the insurance premium |
+| Loss chance (market) | $N(-d_2)$ with those inputs: risk-neutral, including the insurance premium. The model's chance is in the cycles table above it; with the expected return set to the risk-free rate, the two compare directly |
 | Listed put, cost in contracts | the listed strike nearest the break-even and its price, for $\lceil n'/100 \rceil$ contracts of 100 shares |
 
-The gap between "Put, model" and "Put, market" is the volatility the market uses beyond the historical one. It is largest for strikes far below the price (the skew). On 18.12.2026 the gap was small for the 2026 cycle (786 against 806 CHF) and about double for the 2025 cycle (186 against 344 CHF).
+The gap between the model's "Put (insurance)", in the cycles table, and "Put, market" is the volatility the market uses beyond the historical one. It is largest for strikes far below the price (the skew). On 18.12.2026 the gap was small for the 2026 cycle (786 against 806 CHF) and about double for the 2025 cycle (186 against 344 CHF).
 
 ## What the model leaves out
 
