@@ -95,7 +95,9 @@ in or out and value change once trades are recorded, the trades, and today's uni
 month-end prices), **Equity plan**
 (UBS Equity Plus: return per plan year, sales, vesting calendar, amount at risk,
 concentration; UBS risk: stress cases, the chance of a loss, and switching to MSCI World,
-from the share's history since 1995, docs/employer_risk.md), **Real estate** (SCPI value
+from the share's history since 1995, docs/employer_risk.md; share price simulation: price
+bands, each cycle's break-even, chance of a loss and put value, and a backtest,
+docs/share_simulation.md), **Real estate** (SCPI value
 after haircut, its loan's schedule and cost, equity in the operation),
 **Transfers** (money moved between your own accounts), **Flows** (estimated saving per
 period, net of transfers), and **Data** (backup, restore, export).

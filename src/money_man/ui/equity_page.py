@@ -25,6 +25,7 @@ from .file_picker import import_files
 from .investments_page import balance_button, parse_decimal
 from .overview import GRID, TEXT_SECONDARY, tile
 from .overview_model import format_chf
+from .share_simulation_view import simulation_section
 from .shell import AppContext, dropdown, heading, money_cell, note, subheading, text_field
 
 
@@ -228,6 +229,10 @@ def equity_page(ctx: AppContext) -> list[ft.Control]:
                     ]
                 )
             )
+    simulation = simulation_section(ctx, summary)
+    if simulation:
+        controls.append(ft.Divider(color=GRID, height=32))
+        controls += simulation
     return controls
 
 
