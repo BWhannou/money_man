@@ -19,7 +19,7 @@ from ..models.month import Month
 from .budget_import import BudgetImport
 from .database import Database
 from .errors import RefusedChangeError
-from .statement_import import INFLOW, OUTFLOW, Statement, StatementRow
+from .statement_import import INFLOW, OUTFLOW, REVOLUT, WISE, Statement, StatementRow
 
 # An imported transaction is matched to a transfer of the same amount and account up to this
 # many days apart (bank booking dates lag).
@@ -159,6 +159,33 @@ class LedgerMixin:
                 "SELECT DISTINCT substr(transaction_date, 1, 7) FROM transactions ORDER BY 1 DESC"
             )
         ]
+
+    def revolut_and_wise(self) -> list[tuple[date, str, int]]:
+        """The money through Revolut and Wise, as (day, kind, CHF centimes): ``top_up`` (a card
+        paying into Revolut, set aside as a transfer), ``wise`` (sent to Wise) and
+        ``back`` (back from Revolut), the last two from UBS current account statements."""
+        rows = self.connection.execute(
+            "SELECT t.transaction_date, 'top_up', t.amount_minor FROM transactions t "
+            "JOIN accounts a ON a.id = t.account_id WHERE a.account_type = 'credit_card' "
+            "AND t.direction = ? AND t.excluded = 1 AND (lower(t.description) LIKE '%revolut%' "
+            "OR lower(coalesce(t.counterparty, '')) LIKE '%revolut%') "
+            "UNION ALL SELECT t.transaction_date, CASE t.counterparty WHEN ? THEN 'wise' "
+            "ELSE 'back' END, t.amount_minor FROM transactions t "
+            "JOIN import_batches b ON b.id = t.import_batch_id "
+            "WHERE b.source_format = 'ubs_account' AND ((t.counterparty = ? AND t.direction = ?) "
+            "OR (t.counterparty = ? AND t.direction = ?))",
+            (OUTFLOW, WISE, WISE, OUTFLOW, REVOLUT, INFLOW),
+        ).fetchall()
+        return [(date.fromisoformat(r[0]), r[1], r[2]) for r in rows]
+
+    def ubs_account_periods(self) -> list[tuple[date, date]]:
+        """The periods covered by the UBS current account statements imported."""
+        rows = self.connection.execute(
+            "SELECT period_start, period_end FROM import_batches WHERE source_format = "
+            "'ubs_account' AND status = 'committed' AND period_start IS NOT NULL "
+            "AND period_end IS NOT NULL"
+        ).fetchall()
+        return [(date.fromisoformat(r[0]), date.fromisoformat(r[1])) for r in rows]
 
     def list_import_batches(self) -> list[BatchRecord]:
         rows = self.connection.execute(
@@ -319,7 +346,7 @@ class LedgerMixin:
         """Undo a statement import: its transactions go; transfers recorded stay."""
         if not self.connection.execute(
             "SELECT 1 FROM import_batches WHERE id = ? AND source_kind = 'csv' "
-            "AND source_format IN ('swisscard', 'ubs_card', 'revolut')",
+            "AND source_format IN ('swisscard', 'ubs_card', 'revolut', 'ubs_account')",
             (batch_id,),
         ).fetchone():
             raise RefusedChangeError("Unknown statement import.")

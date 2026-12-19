@@ -380,3 +380,51 @@ def test_vested_shares_are_income_and_unvested_ones_contingent(tmp_path: Path) -
         assert 0 < april.net_minor < 4_50  # 0.18 x 25, less the tax withheld in shares
         assert granted_shares(repo, [M("2026-05")]).quantity == 0
         assert view.granted_year == april and view.granted_month == granted_shares(repo, [])
+
+
+def test_spending_through_revolut_and_wise_is_estimated(tmp_path: Path) -> None:
+    from test_statement_import import UBS_ACCOUNT
+
+    from money_man.data.statement_import import (
+        INFLOW,
+        OUTFLOW,
+        Statement,
+        StatementRow,
+        parse_statement_text,
+    )
+    from money_man.engine.loan import LoanTerms
+    from money_man.engine.real_estate import Loan
+    from money_man.services.cash_flow import month_inputs
+
+    with Database(tmp_path / "m.sqlite3") as database:
+        database.migrate()
+        repo = Repository(database)
+        cash = repo.create_account("UBS current", AccountSide.ASSET, "cash", "X")
+        card = repo.create_account("UBS card", AccountSide.LIABILITY, "credit_card", "X")
+        debt = repo.create_account("Loan", AccountSide.LIABILITY, "loan", "X")
+        terms = LoanTerms(Decimal(12000), Decimal("0.12"), 12, 0, date(2026, 1, 1), Decimal(5))
+        repo.save_loan(Loan(debt, "CHF", terms))
+        top_up = StatementRow(date(2026, 6, 5), 400_00, OUTFLOW, "Top-up Revolut", excluded=True)
+        refund = StatementRow(date(2026, 6, 6), 30_00, INFLOW, "Refund")
+        repo.commit_statement(card, Statement("card.csv", "ubs_card", [top_up, refund]))
+        assert month_inputs(repo, M("2026-06")).trips_minor == 0  # no current account yet
+        repo.commit_statement(cash, parse_statement_text(UBS_ACCOUNT, "transactions.csv"))
+        june = month_inputs(repo, M("2026-06"))
+        loan = june.loan_interest_insurance_minor + june.loan_principal_minor
+        # 400 topped up + 1'100 sent to Wise - 250 back - the loan + no SCPI.
+        assert june.trips_minor == 400_00 + 1100_00 - 250_00 - loan
+        assert (
+            statement(june).spending_minor == june.trips_minor + june.loan_interest_insurance_minor
+        )
+        assert month_inputs(repo, M("2026-07")).trips_minor == 0  # not covered by the file
+
+
+def test_a_month_covered_by_two_statements_together_counts() -> None:
+    from money_man.services.cash_flow import _covered
+
+    two = [(date(2026, 1, 10), date(2026, 3, 18)), (date(2025, 11, 5), date(2026, 1, 30))]
+    assert _covered(two, date(2026, 1, 1), date(2026, 1, 31))
+    assert not _covered(two, date(2026, 3, 1), date(2026, 3, 31))
+    assert not _covered(
+        [(date(2026, 2, 2), date(2026, 3, 31))], date(2026, 2, 1), date(2026, 2, 28)
+    )

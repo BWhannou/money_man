@@ -22,6 +22,7 @@ ACCOUNT_HINTS = {
     "swisscard": ("sc credit", "swisscard", "swiss card"),
     "ubs_card": ("ubs credit",),
     "revolut": ("revolut current", "revolut"),
+    "ubs_account": ("ubs current",),
 }
 
 

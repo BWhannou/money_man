@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from ..data.equity_import import INSTRUMENT_ID
@@ -136,6 +136,16 @@ def unvested_shares(repository: Repository, on: date) -> Unvested | None:
     )
 
 
+def _covered(periods: Iterable[tuple[date, date]], start: date, end: date) -> bool:
+    """Every day from ``start`` to ``end`` is in one of ``periods`` (together, not one alone)."""
+    reached = start - timedelta(days=1)
+    for first, last in sorted(periods):
+        if first > reached + timedelta(days=1):
+            break
+        reached = max(reached, last)
+    return reached >= end
+
+
 def month_inputs(repository: Repository, month: Month) -> PeriodInputs:
     """Everything the cash flow statement needs for one month."""
     saving_ids = saving_accounts(repository)
@@ -181,6 +191,17 @@ def month_inputs(repository: Repository, month: Month) -> PeriodInputs:
         )
         - sum(s.net_minor for s in repository.equity_sales() if s.sale_date in month)
     )
+    # Revolut and Wise are transfer accounts (Revolut is also the card on trips): what went
+    # through them and did not come back, the loan and the SCPI distributions aside, was
+    # spent. Only for months a UBS current account statement covers (it has the Wise
+    # payments and the money back from Revolut).
+    trips = 0
+    if _covered(repository.ubs_account_periods(), month.first_day, month.last_day):
+        through = {"top_up": 0, "wise": 0, "back": 0}
+        for day, kind, amount in repository.revolut_and_wise():
+            if day in month:
+                through[kind] += amount
+        trips = through["top_up"] + through["wise"] - through["back"] - interest - principal + scpi
     due = [c for c in repository.fixed_costs() if c.due(month)]
     into_saving = [c for c in due if c.kind == SAVING and c.target_account_id in saving_ids]
     return PeriodInputs(
@@ -215,6 +236,7 @@ def month_inputs(repository: Repository, month: Month) -> PeriodInputs:
         loan_interest_insurance_minor=interest,
         loan_principal_minor=principal,
         net_buys_minor=buys,
+        trips_minor=trips,
     )
 
 
