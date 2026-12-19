@@ -425,7 +425,7 @@ def _switch(risk: EmployerRisk) -> list[ft.Control]:
 
 
 def fetch_history(ctx: AppContext, fetch: FetchMonthly = yahoo_monthly) -> None:
-    """Fetch the four series and replace the stored ones; nothing is saved if one fails."""
+    """Fetch the series and replace the stored ones; nothing is saved if one fails."""
     fetched: dict[str, MonthlyRows] = {}
     for name, (symbol, column) in RISK_SERIES.items():
         rows = fetch(symbol, column)

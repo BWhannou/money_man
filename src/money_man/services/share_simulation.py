@@ -3,12 +3,24 @@
 import math
 from dataclasses import dataclass
 from datetime import date
+from statistics import correlation, stdev
 
+from ..data.option_prices import SETTING_KEY as OPTIONS_KEY
+from ..data.option_prices import Chain, chains_from_json
 from ..data.repository import Repository
-from ..engine.share_simulation import CycleRisk, cycle_risk, yearly_volatility
-from .employer_risk import UBS_SERIES
+from ..engine.share_simulation import (
+    CycleRisk,
+    MarketRisk,
+    chf_volatility,
+    cycle_risk,
+    dividend_yield,
+    market_risk,
+    yearly_volatility,
+)
+from .employer_risk import FX_SERIES, UBS_SERIES
 from .investments import EquitySummary
 
+PRICE_SERIES = "UBSG price"  # data/market_prices.RISK_SERIES: the price without dividends
 RATE_KEY = "share_simulation.risk_free"  # the CHF risk-free rate, e.g. "0.005"
 DEFAULT_RATE = 0.005
 WINDOWS = (("5y", "last 5 years", 60), ("10y", "last 10 years", 120), ("all", "whole history", 0))
@@ -51,12 +63,34 @@ def window_months(key: str) -> int:
     return next(count for k, _, count in WINDOWS if k == key)
 
 
+@dataclass(frozen=True)
+class Dividend:
+    rate: float  # yearly yield
+    since: str  # the 12 months measured: since -> until
+    until: str
+
+
+def measured_dividend(repository: Repository) -> Dividend | None:
+    """The UBS dividend yield over the last 12 months: total-return growth minus price growth.
+    None until the price series is fetched (Update the price history, UBS risk section)."""
+    total = repository.market_history(UBS_SERIES)
+    price = repository.market_history(PRICE_SERIES)
+    months = sorted(set(total) & set(price))
+    if len(months) < 13:
+        return None
+    since, until = months[-13], months[-1]
+    rate = dividend_yield([total[since], total[until]], [price[since], price[until]])
+    return None if rate is None else Dividend(max(rate, 0.0), since, until)
+
+
 def risk_free(repository: Repository) -> float:
     stored = repository.get_setting(RATE_KEY)
     return float(stored) if stored else DEFAULT_RATE
 
 
-def cycle_risks(summary: EquitySummary, mu: float, sigma: float, rate: float) -> list[CycleRisk]:
+def cycle_risks(
+    summary: EquitySummary, mu: float, sigma: float, rate: float, q: float = 0.0
+) -> list[CycleRisk]:
     """The break-even, the chance of a loss and the put of each cycle not vested yet."""
     if summary.price is None or summary.price_date is None:
         return []
@@ -76,7 +110,75 @@ def cycle_risks(summary: EquitySummary, mu: float, sigma: float, rate: float) ->
             mu,
             sigma,
             rate,
+            q,
         )
         if risk is not None:
             found.append(risk)
     return found
+
+
+@dataclass(frozen=True)
+class MarketView:
+    chains: list[Chain]
+    fetched_on: date
+    risks: list[MarketRisk]
+
+
+def fx_measures(repository: Repository, months: int = 60) -> tuple[float, float] | None:
+    """The yearly volatility of the CHF in USD and its correlation with the UBS share in
+    CHF, on the last ``months`` monthly returns: converts a USD volatility to CHF."""
+    ubs = repository.market_history(UBS_SERIES)
+    fx = repository.market_history(FX_SERIES)  # CHF per USD
+    common = sorted(set(ubs) & set(fx))[-(months + 1) :]
+    if len(common) < 13:
+        return None
+    share = [math.log(ubs[b] / ubs[a]) for a, b in zip(common, common[1:], strict=False)]
+    chf = [-math.log(fx[b] / fx[a]) for a, b in zip(common, common[1:], strict=False)]
+    return stdev(chf) * math.sqrt(12), correlation(share, chf)
+
+
+def market_view(
+    repository: Repository,
+    summary: EquitySummary,
+    risks: list[CycleRisk],
+    rate: float,
+    dividend: float,
+) -> MarketView | None:
+    """Each cycle valued at the listed options last fetched (Eurex, else Yahoo)."""
+    chains, fetched_on = chains_from_json(repository.get_setting(OPTIONS_KEY))
+    if not chains or fetched_on is None or summary.price is None:
+        return None
+    price = float(summary.price)
+    vesting = {c.plan_year: c.vest_date for c in summary.cycles}
+    fx = fx_measures(repository)
+    found = []
+    for risk in risks:
+        chain = next(
+            (
+                c
+                for c in sorted(chains, key=lambda c: c.expiry)
+                if c.expiry >= vesting[risk.plan_year]
+            ),
+            max(chains, key=lambda c: c.expiry),
+        )
+        rows = [(r.strike, r.call, r.put) for r in chain.rows]
+        years = (chain.expiry - chain.as_of).days / 365.25
+        if chain.currency == "CHF":
+            value = market_risk(risk, rows, chain.spot, years, rate)
+        elif fx is not None:
+            sigma_fx, rho = fx
+            value = market_risk(
+                risk,
+                rows,
+                chain.spot,
+                years,
+                rate,
+                scale=price / chain.spot,
+                vol_to_chf=lambda v, f=sigma_fx, c=rho: chf_volatility(v, f, c),
+                dividend=dividend,
+            )
+        else:
+            value = None
+        if value is not None:
+            found.append(value)
+    return MarketView(chains, fetched_on, found)

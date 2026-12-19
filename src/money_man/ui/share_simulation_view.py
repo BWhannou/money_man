@@ -1,14 +1,20 @@
 """Equity plan screen: a model of the UBS share price (engine/share_simulation.py), the
 break-even of each cycle not vested yet, the chance of a loss at vesting and its put value."""
 
+from datetime import date
 from typing import Any
 
 import flet as ft
 
-from ..engine.share_simulation import PERCENTILES, backtest, chance_below, price_at
+from ..data.option_prices import SETTING_KEY as OPTIONS_KEY
+from ..data.option_prices import FetchChains, chains_to_json, fetch_chains
+from ..engine.share_simulation import PERCENTILES, CycleRisk, backtest, chance_below, price_at
 from ..services.investments import EquitySummary
 from ..services.share_simulation import (
+    MarketView,
     cycle_risks,
+    market_view,
+    measured_dividend,
     measures,
     risk_free,
     ubs_prices,
@@ -31,8 +37,9 @@ def _pct(value: float, digits: int = 0) -> str:
 def simulation_section(ctx: AppContext, summary: EquitySummary) -> list[ft.Control]:
     if summary.price is None or summary.price_date is None:
         return []
-    found = ctx.read(lambda r: (measures(r), risk_free(r), ubs_prices(r)))
-    windows, rate, prices = found
+    found = ctx.read(lambda r: (measures(r), risk_free(r), ubs_prices(r), measured_dividend(r)))
+    windows, rate, prices, dividend = found
+    div = dividend.rate if dividend else 0.0
     if not windows:
         return []
     extra = ctx.state.extra
@@ -65,7 +72,7 @@ def simulation_section(ctx: AppContext, summary: EquitySummary) -> list[ft.Contr
     )
     vol_field.on_select = set_value("sim_vol")
     mu_field = dropdown(
-        "Expected return",
+        "Expected return (with dividends)",
         [(RISK_FREE, f"{_pct(rate, 1)} (risk-free rate)")]
         + [(f"past_{m.key}", f"{_pct(m.past_return, 1)} (past, {m.label})") for m in windows]
         + [(CUSTOM, "Your own")],
@@ -82,14 +89,14 @@ def simulation_section(ctx: AppContext, summary: EquitySummary) -> list[ft.Contr
     years.on_change_end = set_value("sim_years", lambda v: int(round(float(v))))
     controls_row.append(ft.Column([ft.Text(f"Horizon: {horizon} years", size=12), years]))
 
-    end = [price_at(price, mu, sigma, horizon, q) for q in PERCENTILES]
+    end = [price_at(price, mu, sigma, horizon, q, div) for q in PERCENTILES]
     tiles = ft.Row(
         [
             tile("Share price", f"CHF {price:.2f}", f"on {summary.price_date}"),
             tile(f"Median in {horizon} years", f"CHF {end[2]:.2f}", "half above, half below"),
             tile(
                 "Chance below today",
-                _pct(chance_below(price, price, mu, sigma, horizon)),
+                _pct(chance_below(price, price, mu, sigma, horizon, div)),
                 f"in {horizon} years",
             ),
         ],
@@ -97,7 +104,7 @@ def simulation_section(ctx: AppContext, summary: EquitySummary) -> list[ft.Contr
         wrap=True,
     )
 
-    risks = cycle_risks(summary, mu, sigma, rate)
+    risks = cycle_risks(summary, mu, sigma, rate, div)
     months = horizon * 12
     start = summary.price_date
     series = []
@@ -108,8 +115,8 @@ def simulation_section(ctx: AppContext, summary: EquitySummary) -> list[ft.Contr
                 [
                     (
                         float(m),
-                        price_at(price, mu, sigma, m / 12, q),
-                        f"{q:.0%}: CHF {price_at(price, mu, sigma, m / 12, q):.2f}",
+                        price_at(price, mu, sigma, m / 12, q, div),
+                        f"{q:.0%}: CHF {price_at(price, mu, sigma, m / 12, q, div):.2f}",
                     )
                     for m in range(months + 1)
                 ],
@@ -191,6 +198,14 @@ def simulation_section(ctx: AppContext, summary: EquitySummary) -> list[ft.Contr
             "Terms, their Black-Scholes names and formulas: docs/share_simulation.md."
         ),
         ft.Row(controls_row, spacing=16, wrap=True),
+        note(
+            f"Dividends: {_pct(dividend.rate, 1)} a year, measured from {dividend.since} to "
+            f"{dividend.until} (total return minus price). The price drifts at the expected "
+            "return minus this yield; the put is priced on the forward price (Merton)."
+            if dividend
+            else "Dividends: not measured yet, counted as 0 (the price bands are too high and "
+            "the put too cheap). Update the price history in the UBS risk section above."
+        ),
         tiles,
         ft.Row(
             [
@@ -212,6 +227,7 @@ def simulation_section(ctx: AppContext, summary: EquitySummary) -> list[ft.Contr
         held_row,
         ft.Container(height=8),
         *rows,
+        *_market_rows(ctx, summary, risks, rate, div),
         *_backtest_rows(prices, horizon, window.key, choice, mu),
         note(
             "Break-even: cost / (shares bought + matches x (1 - "
@@ -269,5 +285,144 @@ def _backtest_rows(
             "Ended below the starting price",
             _pct(result.chance_below_start),
             result.ended_below_start,
+        ),
+    ]
+
+
+def fetch_options(
+    ctx: AppContext, summary: EquitySummary, fetch: FetchChains = fetch_chains
+) -> None:
+    """Fetch the listed puts and calls expiring just after each vesting date (Eurex, else
+    Yahoo) and keep them as the last fetch."""
+    targets = sorted({c.vest_date for c in summary.cycles if not c.vested})
+    if not targets:
+        ctx.notify("No cycle left to vest.")
+        return
+    chains = fetch(targets)
+    if not chains:
+        ctx.notify(
+            "No option prices from Eurex or Yahoo: check the internet connection.", error=True
+        )
+        return
+    text = chains_to_json(chains, date.today())
+    source = "Eurex" if chains[0].source == "eurex" else "Yahoo (Eurex failed)"
+    ctx.change(
+        lambda r: r.set_setting(OPTIONS_KEY, text),
+        f"Option prices saved: {source}, {len(chains)} expiries.",
+    )
+
+
+def _market_rows(
+    ctx: AppContext, summary: EquitySummary, risks: list[CycleRisk], rate: float, div: float
+) -> list[ft.Control]:
+    """Each cycle valued at the prices of the listed options last fetched."""
+    view: MarketView | None = ctx.read(lambda r: market_view(r, summary, risks, rate, div))
+    button = ft.OutlinedButton(
+        content="Fetch option prices",
+        icon=ft.Icons.CLOUD_DOWNLOAD,
+        on_click=lambda _: fetch_options(ctx, summary),
+    )
+    if view is None:
+        return [
+            ft.Container(height=8),
+            subheading("At market prices"),
+            ft.Row(
+                [
+                    button,
+                    note("Listed UBS options from Eurex (Yahoo if Eurex fails): none fetched."),
+                ],
+                wrap=True,
+            ),
+        ]
+    chain = view.chains[0]
+    source = (
+        f"Eurex settlement prices of {chain.as_of:%d.%m.%Y}"
+        if chain.source == "eurex"
+        else f"Yahoo (the New York listing, USD, converted) of {chain.as_of:%d.%m.%Y}"
+    )
+    model = {r.plan_year: r for r in risks}
+    expiries = {c.plan_year: c for c in summary.cycles}
+
+    def expiry_of(plan_year: int) -> str:
+        vest = expiries[plan_year].vest_date
+        later = [c.expiry for c in view.chains if c.expiry >= vest]
+        used = min(later) if later else max(c.expiry for c in view.chains)
+        return f"{used:%d.%m.%Y}"
+
+    header = ft.Row(
+        [
+            ft.Text("Cycle", width=50, weight=ft.FontWeight.W_600),
+            money_cell("Expiry used", 90, bold=True),
+            money_cell("Implied vol", 85, bold=True),
+            money_cell("Dividend", 70, bold=True),
+            money_cell("Put, model", 90, bold=True),
+            money_cell("Put, market", 100, bold=True),
+            ft.Container(
+                ft.Text(
+                    "Chance (model)",
+                    weight=ft.FontWeight.W_600,
+                    text_align=ft.TextAlign.RIGHT,
+                    tooltip="The model's chance of a loss at vesting, with the volatility and "
+                    "the expected return chosen above (with the risk-free rate, it compares "
+                    "with the market's)",
+                ),
+                width=115,
+                alignment=ft.Alignment.CENTER_RIGHT,
+            ),
+            ft.Container(
+                ft.Text(
+                    "Chance (market)",
+                    weight=ft.FontWeight.W_600,
+                    text_align=ft.TextAlign.RIGHT,
+                    tooltip="Risk-neutral: includes the premium paid for insurance",
+                ),
+                width=120,
+                alignment=ft.Alignment.CENTER_RIGHT,
+            ),
+            money_cell("Listed put", 95, bold=True),
+            money_cell("Cost in contracts", 135, bold=True),
+        ],
+        spacing=4,
+    )
+    lines: list[ft.Control] = [header]
+    for m in view.risks:
+        lines.append(
+            ft.Row(
+                [
+                    ft.Text(str(m.plan_year), width=50),
+                    money_cell(expiry_of(m.plan_year), 90),
+                    money_cell(_pct(m.volatility, 1), 85),
+                    money_cell(_pct(m.dividend, 1), 70),
+                    money_cell(format_chf(round(model[m.plan_year].put_total * 100)), 90),
+                    money_cell(format_chf(round(m.put_total * 100)), 100),
+                    money_cell(_pct(model[m.plan_year].chance_loss), 115),
+                    money_cell(_pct(m.chance_loss), 120),
+                    money_cell(f"{m.listed_strike:.2f} at {m.listed_put:.2f}", 95),
+                    money_cell(
+                        f"{m.contracts} x 100: {format_chf(round(m.contracts_cost * 100))}", 135
+                    ),
+                ],
+                spacing=4,
+            )
+        )
+    return [
+        ft.Container(height=8),
+        subheading("At market prices"),
+        ft.Row(
+            [button, note(f"{source}, fetched {view.fetched_on:%d.%m.%Y}.")],
+            wrap=True,
+        ),
+        *lines,
+        note(
+            "Put, market: Black 76 at the break-even and the vesting date, with the market's "
+            "implied volatility at that strike (interpolated between listed strikes) and the "
+            "forward from the calls and puts. Listed put: the nearest listed strike and its "
+            "price per share; the cost covers the shares at vesting in whole contracts of 100."
+            + (
+                " Yahoo: the USD volatility converted to CHF with the measured USD/CHF "
+                "volatility and correlation; the dividend is the measured one."
+                if chain.source == "yahoo"
+                else ""
+            )
         ),
     ]

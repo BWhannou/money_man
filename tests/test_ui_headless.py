@@ -500,7 +500,7 @@ def test_investments_and_equity_screens(app, tmp_path: Path, monkeypatch) -> Non
         ]
 
     fetch_history(context, fake_monthly)
-    assert page.last_message == "Price history saved: 4 series, 960 months."
+    assert page.last_message == "Price history saved: 5 series, 1200 months."
     context.show(view("Equity plan"))
     texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
     assert "How likely a loss is" in texts and "Switching to MSCI World, 12 months later" in texts

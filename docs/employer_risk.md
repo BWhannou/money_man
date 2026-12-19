@@ -70,7 +70,7 @@ dividends are taxed in both cases.
 ## Data
 
 `market_history` (schema 022): one row per series and month, the value as fetched (a level
-or a rate), with its source and fetch date. ⋮ Update the price history replaces the four
+or a rate), with its source and fetch date. ⋮ Update the price history replaces the five
 series from Yahoo (`data/market_prices.RISK_SERIES`; only the symbols are sent); if one
 fails, nothing is saved. Yahoo's monthly rows are dated the 1st and hold that month's close;
 the current month holds the latest close. A refresh once a year (or after a large move) is
