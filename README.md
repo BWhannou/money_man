@@ -98,7 +98,9 @@ concentration; UBS risk: stress cases, the chance of a loss, and switching to MS
 from the share's history since 1995, docs/employer_risk.md; share price simulation: price
 bands, each cycle's break-even, chance of a loss and put value, and a backtest,
 docs/share_simulation.md), **Real estate** (SCPI value
-after haircut, its loan's schedule and cost, equity in the operation),
+after haircut, its loan's schedule and cost, equity in the operation; its distributions
+against the loan's interest and insurance in CHF, with the exchange rate's effect,
+docs/real_estate_carry.md),
 **Transfers** (money moved between your own accounts), **Flows** (estimated saving per
 period, net of transfers), and **Data** (backup, restore, export).
 

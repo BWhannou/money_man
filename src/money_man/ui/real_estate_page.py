@@ -14,6 +14,7 @@ from .forms import parse_date
 from .investments_page import parse_decimal
 from .overview import TEXT_SECONDARY, tile
 from .overview_model import format_chf
+from .real_estate_carry_view import carry_section
 from .shell import AppContext, dropdown, heading, money_cell, note, subheading, text_field
 
 INTEREST = CATEGORICAL[1]  # orange
@@ -61,6 +62,7 @@ def real_estate_page(ctx: AppContext) -> list[ft.Control]:
         )
         return controls
     for view in views:
+        controls += carry_section(ctx, view)
         controls += _operation(ctx, view)
     return controls
 
