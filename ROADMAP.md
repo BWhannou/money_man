@@ -661,12 +661,27 @@ reaching Financial Freedom by its date). One rule throughout: the app compares o
 the user's own figures, it never recommends one.
 
 1. **Direction**
-   - [ ] Financial Freedom made concrete: a target date and the yearly spending it must
-     cover; from them the net worth required, the saving rate and return needed, whether
-     the year's goals are on that path, and the date reached at today's pace.
+   - [ ] Financial Freedom made concrete, from three parameters (settings, changed on the
+     screen):
+     - the target date: 7 years from when it is set (chosen 2026-12-20: end of 2033);
+     - the yearly spending it must cover: by default the last 12 months' spending of the
+       cash flow statement, raised by the Forecast's "Spending growth (inflation)" up to the target
+       year; a typed amount replaces it;
+     - the withdrawal rate: the share of net worth spent each year once free (an
+       assumption to set, shown as such).
+
+     From them: the net worth required (spending / withdrawal rate), the saving rate and
+     return needed to reach it by the date, whether the year's goals are on that path, the
+     date reached at today's pace, and the long-term goal "Financial Freedom" compared with
+     the required figure.
    - [ ] A yearly budget: spending per category, fixed or adjustable; each month against
      the actual figures, with the year's landing. The goals are results; the budget is how
-     to reach them.
+     to reach them. By default each category is last year's actual spending, raised by the
+     Forecast's "Spending growth (inflation)"; a category's amount can be typed instead,
+     and the year's one-off spending comes from the Cash projection's planned payments
+     (not typed twice; 2027: the PPL training). An account such as "Investment for PPL" is
+     a back-up reserve for a project, used only when cash and savings fall short: the
+     budget does not draw on it, the 12-month cash plan says when it would be needed.
 2. **Performance**
    - [ ] The return of each account per year, money-weighted from the account flows, after
      costs; next to a reference index and to the loan's rate.
@@ -706,7 +721,7 @@ the user's own figures, it never recommends one.
      against the budget and the goals) and a decision log (decision, date, reason, when to
      review it); a December checklist step asks for it.
 
-Inputs only the user has: the Financial Freedom date and yearly spending, the house project,
+Inputs only the user has: the withdrawal rate (the date and the spending have defaults), the house project,
 the budget, the loan's conditions, the last tax assessment, the insurance policies.
 
 Order: the data first (items 1, 5 and 6 need the user's inputs), then measuring (2, 3), then
