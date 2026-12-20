@@ -9,6 +9,7 @@ from pathlib import Path
 import flet as ft
 
 from ..cli import format_payslip_preview, payslip_replacements
+from ..config import PAYSLIPS
 from ..data.income_import import SCPI, stage_receipt
 from ..data.market_prices import FetchHistory, yahoo_history
 from ..data.payslip_import import Payslip, read_payslip
@@ -477,7 +478,12 @@ def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
 
 async def pick_payslips(ctx: AppContext) -> None:
     await import_files(
-        ctx, "UBS payslips (PDF)", ["pdf"], lambda paths: payslips_dialog(ctx, paths), True
+        ctx,
+        "UBS payslips (PDF)",
+        ["pdf"],
+        lambda paths: payslips_dialog(ctx, paths),
+        True,
+        start_in=PAYSLIPS,
     )
 
 

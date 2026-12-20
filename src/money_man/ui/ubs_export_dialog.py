@@ -6,6 +6,7 @@ from typing import Any
 
 import flet as ft
 
+from ..config import UBS_POSITIONS
 from ..data.market_prices import yahoo_isin_symbol
 from ..data.ubs_positions_import import UbsPortfolio, parse_ubs_positions
 from ..services.ubs_export import (
@@ -30,6 +31,7 @@ async def pick_ubs_exports(ctx: AppContext) -> None:
         ["csv"],
         lambda paths: ubs_export_dialog(ctx, paths),
         True,
+        start_in=UBS_POSITIONS,
     )
 
 

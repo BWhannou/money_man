@@ -8,7 +8,13 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from .config import database_path, default_workbook_path
+from .config import (
+    EQUITY_EXPORT,
+    EQUITY_SALES,
+    database_path,
+    default_workbook_path,
+    import_subfolder,
+)
 from .data.budget_import import BudgetImport, read_budget
 from .data.database import Database
 from .data.equity_import import INSTRUMENT_ID, INSTRUMENT_NAME, EquityImport, read_portfolio_details
@@ -504,7 +510,7 @@ def import_equity(argv: Sequence[str] | None = None, fetch: Fetch = yahoo_quote)
         "export",
         nargs="?",
         type=Path,
-        default=default_workbook_path().parent / "PortfolioDetails.csv",
+        default=import_subfolder(EQUITY_EXPORT) / "PortfolioDetails.csv",
     )
     parser.add_argument(
         "--account",
@@ -597,7 +603,7 @@ def import_equity_sale(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--commit", action="store_true", help="write them (default: preview)")
     _database_argument(parser)
     args = parser.parse_args(argv)
-    files = args.pdf or sorted(default_workbook_path().parent.glob("*.pdf"))
+    files = args.pdf or sorted(import_subfolder(EQUITY_SALES).glob("*.pdf"))
     if not files:
         print("No PDF given or found.", file=sys.stderr)
         return 2

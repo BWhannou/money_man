@@ -5,6 +5,7 @@ from typing import Any
 
 import flet as ft
 
+from ..config import STATEMENTS
 from ..data.ledger import DESCRIPTION
 from ..data.repository import AccountRecord
 from ..data.statement_import import Statement, UnknownStatementError, read_statement
@@ -289,6 +290,7 @@ async def pick_statement(ctx: AppContext) -> None:
         "Statement to import",
         ["csv", "xlsx"],
         lambda paths: statement_dialog(ctx, paths[0]),
+        start_in=STATEMENTS,
     )
 
 

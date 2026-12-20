@@ -13,6 +13,7 @@ from ..cli import (
     format_shares_balance,
     shares_balance_plan,
 )
+from ..config import EQUITY_EXPORT, EQUITY_SALES
 from ..data.equity_import import read_portfolio_details
 from ..data.equity_sale_import import SaleConfirmation, allocate_lots, read_sale_confirmation
 from ..data.market_prices import Fetch, yahoo_quote
@@ -384,6 +385,7 @@ async def pick_export(ctx: AppContext) -> None:
         "UBS equity portal export (PortfolioDetails.csv)",
         ["csv"],
         lambda paths: export_dialog(ctx, paths[0]),
+        start_in=EQUITY_EXPORT,
     )
 
 
@@ -464,6 +466,7 @@ async def pick_sales(ctx: AppContext) -> None:
         ["pdf"],
         lambda paths: sales_dialog(ctx, paths),
         True,
+        start_in=EQUITY_SALES,
     )
 
 

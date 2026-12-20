@@ -8,6 +8,7 @@ from typing import Any
 
 import flet as ft
 
+from ..config import UBS_TRANSACTIONS
 from ..data.flow_store import FlowImport
 from ..data.ubs_transactions_import import UbsTransactionList, parse_ubs_transactions
 from ..engine.trade_check import BankTrade, TradeCheck
@@ -28,6 +29,7 @@ async def pick_ubs_transactions(ctx: AppContext) -> None:
         ["csv"],
         lambda paths: ubs_transactions_dialog(ctx, paths),
         True,
+        start_in=UBS_TRANSACTIONS,
     )
 
 

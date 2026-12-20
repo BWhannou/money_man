@@ -16,7 +16,7 @@ from pathlib import Path
 
 import flet as ft
 
-from ..config import import_folder
+from ..config import import_folder, import_subfolder
 from .shell import AppContext
 
 logger = logging.getLogger(__name__)
@@ -66,6 +66,7 @@ async def import_files(
     extensions: list[str],
     then: Callable[[list[Path]], None],
     multiple: bool = False,
+    start_in: str | None = None,
 ) -> None:
     """Ask for files in the import folder, then hand their paths to ``then`` (which opens
     the import's preview). Cancelling does nothing; anything else that goes wrong is said."""
@@ -77,7 +78,7 @@ async def import_files(
     try:
         files = await picker.pick_files(
             dialog_title=title,
-            initial_directory=str(import_folder()),
+            initial_directory=str(import_subfolder(start_in) if start_in else import_folder()),
             allowed_extensions=extensions,
             allow_multiple=multiple,
             with_data=web,

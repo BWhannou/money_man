@@ -47,7 +47,7 @@ computer) and prints the address to open on the phone; the rules are in
 With the environment activated:
 
 ```powershell
-money-man-import                # preview the import of ..\Net Worth Data\Personal_Finance.xlsm
+money-man-import                # preview the import of ..\Net Worth Data\Archive\Personal_Finance.xlsm
 money-man-import --commit       # write it (backs up an existing database first)
 money-man                       # open the app (or: python -m money_man.app)
 money-man-web                   # the same app in the browser, http://localhost:8551 (--port N),
@@ -59,8 +59,8 @@ money-man-export                # CSV of accounts, balances, transfers, transact
 money-man-import-budget         # preview the categories and card rules of the Budget sheet (--commit)
 money-man-import-statement FILE --account "SC credit card"   # preview, then add --commit
 money-man-import-investments    # preview the Investments sheet's positions (--account House --commit)
-money-man-import-equity         # preview ..\Net Worth Data\PortfolioDetails.csv (--commit)
-money-man-import-equity-sale    # preview the Equatex sale confirmations (PDF) in ..\Net Worth Data (--commit)
+money-man-import-equity         # preview ..\Net Worth Data\Equity plan\PortfolioDetails.csv (--commit)
+money-man-import-equity-sale    # preview the Equatex sale confirmations (PDF) in ..\Net Worth Data\Equity plan\sales (--commit)
 money-man-import-real-estate    # preview the SCPI holding and its loan from the workbook (--commit)
 money-man-fetch-prices          # preview the latest prices from Yahoo Finance in CHF (--commit)
 money-man-import-payslip FILE.pdf ...  # preview UBS payslips (--commit)

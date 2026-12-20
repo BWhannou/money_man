@@ -2,7 +2,8 @@
 
 How to keep the balance sheet up to date in the app. The app is where the figures live; the
 workbook is no longer used (its history was imported once). Files to import are kept in the
-"Net Worth Data" folder, where the file pickers open.
+"Net Worth Data" folder, in a folder per screen (its README.txt lists them with examples);
+each file picker opens in its own folder.
 
 ## Rules
 
