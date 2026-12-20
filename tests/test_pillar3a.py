@@ -158,3 +158,9 @@ def test_sub_accounts_grow_monthly_and_the_check_resets_them(tmp_path: Path) -> 
         )
         held = {p.instrument_id: p.quantity for p in repo.list_positions(account)}
         assert held["A"] == D("17.995") and held["B"] == D("0")  # B was not in the lists
+        # A purchase recorded by hand keeps its units through the next increment.
+        position = next(p for p in repo.list_positions(account) if p.instrument_id == "A")
+        repo.buy_units(position.id, D("2"), 200_00, date(2027, 12, 22))
+        assert apply_due_increments(repo, date(2028, 1, 2)) == 1
+        held = {p.instrument_id: p.quantity for p in repo.list_positions(account)}
+        assert held["A"] == D("23.995")  # 17.995 + 2 by hand + 4 on 1 January

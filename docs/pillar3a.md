@@ -50,5 +50,9 @@ The first check, on 20.12.2026, took the app's units as the starting point: 218.
 ## Limits
 
 - Only the last 4 digits of the account numbers are kept, not names or addresses.
-- If the 3a's units are changed another way (a manual edit, a positions import), the sub-accounts no longer add up to them until the next check, which sets both.
+- What you can change, and what follows:
+  - **the fixed cost's amount:** counted from its next payment;
+  - **the allocation rule:** used from the next 1st of the month. The new money is still counted in the sub-account receiving the standing order;
+  - **a fund bought by hand** on Investments: its units stay. The increments add to the fund rather than recomputing it from the sub-accounts, and the December check shows the purchase in the list and puts it in its sub-account.
+- A manual edit or a positions import changes the account's units but not the sub-accounts. The December check shows the difference and sets both.
 - If the standing order ever went into both sub-accounts, each payment would need its own sub-account (a field of the fixed cost, to add then).

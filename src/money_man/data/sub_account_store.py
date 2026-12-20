@@ -88,6 +88,12 @@ class SubAccountMixin:
         )
         return position_id
 
+    def _quantity(self, position_id: str) -> Decimal:
+        row = self.connection.execute(
+            "SELECT quantity FROM positions WHERE id = ?", (position_id,)
+        ).fetchone()
+        return Decimal(row[0]) if row else Decimal(0)
+
     def _sync_position(self, account_id: str, instrument_id: str, cost_minor: int = 0) -> None:
         """Set the position's units to the sum of its sub-accounts (and add to its cost)."""
         total = self.connection.execute(
@@ -126,7 +132,19 @@ class SubAccountMixin:
                     "DO UPDATE SET units = excluded.units",
                     (account_id, sub_account, item.instrument_id, f"{units.normalize():f}"),
                 )
-                self._sync_position(account_id, item.instrument_id, item.amount_minor)
+                # Added to the position, not recomputed from the sub-accounts: a purchase
+                # recorded by hand in between keeps its units (the yearly check sets both).
+                position_id = self._position_id(account_id, item.instrument_id)
+                self.connection.execute(
+                    "UPDATE positions SET quantity = CAST(? AS TEXT), "
+                    "cost_basis_minor = cost_basis_minor + ?, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE id = ?",
+                    (
+                        f"{(self._quantity(position_id) + item.units).normalize():f}",
+                        item.amount_minor,
+                        position_id,
+                    ),
+                )
             self._set(account_id, "applied_through", str(through))
         return len(found)
 
