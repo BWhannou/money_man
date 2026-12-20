@@ -94,6 +94,26 @@ class AccountCheck:
     lists: list[ListCheck]
     receiving: str  # the sub-account the standing order goes to
 
+    @property
+    def flows(self) -> list[tuple[date, str, int, str]]:
+        """Every list's money in and market items, for the Overview's year-on-year split."""
+        return sorted(f for c in self.lists for f in c.listed.flows())
+
+    @property
+    def period(self) -> tuple[date, date]:
+        """The days every list covers."""
+        return (
+            max(c.listed.period[0] for c in self.lists),
+            min(c.listed.period[1] for c in self.lists),
+        )
+
+    def money_in_by_year(self) -> dict[int, int]:
+        found: dict[int, int] = {}
+        for day, kind, amount, _ in self.flows:
+            if kind == "money in":
+                found[day.year] = found.get(day.year, 0) + amount
+        return found
+
 
 def check_lists(
     repository: Repository, account_id: str, lists: list[Pillar3aList], today: date | None = None

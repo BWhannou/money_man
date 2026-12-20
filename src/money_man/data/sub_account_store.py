@@ -4,7 +4,7 @@ sub-account, the monthly increments from the standing order, the yearly check
 
 import sqlite3
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -14,6 +14,7 @@ from ..models.money import round_to_minor
 from ..models.month import Month
 from .database import Database
 from .errors import RefusedChangeError
+from .ubs_transactions_import import FORMAT as FLOWS_FORMAT
 
 CASH_ID = "CASH-CHF"
 CASH_TYPE = "Cash"
@@ -94,6 +95,50 @@ class SubAccountMixin:
         ).fetchone()
         return Decimal(row[0]) if row else Decimal(0)
 
+    def _replace_flows(
+        self,
+        account_id: str,
+        flows: Sequence[tuple[date, str, int, str]],
+        period: tuple[date, date],
+        source_file: str,
+    ) -> None:
+        start, end = period
+        self.connection.execute(
+            "DELETE FROM account_flows WHERE account_id = ? AND trade_date BETWEEN ? AND ?",
+            (account_id, start.isoformat(), end.isoformat()),
+        )
+        batch_id = str(uuid.uuid4())
+        kept = [f for f in flows if start <= f[0] <= end]
+        self.connection.execute(
+            "INSERT INTO import_batches(id, source_file, source_kind, row_count, status, "
+            "account_id, source_format, period_start, period_end) "
+            "VALUES (?, ?, 'manual', ?, 'committed', ?, ?, ?, ?)",
+            (
+                batch_id,
+                source_file or "UBS 3a transaction lists",
+                len(kept),
+                account_id,
+                FLOWS_FORMAT,
+                start.isoformat(),
+                end.isoformat(),
+            ),
+        )
+        for day, kind, amount, label in kept:
+            self.connection.execute(
+                "INSERT INTO account_flows(id, account_id, flow_date, trade_date, kind, "
+                "amount_minor, description, import_batch_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    str(uuid.uuid4()),
+                    account_id,
+                    day.isoformat(),
+                    day.isoformat(),
+                    kind,
+                    amount,
+                    label,
+                    batch_id,
+                ),
+            )
+
     def _sync_position(self, account_id: str, instrument_id: str, cost_minor: int = 0) -> None:
         """Set the position's units to the sum of its sub-accounts (and add to its cost)."""
         total = self.connection.execute(
@@ -155,10 +200,15 @@ class SubAccountMixin:
         cash: dict[str, Decimal],
         checked_on: date,
         receiving: str,
+        flows: Sequence[tuple[date, str, int, str]] = (),
+        period: tuple[date, date] | None = None,
+        source_file: str = "",
     ) -> str:
         """The yearly check: replace the sub-accounts' units with the confirmed ones (and the
         cash, per sub-account), set the account's positions to their sums, and restart the
-        monthly increments from the check's month. Returns the backup's path."""
+        monthly increments from the check's month. The lists' payments in, distributions and
+        interest become the account's flows over ``period`` (replacing those there), which
+        check the year-on-year split on the Overview. Returns the backup's path."""
         if not units:
             raise RefusedChangeError("No units to save.")
         for (sub, _), value in units.items():
@@ -196,6 +246,8 @@ class SubAccountMixin:
                 "WHERE account_id = ? AND instrument_id = ?",
                 (round_to_minor(cash_units)[0], account_id, CASH_ID),
             )
+            if period is not None:
+                self._replace_flows(account_id, flows, period, source_file)
             self._set(account_id, "checked_on", checked_on.isoformat())
             self._set(account_id, "applied_through", str(Month.of(checked_on)))
             self._set(account_id, "receiving", receiving)

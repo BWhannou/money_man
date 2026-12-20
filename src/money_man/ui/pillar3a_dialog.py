@@ -125,6 +125,18 @@ def pillar3a_dialog(ctx: AppContext, paths: list[Path]) -> None:
             )
             cash.append((sub, cash_field))
             controls.append(ft.Row([*row, cash_field], wrap=True, spacing=8))
+        start, end = check.period
+        paid = ", ".join(
+            f"{year} CHF {amount_text(amount, grouped=True)}"
+            for year, amount in sorted(check.money_in_by_year().items())
+        )
+        controls.append(
+            note(
+                f"For the Overview's year-on-year split, {start:%d.%m.%Y} to {end:%d.%m.%Y}: "
+                f"money put in {paid or 'none'} (payments and transfers in, replacing the "
+                "standing order's amounts); distributions and interest count as market."
+            )
+        )
         state.update(account_id=account_id, check=check, fields=fields, cash=cash)
         body.controls = controls
 
@@ -148,7 +160,14 @@ def pillar3a_dialog(ctx: AppContext, paths: list[Path]) -> None:
         return (
             ctx.change(
                 lambda r: r.save_sub_account_check(
-                    state["account_id"], units, cash, checked_on, check.receiving
+                    state["account_id"],
+                    units,
+                    cash,
+                    checked_on,
+                    check.receiving,
+                    check.flows,
+                    check.period,
+                    ", ".join(sorted(p.name for p in paths)),
                 ),
                 lambda backup: (
                     f"Pillar 3a checked on {checked_on:%d.%m.%Y}: its units are set, and grow "

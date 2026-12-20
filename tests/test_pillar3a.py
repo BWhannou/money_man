@@ -79,6 +79,18 @@ def test_the_list_is_read() -> None:
     assert found.fees == [(date(2027, 3, 23), -50)]
     assert found.distributions == [(date(2027, 3, 16), FUND_A, 10_00)]
     assert same_fund(FUND_A, "UBS (CH) Example - Growth Fund Q")
+    moved = parse_pillar3a_list(
+        listing(
+            "3333",
+            "20.12.2027",
+            "0.00",
+            "Time period: Current year and last 2 years\n05\nOctober 2026\nSaturday S solde "
+            "reporte 403.25 Payment Inbound\n11\nFebruary 2027\nTuesday T transfert 3a Selon "
+            "le plan de distribution fonds libres 18.15\nPayment",
+        )
+    )
+    assert moved.transfers == [(date(2026, 10, 5), 403_25), (date(2027, 2, 11), 18_15)]
+    assert moved.period == (date(2025, 1, 1), date(2027, 12, 20))
     assert not same_fund(FUND_A, "UBS (CH) Example - Growth Fund by UBS key4")
 
 
@@ -155,7 +167,17 @@ def test_sub_accounts_grow_monthly_and_the_check_resets_them(tmp_path: Path) -> 
             {"1111": D("1.5")},
             date(2027, 12, 20),
             check.receiving,
+            check.flows,
+            check.period,
         )
+        # The list's money in and distributions check the Overview's year-on-year split.
+        assert check.period == (date(2026, 12, 5), date(2027, 12, 20))
+        flows = [(f.flow_date, f.kind, f.amount_minor) for f in repo.account_flows()]
+        assert flows == [
+            (date(2027, 1, 29), "money in", 400_00),
+            (date(2027, 3, 16), "distribution", 10_00),
+        ]
+        assert repo.flow_periods()[0].covers(date(2026, 12, 20), date(2027, 12, 19))
         held = {p.instrument_id: p.quantity for p in repo.list_positions(account)}
         assert held["A"] == D("17.995") and held["B"] == D("0")  # B was not in the lists
         # A purchase recorded by hand keeps its units through the next increment.

@@ -1117,3 +1117,34 @@ def test_pillar3a_check_dialog_saves(app, tmp_path: Path, monkeypatch) -> None:
     press(find(form, ft.FilledButton, "Save"))
     assert page.last_message.startswith("Pillar 3a checked on 20.12.2027")
     assert context.read(lambda r: r.sub_account_ids()) == [ids["fund"]]
+
+
+def test_browser_import_lists_its_folder(app, tmp_path: Path, monkeypatch) -> None:
+    import asyncio
+    import os
+
+    from money_man.ui import file_picker
+
+    context, page, _ = app
+    page.web = True  # type: ignore[attr-defined]
+    folder = tmp_path / "payslips"
+    (folder / "2026").mkdir(parents=True)
+    old, new = folder / "payslip 2026-01.pdf", folder / "2026" / "payslip 2026-02.pdf"
+    for path in (old, new, folder / "notes.txt", folder / "~$lock.pdf"):
+        path.write_text("x", encoding="utf-8")
+    os.utime(old, (1_700_000_000, 1_700_000_000))
+    monkeypatch.setattr(file_picker, "import_subfolder", lambda _: folder)
+    assert file_picker.folder_files(folder, ["pdf"]) == [new, old]  # newest first, PDFs only
+    opened: list[list[Path]] = []
+    asyncio.run(file_picker.import_files(context, "Payslips", ["pdf"], opened.append, True, "x"))
+    form = page.open_alert
+    boxes = [c for c in walk(form) if isinstance(c, ft.Checkbox)]
+    assert [b.label.split("   ")[0] for b in boxes] == [
+        str(Path("2026") / "payslip 2026-02.pdf"),
+        "payslip 2026-01.pdf",
+    ]
+    press(find(form, ft.FilledButton, "Import"))
+    assert page.last_message.startswith("Tick a file first")  # nothing ticked
+    boxes[1].value = True
+    press(find(form, ft.FilledButton, "Import"))
+    assert opened == [[old]] and not form.open  # the file itself: no copy

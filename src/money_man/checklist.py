@@ -162,9 +162,9 @@ def _ubs_transactions(repository: Repository, month: Month) -> Step | None:
     year), which checks the year-on-year split on the Overview."""
     if month.number != 12:
         return None
-    candidates = set(repository.ubs_export_dates()) | {
-        p.account_id for p in repository.flow_periods()
-    }
+    candidates = (
+        set(repository.ubs_export_dates()) | {p.account_id for p in repository.flow_periods()}
+    ) - set(repository.sub_account_ids())  # the 3a has its own step
     if not candidates:
         return None
     title = "Import the UBS transaction lists (yearly)"

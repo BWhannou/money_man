@@ -47,6 +47,14 @@ A fund in a list that the app doesn't have is flagged. A change of share class (
 
 The first check, on 20.12.2026, took the app's units as the starting point: 218.458 World 100 U (8395), 34.64 Passive 100 Q (4351), cash 4.29 and 2.19. The checklist asks for the next one in December 2027.
 
+## The Overview's year-on-year check
+
+The same lists also check the Overview's split of net worth into new money and market. Saving the check records, over the lists' period (1 January two years back to the day they're printed), the 3a's money in and its market items, replacing those already there:
+- **money in:** the payments ("entrée de paiement") and the transfers into the 3a ("solde reporté", "transfert 3a");
+- **market:** the distributions and the interest. The fees stay in market, as a cost.
+
+The Overview then counts the 3a as checked by "transaction list" instead of by the standing orders. For the windows ending in December 2025 and 2026, that was 5'434.15 instead of 4'843 and 4'400 instead of 4'805: the payments at year ends (556 on 31.12.2024, none in December 2025) differ from the standing order. The yearly UBS transaction-list step of the checklist leaves the 3a to its own step.
+
 ## Limits
 
 - Only the last 4 digits of the account numbers are kept, not names or addresses.
