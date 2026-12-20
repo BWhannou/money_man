@@ -8,9 +8,11 @@ import flet as ft
 from ..data.portfolio_store import CASH_ID
 from ..models.money import round_to_francs
 from ..services.investments import FundLine
-from .overview import GAIN, LOSS, TEXT_SECONDARY
+from .overview import TEXT_SECONDARY
 from .overview_model import format_chf
 from .table_style import header_row, line_row, text_cell
+from .theme import FALL as LOSS
+from .theme import RISE as GAIN
 
 OPEN_KEY = "investments_open_funds"
 CHEVRON_W, FUND_W, VALUE_W, YTD_W, GAIN_W, SHARE_W, COST_W, YEAR_W, COUNT_W = (

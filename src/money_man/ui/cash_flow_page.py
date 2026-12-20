@@ -67,7 +67,7 @@ def cash_flow_page(ctx: AppContext) -> list[ft.Control]:
                 ),
                 ft.Row(
                     [
-                        ft.OutlinedButton(
+                        ft.FilledButton(
                             content="Import payslips",
                             icon=ft.Icons.RECEIPT_LONG,
                             on_click=lambda _: ctx.page.run_task(pick_payslips, ctx),

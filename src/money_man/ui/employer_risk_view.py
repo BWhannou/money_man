@@ -14,8 +14,9 @@ from .overview import TEXT_SECONDARY
 from .overview_model import format_chf
 from .shell import AppContext, note, text_field
 from .table_style import badge, header_row, line_row, text_cell, title_row
+from .theme import FALL
 
-WARN = "#b3261e"
+WARN = FALL
 LABEL_W, CELL_W = 300, 130
 WIDTH = LABEL_W + 4 * CELL_W + 4 * 8 + 16
 

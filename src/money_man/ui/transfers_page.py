@@ -8,7 +8,8 @@ import flet as ft
 from .forms import parse_amount, parse_date
 from .overview import GRID, TEXT_SECONDARY
 from .overview_model import format_chf
-from .shell import AppContext, dropdown, heading, money_cell, note, text_field
+from .shell import AppContext, dropdown, note, text_field, title_row
+from .table_style import ROW_SPACING, header_row, line_row, text_cell
 
 
 def transfers_page(ctx: AppContext) -> list[ft.Control]:
@@ -16,7 +17,7 @@ def transfers_page(ctx: AppContext) -> list[ft.Control]:
     names = {a.id: a.name for a in accounts}
     active = [(a.id, a.name) for a in accounts if a.active]
     controls: list[ft.Control] = [
-        heading("Transfers"),
+        title_row("Transfers", []),
         note(
             "Money moved between your own accounts (to savings, to investments, a loan "
             "repayment...). Transfers cancel out: they never count as saving or spending, they "
@@ -64,18 +65,35 @@ def transfers_page(ctx: AppContext) -> list[ft.Control]:
     controls.append(ft.Divider(color=GRID))
     if not transfers:
         controls.append(note("No transfers yet."))
+        return controls
+    widths = (90, 200, 16, 200, 120, 180, 40)
+    width = sum(widths) + ROW_SPACING * len(widths) + 16
+    controls.append(
+        header_row(
+            [
+                text_cell("Date", 90, muted=True, size=12),
+                text_cell("From", 200, muted=True, size=12),
+                ft.Container(width=16),
+                text_cell("To", 200, muted=True, size=12),
+                text_cell("CHF", 120, muted=True, right=True, size=12),
+                text_cell("Note", 180, muted=True, size=12),
+            ],
+            width,
+        )
+    )
     for transfer in reversed(transfers):
         controls.append(
-            ft.Row(
+            line_row(
                 [
-                    ft.Text(transfer.transfer_date.isoformat(), width=100),
-                    ft.Text(names.get(transfer.from_account_id, "?"), width=240),
+                    text_cell(f"{transfer.transfer_date:%d.%m.%Y}", 90),
+                    text_cell(names.get(transfer.from_account_id, "?"), 200),
                     ft.Icon(ft.Icons.ARROW_FORWARD, size=16, color=TEXT_SECONDARY),
-                    ft.Text(names.get(transfer.to_account_id, "?"), width=240),
-                    money_cell(format_chf(transfer.amount_minor), 130),
-                    ft.Text(transfer.note or "", width=200, color=TEXT_SECONDARY, size=12),
+                    text_cell(names.get(transfer.to_account_id, "?"), 200),
+                    text_cell(format_chf(transfer.amount_minor), 120, right=True),
+                    text_cell(transfer.note or "", 180, muted=True, size=12),
                     ft.IconButton(
-                        icon=ft.Icons.DELETE,
+                        icon=ft.Icons.DELETE_OUTLINE,
+                        icon_size=18,
                         tooltip="Delete",
                         on_click=lambda _, t=transfer: ctx.confirm(
                             "Delete this transfer?",
@@ -88,7 +106,7 @@ def transfers_page(ctx: AppContext) -> list[ft.Control]:
                         ),
                     ),
                 ],
-                spacing=8,
+                width,
             )
         )
     return controls

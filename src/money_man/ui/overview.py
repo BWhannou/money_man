@@ -17,12 +17,9 @@ from ..engine.year_on_year import (
 )
 from ..models.money import amount_text
 from .overview_model import OverviewModel, QuarterChange, format_chf, percent_ticks
+from .theme import FALL, GRID, HERO, KPI, SURFACE, TEXT_PRIMARY, TEXT_SECONDARY, tile_box
 
 # Reference palette (dataviz skill): light surface, text inks, categorical slot 1.
-SURFACE = "#ffffff"
-TEXT_PRIMARY = "#191919"
-TEXT_SECONDARY = "#666666"
-GRID = "#e6e6e6"
 SERIES = "#257de0"
 
 
@@ -37,7 +34,7 @@ def tile(
 ) -> ft.Control:
     controls: list[ft.Control] = [
         ft.Text(label, size=12, color=TEXT_SECONDARY),
-        ft.Text(value, size=18, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
+        ft.Text(value, size=KPI, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
     ]
     # Always three lines (four with ``more``, "" included) so that tiles in a row match.
     controls.append(ft.Text(detail or "", size=12, color=TEXT_SECONDARY))
@@ -45,13 +42,9 @@ def tile(
         controls.append(ft.Text(more, size=12, color=TEXT_SECONDARY))
     if extra is not None:  # one line more, in a row whose tiles all pass it
         controls.append(ft.Text(extra, size=12, color=SERIES))
-    return ft.Container(
-        content=ft.Column(controls, spacing=2),
-        padding=12,
-        border=ft.Border.all(1, border),
-        border_radius=8,
-        width=width,
-    )
+    if border != GRID:  # a tile marked by its colour keeps it
+        return tile_box(ft.Column(controls, spacing=2), border, width=width)
+    return tile_box(ft.Column(controls, spacing=2), width=width)
 
 
 def _change_tile(label: str, change, extra: str | None = None) -> ft.Control:
@@ -169,7 +162,7 @@ def check_section(
                     a.source,
                 ],
                 colors=[TEXT_PRIMARY] * 3
-                + [LOSS if a.market_minor < 0 else TEXT_PRIMARY, LOSS, TEXT_SECONDARY],
+                + [FALL if a.market_minor < 0 else TEXT_PRIMARY, FALL, TEXT_SECONDARY],
                 end=switch(a),
             )
         )
@@ -582,7 +575,7 @@ def overview_view(
         ft.Text("Net worth", size=14, color=TEXT_SECONDARY),
         ft.Text(
             format_chf(model.net_worth_minor),
-            size=36,
+            size=HERO,
             weight=ft.FontWeight.BOLD,
             color=TEXT_PRIMARY,
         ),

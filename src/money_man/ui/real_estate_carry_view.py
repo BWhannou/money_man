@@ -10,7 +10,9 @@ from ..data.market_prices import FetchMonthly, yahoo_monthly
 from ..services.real_estate import Carry, RealEstateView, carry, fx_series, fx_symbol
 from .charts import GRID
 from .overview import tile
-from .shell import AppContext, money_cell, note, subheading
+from .shell import AppContext, note, subheading
+from .table_style import ROW_SPACING, header_row, line_row, text_cell
+from .theme import change_color
 
 
 def _chf(amount: Decimal, signed: bool = False) -> str:
@@ -102,44 +104,52 @@ def _carry(c: Carry, button: ft.Control) -> list[ft.Control]:
         spacing=12,
         wrap=True,
     )
-    header = ft.Row(
-        [
-            ft.Text("Year", width=70, weight=ft.FontWeight.W_600),
-            money_cell(f"{c.currency}/CHF", 70, bold=True),
-            money_cell("Distributions", 100, bold=True),
-            money_cell("Interest + insurance", 145, bold=True),
-            money_cell("Net", 75, bold=True),
-            money_cell("Coverage", 75, bold=True),
-            money_cell("Principal", 80, bold=True),
-            money_cell("You add", 80, bold=True),
-            money_cell("Rate effect", 90, bold=True),
-        ],
-        spacing=4,
+    widths = (70, 66, 96, 130, 70, 70, 74, 74, 84)
+    titles = (
+        "Year",
+        f"{c.currency}/CHF",
+        "Distributions",
+        "Interest + insurance",
+        "Net",
+        "Coverage",
+        "Principal",
+        "You add",
+        "Rate effect",
     )
-    rows: list[ft.Control] = [header]
+    width = sum(widths) + ROW_SPACING * len(widths) + 16
+    rows: list[ft.Control] = [
+        header_row(
+            [
+                text_cell(t, w, muted=True, right=i > 0, size=12)
+                for i, (t, w) in enumerate(zip(titles, widths, strict=True))
+            ],
+            width,
+        )
+    ]
     today = date.today()
     for y in c.years:
         label = str(y.year)
         if y.months < 12:
             label += " (to date)" if y.year == today.year else f" ({y.months} m)"
+        values = (
+            f"{y.rate:.4f}",
+            _plain(y.distributions_chf) + (f" ({y.payments})" if y.payments not in (0, 4) else ""),
+            _plain(y.cost_chf),
+            _plain(y.net_chf, signed=True),
+            f"{y.coverage:.2f}" if y.coverage is not None else "-",
+            _plain(y.principal_chf),
+            _plain(y.added_chf),
+            _plain(y.rate_effect_chf, signed=True),
+        )
+        colors = {3: change_color(float(y.net_chf)), 7: change_color(-float(y.rate_effect_chf))}
         rows.append(
-            ft.Row(
-                [
-                    ft.Text(label, width=70, size=13),
-                    money_cell(f"{y.rate:.4f}", 70),
-                    money_cell(
-                        _plain(y.distributions_chf)
-                        + (f" ({y.payments})" if y.payments not in (0, 4) else ""),
-                        100,
-                    ),
-                    money_cell(_plain(y.cost_chf), 145),
-                    money_cell(_plain(y.net_chf, signed=True), 75),
-                    money_cell(f"{y.coverage:.2f}" if y.coverage is not None else "-", 75),
-                    money_cell(_plain(y.principal_chf), 80),
-                    money_cell(_plain(y.added_chf), 80),
-                    money_cell(_plain(y.rate_effect_chf, signed=True), 90),
+            line_row(
+                [text_cell(label, widths[0])]
+                + [
+                    text_cell(v, w, right=True, color=colors.get(i))
+                    for i, (v, w) in enumerate(zip(values, widths[1:], strict=True))
                 ],
-                spacing=4,
+                width,
             )
         )
     b = c.balance

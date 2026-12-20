@@ -11,11 +11,8 @@ import flet as ft
 import flet_charts as fc
 
 from .overview_model import Tick, format_chf, value_ticks
+from .theme import GRID, SURFACE, TEXT_PRIMARY, TEXT_SECONDARY
 
-SURFACE = "#ffffff"
-TEXT_PRIMARY = "#191919"
-TEXT_SECONDARY = "#666666"
-GRID = "#e6e6e6"
 NEUTRAL = "#8c8c8c"  # net worth segment, "other" categories
 
 CATEGORICAL = (

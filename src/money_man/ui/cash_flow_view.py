@@ -23,7 +23,6 @@ from .overview import TEXT_SECONDARY
 from .overview_model import format_chf
 from .shell import AppContext, money_cell, note, text_field
 from .table_style import (
-    GROUP_BG,
     ROLE_COLORS,
     ROLE_WORDS,
     ROW_SPACING,
@@ -36,6 +35,7 @@ from .table_style import (
     text_cell,
     warning,
 )
+from .theme import HERO, tile_box
 
 # (label, words under it) per section; the section's last line is its total, on the group row.
 SECTIONS = (
@@ -241,7 +241,7 @@ def summary_tile(view: CashFlowView, year_label: str) -> ft.Control:
                 ft.Column(
                     [
                         note(f"After-tax income, {year_label}"),
-                        ft.Text(format_chf(income), size=24, weight=ft.FontWeight.W_600),
+                        ft.Text(format_chf(income), size=HERO, weight=ft.FontWeight.W_600),
                     ],
                     spacing=0,
                 ),
@@ -312,14 +312,7 @@ def summary_tile(view: CashFlowView, year_label: str) -> ft.Control:
                     )
                 )
             )
-    return ft.Container(
-        ft.Column(controls, spacing=4),
-        bgcolor=GROUP_BG,
-        border_radius=8,
-        padding=ft.Padding.symmetric(horizontal=16, vertical=14),
-        width=TABLE_W,
-        margin=ft.Margin.only(bottom=6),
-    )
+    return tile_box(ft.Column(controls, spacing=4), width=TABLE_W, margin=ft.Margin.only(bottom=6))
 
 
 def _card_row(label: str, values: list[str], bold: bool = False, muted: bool = False) -> ft.Control:

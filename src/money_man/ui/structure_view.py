@@ -460,7 +460,7 @@ def waterfall(groups: list[GroupAmount]) -> ft.Control:
                         ft.Text(share, size=12, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
                         ft.Text(
                             name,
-                            size=10,
+                            size=11,
                             color=TEXT_SECONDARY,
                             text_align=ft.TextAlign.CENTER,
                             width=label_w,

@@ -14,7 +14,16 @@ from ..engine.card_categories import CATEGORY_NAMES
 from .file_picker import import_files
 from .overview import GRID, TEXT_SECONDARY
 from .overview_model import format_chf
-from .shell import AppContext, dropdown, heading, money_cell, note, subheading
+from .shell import (
+    AppContext,
+    dropdown,
+    main_action,
+    money_cell,
+    note,
+    subheading,
+    title_row,
+)
+from .theme import FALL
 
 ALL = "all"
 MAX_ROWS = 300
@@ -85,18 +94,22 @@ def transactions_page(ctx: AppContext) -> list[ft.Control]:
         return handler
 
     controls: list[ft.Control] = [
-        heading("Transactions"),
+        title_row(
+            "Transactions",
+            [
+                main_action(
+                    "Import statement",
+                    ft.Icons.UPLOAD_FILE,
+                    lambda _: ctx.page.run_task(pick_statement, ctx),
+                )
+            ],
+        ),
         note(
             "Imported from bank and card statements (Swisscard, UBS card, Revolut). Amounts in "
             "CHF; other currencies are skipped. Re-importing a file never creates duplicates."
         ),
         ft.Row(
             [
-                ft.FilledButton(
-                    content="Import statement",
-                    icon=ft.Icons.UPLOAD_FILE,
-                    on_click=lambda _: ctx.page.run_task(pick_statement, ctx),
-                ),
                 month_field,
                 account_field,
                 ft.Switch(
@@ -338,7 +351,7 @@ def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) ->
             ft.Text(
                 f"{issue.severity}: {issue.message}",
                 size=12,
-                color="#b3261e" if issue.severity == "error" else TEXT_SECONDARY,
+                color=FALL if issue.severity == "error" else TEXT_SECONDARY,
             )
         )
 

@@ -24,11 +24,12 @@ from .charts import line_chart
 from .overview import TEXT_SECONDARY, tile
 from .overview_model import format_chf
 from .shell import AppContext, dropdown, money_cell, note, subheading
+from .theme import FALL
 
 CUSTOM = "custom"
 RISK_FREE = "risk_free"
 OUTER, INNER, MEDIAN, BREAK_EVEN = "#9fc6f2", "#5a9fe8", "#257de0", "#ec4647"
-LOSS = "#d03b3b"  # the chance of ending below the break-even: red, as the dashed lines
+LOSS = FALL  # the chance of ending below the break-even: red, as the dashed lines
 
 
 def _pct(value: float, digits: int = 0) -> str:

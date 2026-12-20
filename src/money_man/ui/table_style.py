@@ -37,6 +37,7 @@ def text_cell(
     muted: bool = False,
     right: bool = False,
     size: int = 13,
+    color: str | None = None,
 ) -> ft.Control:
     """A fixed-width cell; ``right`` aligns it like an amount."""
     return ft.Container(
@@ -44,7 +45,7 @@ def text_cell(
             text,
             size=size,
             weight=ft.FontWeight.W_600 if bold else None,
-            color=TEXT_SECONDARY if muted else None,
+            color=TEXT_SECONDARY if muted else color,
             text_align=ft.TextAlign.RIGHT if right else ft.TextAlign.LEFT,
             no_wrap=True,
         ),

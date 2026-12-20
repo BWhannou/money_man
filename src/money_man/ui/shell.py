@@ -16,9 +16,10 @@ from ..data.database import Database
 from ..data.repository import RefusedChangeError, Repository
 from ..services.flows import refresh_estimated_flows
 from .overview import GRID, SURFACE, TEXT_PRIMARY, TEXT_SECONDARY
+from .theme import FALL
 
 T = TypeVar("T")
-ERROR_BG = "#b3261e"
+ERROR_BG = FALL
 
 
 @dataclass
@@ -200,6 +201,35 @@ class AppContext:
 
 def heading(text: str) -> ft.Text:
     return ft.Text(text, size=22, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY)
+
+
+def title_row(title: str, actions: list[ft.Control], width: int | None = None) -> ft.Row:
+    """Every screen's first line: its title, and on the right its actions. At most one main
+    action (``main_action``, filled), one other (``other_action``, outlined); the rarer ones
+    go in the menu (``more_menu``)."""
+    return ft.Row(
+        [heading(title), ft.Container(expand=True), *actions],
+        spacing=8,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        width=width,
+    )
+
+
+def main_action(label: str, icon: Any, on_click: Callable[[Any], Any], **kw: Any) -> ft.Control:
+    return ft.FilledButton(content=label, icon=icon, on_click=on_click, **kw)
+
+
+def other_action(label: str, icon: Any, on_click: Callable[[Any], Any], **kw: Any) -> ft.Control:
+    return ft.OutlinedButton(content=label, icon=icon, on_click=on_click, **kw)
+
+
+def more_menu(items: list[tuple[str, Any, Callable[[Any], Any]]]) -> ft.Control:
+    """The screen's rarer actions, behind the three dots."""
+    return ft.PopupMenuButton(
+        items=[ft.PopupMenuItem(content=t, icon=i, on_click=f) for t, i, f in items],
+        icon=ft.Icons.MORE_VERT,
+        tooltip="More actions",
+    )
 
 
 def subheading(text: str) -> ft.Text:

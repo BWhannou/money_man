@@ -15,7 +15,16 @@ from .investments_page import parse_decimal
 from .overview import TEXT_SECONDARY, tile
 from .overview_model import format_chf
 from .real_estate_carry_view import carry_section
-from .shell import AppContext, dropdown, heading, money_cell, note, subheading, text_field
+from .shell import (
+    AppContext,
+    dropdown,
+    money_cell,
+    note,
+    other_action,
+    subheading,
+    text_field,
+    title_row,
+)
 
 INTEREST = CATEGORICAL[1]  # orange
 PRINCIPAL = CATEGORICAL[0]  # blue
@@ -35,22 +44,14 @@ def _pct(value: Decimal | None) -> str:
 def real_estate_page(ctx: AppContext) -> list[ft.Control]:
     views = ctx.read(lambda r: real_estate_summary(r))
     controls: list[ft.Control] = [
-        heading("Real estate"),
+        title_row(
+            "Real estate",
+            [other_action("Add a holding", ft.Icons.ADD, lambda _: holding_dialog(ctx, None))],
+        ),
         note(
             "A holding valued as units x unit value (SCPI: the withdrawal value) less a "
             "liquidity haircut, converted to CHF; the loan that finances it is followed month "
             "by month from its terms."
-        ),
-        ft.Row(
-            [
-                ft.OutlinedButton(
-                    content="Add a holding",
-                    icon=ft.Icons.ADD,
-                    on_click=lambda _: holding_dialog(ctx, None),
-                ),
-            ],
-            spacing=12,
-            wrap=True,
         ),
     ]
     if not views:

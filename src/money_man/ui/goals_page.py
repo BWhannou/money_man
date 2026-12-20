@@ -35,7 +35,8 @@ from .charts import CATEGORICAL, section
 from .forms import parse_amount, parse_date
 from .overview import GRID, TEXT_PRIMARY, TEXT_SECONDARY
 from .overview_model import format_chf
-from .shell import AppContext, dropdown, heading, note, text_field
+from .shell import AppContext, dropdown, note, other_action, text_field, title_row
+from .theme import FALL, OK
 
 YEAR_KEY, VIEW_KEY = "goals_year", "goals_view"
 VIEWS = ("Year", "Quarter", "Month")
@@ -43,10 +44,10 @@ LONG_TERM = "long"
 ALL_SPENDING = "__all__"
 NO_ACCOUNT = "__none__"
 STATUS_LOOK = {  # the label carries the meaning; the colour only repeats it
-    AHEAD: ("Ahead", "#1b64be"),
-    ON_TRACK: ("On track", "#1b7f3b"),
-    BEHIND: ("Behind", "#b3261e"),
-    REACHED: ("Reached", "#1b7f3b"),
+    AHEAD: ("Ahead", OK),
+    ON_TRACK: ("On track", OK),
+    BEHIND: ("Behind", FALL),
+    REACHED: ("Reached", OK),
 }
 
 
@@ -83,18 +84,11 @@ def goals_page(ctx: AppContext) -> list[ft.Control]:
     year_picker.on_select = pick(YEAR_KEY, int)
     view_picker.on_select = pick(VIEW_KEY, str)
     controls: list[ft.Control] = [
-        heading(f"Goals {year}"),
-        ft.Row(
-            [
-                year_picker,
-                view_picker,
-                ft.OutlinedButton(
-                    content="Add goal", icon=ft.Icons.ADD, on_click=lambda _: goal_dialog(ctx)
-                ),
-            ],
-            spacing=12,
-            wrap=True,
+        title_row(
+            f"Goals {year}",
+            [other_action("Add goal", ft.Icons.ADD, lambda _: goal_dialog(ctx))],
         ),
+        ft.Row([year_picker, view_picker], spacing=12, wrap=True),
     ]
     controls += _plan_banner(ctx, board)
     controls.append(ft.Divider(color=GRID))

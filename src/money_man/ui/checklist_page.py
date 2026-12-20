@@ -1,6 +1,8 @@
 """This month screen: the monthly routine as a checklist (docs/monthly_routine.md), each step
-with what the app sees, a tick, and a button to the screen where it is done."""
+with what the app sees, a tick, and a button to the screen where it is done. A step that
+starts with an import also opens that import directly ("Import...")."""
 
+from collections.abc import Callable, Coroutine
 from datetime import date
 from typing import Any
 
@@ -18,13 +20,29 @@ from ..checklist import (
     set_tick,
 )
 from ..models.month import Month
+from .cash_flow_view import pick_payslips
+from .equity_page import pick_export
 from .overview import GRID, TEXT_PRIMARY, TEXT_SECONDARY
+from .pillar3a_dialog import pick_pillar3a_lists
 from .shell import AppContext, dropdown, heading, note
+from .theme import FALL, OK
+from .transactions_page import pick_statement
+from .ubs_export_dialog import pick_ubs_exports
+from .ubs_transactions_dialog import pick_ubs_transactions
 
 MONTH_KEY = "checklist_month"
+Picker = Callable[[AppContext], Coroutine[Any, Any, None]]
+IMPORTS: dict[str, Picker] = {  # step key -> the import it starts with
+    "equity": pick_export,
+    "ubs_export": pick_ubs_exports,
+    "pillar3a": pick_pillar3a_lists,
+    "ubs_transactions": pick_ubs_transactions,
+    "payslip": pick_payslips,
+    "card": pick_statement,
+}
 STATUS_LOOK = {  # icon, colour, label (the label carries the meaning, not the colour alone)
-    DONE: (ft.Icons.CHECK_CIRCLE, "#1b7f3b", "Done"),
-    TODO: (ft.Icons.RADIO_BUTTON_UNCHECKED, "#b3261e", "To do"),
+    DONE: (ft.Icons.CHECK_CIRCLE, OK, "Done"),
+    TODO: (ft.Icons.RADIO_BUTTON_UNCHECKED, FALL, "To do"),
     WAITING: (ft.Icons.SCHEDULE, "#8c8c8c", "Not due yet"),
     CHECK: (ft.Icons.CHECK_BOX_OUTLINE_BLANK, "#257de0", "Tick when done"),
     SUGGESTED: (ft.Icons.LIGHTBULB_OUTLINE, "#8a6d00", "Suggestion, not required"),
@@ -87,6 +105,15 @@ def _row(ctx: AppContext, month: str, number: int, step: Step) -> ft.Control:
 
     box = ft.Checkbox(value=step.ticked, on_change=tick, tooltip="Mark as done")
     actions: list[ft.Control] = [box]
+    pick = IMPORTS.get(step.key)
+    if pick is not None and step.status != DONE:  # a done step keeps its screen link
+        actions.append(
+            ft.FilledTonalButton(
+                content="Import...",
+                icon=ft.Icons.UPLOAD_FILE,
+                on_click=lambda _, p=pick: ctx.page.run_task(p, ctx),
+            )
+        )
     labels = [p[0] for p in ctx.pages]
     if step.screen in labels:
         index = labels.index(step.screen)

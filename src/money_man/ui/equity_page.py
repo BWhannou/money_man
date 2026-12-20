@@ -27,7 +27,18 @@ from .investments_page import balance_button, parse_decimal
 from .overview import GRID, TEXT_SECONDARY, tile
 from .overview_model import format_chf
 from .share_simulation_view import simulation_section
-from .shell import AppContext, dropdown, heading, money_cell, note, subheading, text_field
+from .shell import (
+    AppContext,
+    dropdown,
+    main_action,
+    money_cell,
+    more_menu,
+    note,
+    other_action,
+    subheading,
+    text_field,
+    title_row,
+)
 
 
 def _pct(value: Decimal | None, digits: int = 1) -> str:
@@ -41,37 +52,37 @@ def _qty(value: Decimal | int) -> str:
 def equity_page(ctx: AppContext) -> list[ft.Control]:
     summary = ctx.read(lambda r: equity_summary(r))
     controls: list[ft.Control] = [
-        heading("Equity plan"),
+        title_row(
+            "Equity plan",
+            [
+                main_action(
+                    "Import portal export",
+                    ft.Icons.UPLOAD_FILE,
+                    lambda _: ctx.page.run_task(pick_export, ctx),
+                ),
+                other_action(
+                    "Fetch price (Yahoo)", ft.Icons.CLOUD_DOWNLOAD, lambda _: fetch_price(ctx)
+                ),
+                more_menu(
+                    [
+                        (
+                            "Import sale confirmation",
+                            ft.Icons.SELL,
+                            lambda _: ctx.page.run_task(pick_sales, ctx),
+                        ),
+                        (
+                            "Withholding assumption",
+                            ft.Icons.PERCENT,
+                            lambda _: withholding_dialog(ctx, summary),
+                        ),
+                    ]
+                ),
+            ],
+        ),
         note(
             "UBS Equity Plus: shares bought monthly from salary; 1 notional share per 3 bought, "
             "vesting on 1 March of plan year + 3 if still employed. Withholding at vesting is "
             "an unconfirmed assumption, measured from past deliveries."
-        ),
-        ft.Row(
-            [
-                ft.FilledButton(
-                    content="Import portal export",
-                    icon=ft.Icons.UPLOAD_FILE,
-                    on_click=lambda _: ctx.page.run_task(pick_export, ctx),
-                ),
-                ft.OutlinedButton(
-                    content="Import sale confirmation",
-                    icon=ft.Icons.SELL,
-                    on_click=lambda _: ctx.page.run_task(pick_sales, ctx),
-                ),
-                ft.OutlinedButton(
-                    content="Fetch price (Yahoo)",
-                    icon=ft.Icons.CLOUD_DOWNLOAD,
-                    on_click=lambda _: fetch_price(ctx),
-                ),
-                ft.OutlinedButton(
-                    content="Withholding assumption",
-                    icon=ft.Icons.PERCENT,
-                    on_click=lambda _: withholding_dialog(ctx, summary),
-                ),
-            ],
-            spacing=12,
-            wrap=True,
         ),
     ]
     if not summary.cycles:

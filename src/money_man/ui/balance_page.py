@@ -25,6 +25,7 @@ from .shell import (
     text_field,
 )
 from .table_style import BADGE_BG, BADGE_TEXT, GROUP_BG
+from .theme import FALL, HERO, KPI, RISE, tile_box
 
 ACCOUNT_TYPES = [
     ("cash", "Cash / current account"),
@@ -43,8 +44,6 @@ ACCOUNT_TYPES = [
 # Table layout and colours (the mockup agreed on 2026-12-16).
 NAME_W, AMOUNT_W, CHANGE_W, ACTIONS_W = 380, 150, 150, 80
 TABLE_W = NAME_W + AMOUNT_W + CHANGE_W + ACTIONS_W + 3 * 8
-RISE = "#1e7b34"  # a change that raises net worth
-FALL = "#c62828"  # a change that lowers it
 COMPUTED_BG = "#e3eefb"  # an account the app computes: blue, apart from the amber warning
 COMPUTED_TEXT = "#1d5fa8"
 SHARE_BAR = "#b3b3b3"
@@ -90,18 +89,12 @@ def _tile(
     label: str, value: str, detail: ft.Control | None = None, big: bool = False
 ) -> ft.Control:
     lines: list[ft.Control] = [
-        ft.Text(label, size=13, color=TEXT_SECONDARY),
-        ft.Text(value, size=26 if big else 18, weight=ft.FontWeight.W_600),
+        ft.Text(label, size=12, color=TEXT_SECONDARY),
+        ft.Text(value, size=HERO if big else KPI, weight=ft.FontWeight.W_600),
     ]
     if detail is not None:
         lines.append(detail)
-    return ft.Container(
-        ft.Column(lines, spacing=2),
-        bgcolor=GROUP_BG,
-        border_radius=8,
-        padding=ft.Padding.symmetric(horizontal=16, vertical=12),
-        expand=2 if big else 1,
-    )
+    return tile_box(ft.Column(lines, spacing=2), expand=2 if big else 1)
 
 
 def balance_page(ctx: AppContext) -> list[ft.Control]:

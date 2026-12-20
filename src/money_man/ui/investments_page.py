@@ -37,12 +37,23 @@ from .overview import GRID, SERIES, TEXT_SECONDARY, tile
 from .overview_model import format_chf
 from .pillar3a_dialog import pick_pillar3a_lists
 from .portfolio_charts import portfolio_charts
-from .shell import AppContext, dropdown, heading, money_cell, note, text_field
+from .shell import (
+    AppContext,
+    dropdown,
+    main_action,
+    money_cell,
+    more_menu,
+    note,
+    other_action,
+    text_field,
+    title_row,
+)
 from .table_style import badge, header_row, line_row, text_cell
+from .theme import FALL
 from .ubs_export_dialog import pick_ubs_exports
 from .ubs_transactions_dialog import pick_ubs_transactions
 
-WARN = "#b3261e"
+WARN = FALL
 
 
 def _pct(value: Decimal | None, digits: int = 1) -> str:
@@ -206,47 +217,45 @@ def investments_page(ctx: AppContext) -> list[ft.Control]:
     tab_labels: list[ft.Control] = [ft.Tab(label="All accounts")]
     tab_labels += [ft.Tab(label=short_name(names.get(p.account_id, "?"))) for p in ordered]
     controls: list[ft.Control] = [
-        heading("Investments"),
+        title_row(
+            "Investments",
+            [
+                main_action(
+                    "Fetch prices (Yahoo)",
+                    ft.Icons.CLOUD_DOWNLOAD,
+                    lambda _: fetch_prices_dialog(ctx),
+                ),
+                other_action(
+                    "Import UBS export",
+                    ft.Icons.UPLOAD_FILE,
+                    lambda _: ctx.page.run_task(pick_ubs_exports, ctx),
+                ),
+                more_menu(
+                    [
+                        (
+                            "Import UBS transactions (yearly)",
+                            ft.Icons.RECEIPT_LONG,
+                            lambda _: ctx.page.run_task(pick_ubs_transactions, ctx),
+                        ),
+                        (
+                            "Check the 3a (PDF, yearly)",
+                            ft.Icons.FACT_CHECK,
+                            lambda _: ctx.page.run_task(pick_pillar3a_lists, ctx),
+                        ),
+                        (
+                            "Add position",
+                            ft.Icons.ADD,
+                            lambda _: position_dialog(ctx, None, accounts),
+                        ),
+                    ]
+                ),
+            ],
+        ),
         note(
             "Positions valued at their latest price in CHF; the total is compared with the "
             "account's balance on the balance sheet. Units come from the UBS positions export "
             "(once a year at least, in December) and from purchases: fund by fund, or split by "
             "the account's allocation rule."
-        ),
-        ft.Row(
-            [
-                ft.FilledButton(
-                    content="Import UBS export",
-                    icon=ft.Icons.UPLOAD_FILE,
-                    on_click=lambda _: ctx.page.run_task(pick_ubs_exports, ctx),
-                ),
-                ft.OutlinedButton(
-                    content="Import UBS transactions",
-                    icon=ft.Icons.RECEIPT_LONG,
-                    tooltip="Once a year: what went into each portfolio, to check the "
-                    "year-on-year split",
-                    on_click=lambda _: ctx.page.run_task(pick_ubs_transactions, ctx),
-                ),
-                ft.OutlinedButton(
-                    content="Check the 3a (PDF)",
-                    icon=ft.Icons.FACT_CHECK,
-                    tooltip="Once a year: the UBS 3a accounts' transaction lists check the "
-                    "units estimated each month from the standing order",
-                    on_click=lambda _: ctx.page.run_task(pick_pillar3a_lists, ctx),
-                ),
-                ft.FilledButton(
-                    content="Fetch prices (Yahoo)",
-                    icon=ft.Icons.CLOUD_DOWNLOAD,
-                    on_click=lambda _: fetch_prices_dialog(ctx),
-                ),
-                ft.OutlinedButton(
-                    content="Add position",
-                    icon=ft.Icons.ADD,
-                    on_click=lambda _: position_dialog(ctx, None, accounts),
-                ),
-            ],
-            spacing=12,
-            wrap=True,
         ),
         ft.Tabs(
             length=len(tabs),

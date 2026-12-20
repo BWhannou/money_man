@@ -30,9 +30,10 @@ from .forms import parse_amount
 from .overview import GRID, TEXT_SECONDARY, tile
 from .overview_model import format_chf
 from .shell import AppContext, dropdown, heading, money_cell, note, text_field
+from .theme import FALL
 
 HORIZONS = (5, 10, 15, 20, 30)
-WARN = "#b3261e"
+WARN = FALL
 DEFAULT_RATE = "default"
 
 

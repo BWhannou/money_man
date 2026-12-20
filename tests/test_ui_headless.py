@@ -1148,3 +1148,38 @@ def test_browser_import_lists_its_folder(app, tmp_path: Path, monkeypatch) -> No
     boxes[1].value = True
     press(find(form, ft.FilledButton, "Import"))
     assert opened == [[old]] and not form.open  # the file itself: no copy
+
+
+def test_checklist_import_step_opens_its_import(app) -> None:
+    from money_man.checklist import DONE, TODO, Step
+    from money_man.ui import checklist_page
+
+    context, page, _ = app
+    started: list[Any] = []
+    page.run_task = lambda task, *args: started.append(task)  # type: ignore[attr-defined]
+    todo = checklist_page._row(
+        context, "2026-12", 1, Step("card", "Import the card statement", TODO, "", "Transactions")
+    )
+    press(find(todo, ft.FilledTonalButton, "Import..."))
+    assert started == [checklist_page.pick_statement]
+    find(todo, ft.TextButton, "Open Transactions")  # the screen stays one click away
+    done = checklist_page._row(
+        context, "2026-12", 1, Step("card", "Import the card statement", DONE, "", "Transactions")
+    )
+    assert not [c for c in walk(done) if isinstance(c, ft.FilledTonalButton)]
+    assert set(checklist_page.IMPORTS) == {
+        "equity",
+        "ubs_export",
+        "pillar3a",
+        "ubs_transactions",
+        "payslip",
+        "card",
+    }
+
+
+def test_one_theme_for_the_whole_app() -> None:
+    from money_man.ui import theme
+
+    assert theme.app_theme().color_scheme.primary == theme.PUMPKIN  # type: ignore[union-attr]
+    assert theme.change_color(1) == theme.RISE and theme.change_color(-1) == theme.FALL
+    assert theme.change_color(0) == theme.TEXT_PRIMARY

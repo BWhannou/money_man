@@ -28,6 +28,7 @@ from .ui.overview_model import OverviewModel, build_overview
 from .ui.real_estate_page import real_estate_page
 from .ui.shell import AppContext
 from .ui.structure_view import structure_view
+from .ui.theme import app_theme
 from .ui.transactions_page import transactions_page
 from .ui.transfers_page import transfers_page
 from .ui.unlock import unlock
@@ -85,6 +86,7 @@ PAGES = [
 async def main(page: ft.Page) -> None:
     page.title = "Money Man"
     page.theme_mode = ft.ThemeMode.LIGHT
+    page.theme = app_theme()
     page.bgcolor = SURFACE
     page.padding = 0
 

@@ -41,8 +41,9 @@ from .table_style import (
     text_cell,
     title_row,
 )
+from .theme import FALL
 
-WARN = "#b3261e"
+WARN = FALL
 INVEST_COLOR = ROLE_COLORS["investment"]
 NO_LOAN_ACCOUNT = "none"
 
