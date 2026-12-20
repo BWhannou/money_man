@@ -21,20 +21,19 @@ The app does not execute Excel macros or VBA. It reproduces the workbook's accou
 | **Stage 1 (v1)** | Desktop (Flet, Windows) | SQLite file in the local PC folder | Workbook replaced for day-to-day use |
 | **Stage 2** | Desktop + Android (Flet) | PostgreSQL hosted by Supabase | Same data on phone and PC |
 
-v1 is complete at the end of Phase 5; Phase 6 (stochastic forecasting) closes Stage 1. Stage 2 starts only after v1 is in regular use.
+v1 is complete at the end of Phase 5; Phase 5d (decision support) and Phase 6 (stochastic forecasting) close Stage 1. Stage 2 starts only after v1 is in regular use.
 
 ### Simplifying assumptions
 
-- **Single currency: CHF.** All accounts, balances, transactions, and prices are stored and displayed in CHF. Foreign-currency holdings are entered at their CHF value. The `currency` column is kept in the schema (fixed to `CHF`) so that multi-currency support can be added later without a migration of existing rows.
 - **Single user.** No sharing, roles, or household accounts.
 
 ### Non-goals
 
 - automatic bank or broker synchronization;
-- automatic quote retrieval (prices are entered manually);
-- tax filing or tax optimization advice;
-- executing workbook formulas or macros;
-- multi-currency and FX handling (see above).
+- tax filing, and choosing for the user: the app shows the tax room (3a, pension buy-in) and
+  what each option would save, never which one to take;
+- personalized investment advice: options are compared side by side, never recommended;
+- executing workbook formulas or macros.
 
 ## 2. Workbook Baseline
 
@@ -507,7 +506,7 @@ Possible improvements (not scheduled):
   savings accounts' balances between two monthly snapshots; show the gap as "Not
   explained". Add a form "Add one-off income or spending" (date, amount, label, income or
   spending, category), like the SCPI form, to record what the gap reveals.
-- Cost of investing (asked 2026-12-20). What the investments cost each year, account by
+- Cost of investing (asked 2026-12-20; now in Phase 5d, item 2). What the investments cost each year, account by
   account and in total, in CHF and as a share of the money invested:
   1. one-off costs, paid when buying or selling: stamp duty, brokerage and trade fees,
      foreign-exchange margins (UBS transaction lists, the equity plan's sale fees);
@@ -628,6 +627,11 @@ Specification: `docs/forecast.md` (schema 017).
   waterfall by account group, in % of assets. The per-year change chart was removed.
 - [x] Phone access: `money-man-web` listens on this computer only; `--phone` also on the
   home network, with a passcode and remembered devices (docs/privacy.md).
+- [x] Imports in the browser list the files of their "Net Worth Data" folder, newest first
+  ("Browse..." for another); This month's import steps open their import directly.
+- [x] One look (`ui/theme.py`): pumpkin for the app (menu, buttons, fields), blue for a rise
+  and red for a fall on every screen, one tile style, one text scale, each screen's actions
+  on its title row (rarer ones in the menu).
 
 #### Phase 5c - Phone-friendly layout (later)
 
@@ -647,6 +651,74 @@ A phone-first design (cards instead of tables) is left to the Android client (Ph
 **Exit criteria:** every screen opens on a 390 px wide browser without content cut off;
 the chosen screens read without sideways scrolling; headless tests build them at that
 width.
+
+#### Phase 5d - Finance department (decision support)
+
+Phases 0 to 5b built the accounting department: it records, checks and explains. This phase
+adds the finance department: what a CFO needs to decide where the next franc goes and whether
+the year is on track. Phase 6 then puts probabilities on the same decisions (the odds of
+reaching Financial Freedom by its date). One rule throughout: the app compares options with
+the user's own figures, it never recommends one.
+
+1. **Direction**
+   - [ ] Financial Freedom made concrete: a target date and the yearly spending it must
+     cover; from them the net worth required, the saving rate and return needed, whether
+     the year's goals are on that path, and the date reached at today's pace.
+   - [ ] A yearly budget: spending per category, fixed or adjustable; each month against
+     the actual figures, with the year's landing. The goals are results; the budget is how
+     to reach them.
+2. **Performance**
+   - [ ] The return of each account per year, money-weighted from the account flows, after
+     costs; next to a reference index and to the loan's rate.
+   - [ ] The cost of investing (from "Possible improvements"): one-off costs (stamp duty,
+     trade fees) and ongoing costs (TER, custody, the 3a's fees).
+3. **Risk**
+   - [ ] One risk view: the double UBS risk (shares and salary from the same employer), the
+     total EUR exposure (SCPI, Boursorama, Livret A), the months of spending the cash
+     covers, the UBS stress cases gathered there.
+   - [ ] Protection: what the disability, death and liability insurance cover, and the gaps
+     (typed in, kept current).
+4. **Cash management**
+   - [ ] Liquidity alerts pushed: a coming shortfall shows on the Overview and on This
+     month, not only on Cash projection.
+   - [ ] A 12-month cash plan: payslips, fixed costs, planned payments, taxes and the loan
+     together.
+5. **Where money goes**
+   - [ ] Where the next franc could go, side by side: repaying the loan early (its rate,
+     certain, in EUR), the 3a, a pension fund buy-in, investing by the rule, the cash
+     reserve. For each: the effect after tax, how long the money is locked, the risk, the
+     effect on the Financial Freedom date. No recommendation.
+   - [ ] The loan's conditions: rate fixed and until when, end date, early-repayment
+     penalty, whether its interest is deductible in France.
+   - [ ] Big projects as Forecast scenarios, the house purchase first: price, down payment
+     (own funds, pension fund money, 3a), mortgage; the effect on net worth, cash and debt,
+     and the banks' affordability test (cost at most a third of income at the 5 % rate the
+     banks use for it).
+6. **Tax**
+   - [ ] A tax view: the marginal rate from the last assessment, the 3a room left this year,
+     the pension buy-in room from the certificate, what each would save, the wealth tax.
+7. **Reporting**
+   - [ ] A CFO page: each indicator against its target, with an alert when off track: saving
+     rate, net worth against the Freedom path, return after costs, cost of debt against the
+     assets' return, cash runway, concentration on UBS and on EUR, the estimated Freedom
+     date.
+   - [ ] The December review: a one-page yearly report (income, spending, saving, market,
+     against the budget and the goals) and a decision log (decision, date, reason, when to
+     review it); a December checklist step asks for it.
+
+Inputs only the user has: the Financial Freedom date and yearly spending, the house project,
+the budget, the loan's conditions, the last tax assessment, the insurance policies.
+
+Order: the data first (items 1, 5 and 6 need the user's inputs), then measuring (2, 3), then
+the decision tools (4, 5), and the CFO page and the December review last, since they gather
+everything.
+
+**Exit criteria:** for any decision on where money goes, or on a big project, the app shows
+from the user's own data its effect on net worth, cash, risk and tax, and on the Financial
+Freedom date: no figure the decision needs lives outside the app. Each month it says whether
+the year is on track against the budget and the goals, and which lever is off. The return
+calculations, the option comparison and the budget-to-actual reconciliation are tested
+against hand-calculated cases.
 
 #### Phase 6 - Stochastic forecasting
 
@@ -784,4 +856,5 @@ by value:
 ## 14. Next Step
 
 v1 is complete with Phase 5. Next: use it monthly; features and the code health items of
-§11 first; then Phase 5c (phone-friendly layout) and Phase 6 (stochastic forecasting).
+§11 first; then Phase 5c (phone-friendly layout), Phase 5d (the finance department: decision support)
+and Phase 6 (stochastic forecasting).
