@@ -507,6 +507,15 @@ Possible improvements (not scheduled):
   savings accounts' balances between two monthly snapshots; show the gap as "Not
   explained". Add a form "Add one-off income or spending" (date, amount, label, income or
   spending, category), like the SCPI form, to record what the gap reveals.
+- Cost of investing (asked 2026-12-20). What the investments cost each year, account by
+  account and in total, in CHF and as a share of the money invested:
+  1. one-off costs, paid when buying or selling: stamp duty, brokerage and trade fees,
+     foreign-exchange margins (UBS transaction lists, the equity plan's sale fees);
+  2. ongoing costs: each fund's expense ratio (TER, already stored per instrument) applied
+     to its average value, and the account fees (the 3a's quarterly administration fees,
+     paid by selling units; custody fees).
+  Recorded yearly at the December check, from the imported transaction lists; shown as a
+  yearly table with its trend, and its effect on the forecast (return net of costs).
 
 - [x] Cash projection screen (schema 016): 12-month daily projection of the UBS cash account (salary,
   bonus, fixed costs with a day of month, card bill on the 25th, one-off flows), a reserve

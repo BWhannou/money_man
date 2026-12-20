@@ -11,6 +11,7 @@ from .data.repository import Repository
 from .services.cash_flow import new_money
 from .services.flows import refresh_estimated_flows
 from .services.structure import structure_summary
+from .services.sub_accounts import apply_due_increments
 from .services.year_check import set_loss_account, year_check
 from .ui.balance_page import balance_page
 from .ui.cash_flow_page import cash_flow_page
@@ -96,6 +97,8 @@ async def main(page: ft.Page) -> None:
         ).fetchone()[0]
         if migrated or flows_missing:
             refresh_estimated_flows(Repository(database))
+        # The 3a's units grow on the 1st of each month from its standing order.
+        apply_due_increments(Repository(database))
 
     def start() -> None:
         page.controls.clear()

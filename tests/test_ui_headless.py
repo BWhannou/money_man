@@ -1092,3 +1092,28 @@ def test_trades_are_listed_per_day(app) -> None:
     heads = [c for c in controls if isinstance(c, ft.Container) and c.on_click]
     heads[1].on_click(None)  # the latest day first: 11 May is the second
     assert folds[1].visible
+
+
+def test_pillar3a_check_dialog_saves(app, tmp_path: Path, monkeypatch) -> None:
+    from decimal import Decimal
+
+    from test_pillar3a import FUND_A, RECEIVING
+
+    from money_man.data.pillar3a_import import parse_pillar3a_list
+    from money_man.ui import pillar3a_dialog as dialog
+
+    context, page, ids = app
+    context.change(lambda r: r.upsert_instrument("A", FUND_A, "Fund", "CHF"))
+    context.change(
+        lambda r: r.save_position(ids["fund"], "A", Decimal("10"), 1000_00, "Stocks", Decimal(1))
+    )
+    monkeypatch.setattr(dialog, "read_pillar3a_list", lambda _: parse_pillar3a_list(RECEIVING))
+    dialog.pillar3a_dialog(context, [tmp_path / "list.pdf"])
+    form = page.open_alert
+    texts = [c.value for c in walk(form) if isinstance(c, ft.Text)]
+    assert any("UBS 3a ending 1111" in (t or "") for t in texts)
+    field = find(form, ft.TextField, "1111: Example - Growth Fund Q")
+    assert field.value == "10.000"  # the first check: the app's units
+    press(find(form, ft.FilledButton, "Save"))
+    assert page.last_message.startswith("Pillar 3a checked on 20.12.2027")
+    assert context.read(lambda r: r.sub_account_ids()) == [ids["fund"]]

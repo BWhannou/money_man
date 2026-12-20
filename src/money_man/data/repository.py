@@ -22,6 +22,7 @@ from .income_store import IncomeMixin
 from .ledger import LedgerMixin
 from .portfolio_store import PortfolioMixin
 from .real_estate_store import RealEstateMixin
+from .sub_account_store import SubAccountMixin
 from .workbook_import import ImportedAccount, WorkbookImport
 
 # Stable IDs for imported records, so that a re-import updates the same rows.
@@ -118,7 +119,13 @@ MANUAL = "manual"
 
 
 class Repository(
-    LedgerMixin, PortfolioMixin, RealEstateMixin, IncomeMixin, ForecastMixin, FlowMixin
+    LedgerMixin,
+    PortfolioMixin,
+    RealEstateMixin,
+    IncomeMixin,
+    ForecastMixin,
+    FlowMixin,
+    SubAccountMixin,
 ):
     def __init__(self, database: Database) -> None:
         self.database = database

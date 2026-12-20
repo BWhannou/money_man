@@ -35,6 +35,7 @@ from .investment_rules import (
 )
 from .overview import GRID, SERIES, TEXT_SECONDARY, tile
 from .overview_model import format_chf
+from .pillar3a_dialog import pick_pillar3a_lists
 from .portfolio_charts import portfolio_charts
 from .shell import AppContext, dropdown, heading, money_cell, note, text_field
 from .table_style import badge, header_row, line_row, text_cell
@@ -225,6 +226,13 @@ def investments_page(ctx: AppContext) -> list[ft.Control]:
                     tooltip="Once a year: what went into each portfolio, to check the "
                     "year-on-year split",
                     on_click=lambda _: ctx.page.run_task(pick_ubs_transactions, ctx),
+                ),
+                ft.OutlinedButton(
+                    content="Check the 3a (PDF)",
+                    icon=ft.Icons.FACT_CHECK,
+                    tooltip="Once a year: the UBS 3a accounts' transaction lists check the "
+                    "units estimated each month from the standing order",
+                    on_click=lambda _: ctx.page.run_task(pick_pillar3a_lists, ctx),
                 ),
                 ft.FilledButton(
                     content="Fetch prices (Yahoo)",

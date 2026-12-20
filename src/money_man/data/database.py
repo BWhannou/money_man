@@ -974,6 +974,24 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
             REFERENCES import_batches(id);
         """,
     ),
+    (
+        "027_sub_accounts",
+        """
+        -- An account kept as several accounts at the bank (the two UBS 3a accounts behind
+        -- "Pillar 3a (UBS)"): each fund's units in each of them, known by the bank account
+        -- number's last 4 digits. A position's units are the sum of its rows. Shown nowhere;
+        -- the yearly check of the bank's transaction lists uses them (docs/pillar3a.md).
+        -- The cash is the instrument 'CASH-CHF', in CHF.
+        CREATE TABLE sub_account_units (
+            account_id TEXT NOT NULL REFERENCES accounts(id),
+            sub_account TEXT NOT NULL CHECK (length(sub_account) = 4),
+            instrument_id TEXT NOT NULL REFERENCES instruments(id),
+            units TEXT NOT NULL,  -- now: the last check's + the monthly estimates since
+            checked_units TEXT NOT NULL,  -- confirmed at the last check
+            PRIMARY KEY (account_id, sub_account, instrument_id)
+        );
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

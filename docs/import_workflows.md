@@ -116,7 +116,7 @@ stored are kept, so it can be re-run after adding a row to the workbook.
 
 ## Equity sale import (`money-man-import-equity-sale`, Equity plan screen)
 
-Reads Equatex "Confirmation of sale" PDFs (default: every PDF in the workbook folder). Only
+Reads Equatex "Confirmation of sale" PDFs (default: every PDF in "Net Worth Data/Equity plan/sales"). Only
 the figures are read: transaction ID, instrument, execution and settlement dates, quantity,
 sale price, proceeds, total debits, net proceeds, and the lot lines (grant date, quantity,
 proceeds). The letter head (name, address, user ID) and the payee bank account are not, and
@@ -196,6 +196,15 @@ once every account with a market part is checked, it shows the checked split ins
 statement's estimate. Money is assumed to come from outside the portfolio: a dividend
 reinvested by a later purchase is counted twice (once as market, once as money in), a small
 error. December's checklist asks for this year's lists.
+
+## Pillar 3a check (Investments screen, "Check the 3a (PDF)", yearly)
+
+Each UBS 3a account's transaction list, saved as PDF from UBS e-banking ("Account
+transactions"). Read: the account number's last 4 digits, the list's date, the cash balance,
+the units bought, sold and reinvested per fund, the payments in, the administration fees,
+the distributions. Not read: names, addresses, the full account number. The check compares
+them with the units the app estimated each month and sets the confirmed ones, after a
+backup: `docs/pillar3a.md`.
 
 ## Real-estate import (`money-man-import-real-estate`, Real estate screen)
 

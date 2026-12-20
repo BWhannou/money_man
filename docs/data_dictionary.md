@@ -323,6 +323,15 @@ distribution's amount, > 0), `description`, `isin`, `reference` and `import_batc
 Importing a period again replaces the account's flows of that period. Used by the
 year-on-year check (engine/year_on_year.py, `check_year`).
 
+## Sub-accounts (schema 027)
+
+`sub_account_units`: an account kept as several accounts at the bank (the two UBS 3a
+accounts behind "Pillar 3a (UBS)"): per sub-account (the bank account number's last 4
+digits) and instrument, `units` (the last check's + the monthly estimates since) and
+`checked_units` (confirmed at the last check). A position's units are the sum of its rows.
+Settings `sub_accounts.<account id>.checked_on`, `.applied_through` (the last purchase month
+counted) and `.receiving` (the sub-account of the standing order). See `docs/pillar3a.md`.
+
 ## Import batches
 
 Provenance for imported rows: `source_file`, `source_kind` (`workbook`, `csv`, `manual`),

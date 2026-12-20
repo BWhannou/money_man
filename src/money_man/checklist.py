@@ -127,6 +127,36 @@ def _ubs_export(repository: Repository, month: Month) -> Step | None:
     )
 
 
+def _pillar3a(repository: Repository, month: Month) -> Step | None:
+    """December: the 3a accounts' transaction lists (PDF), which check the units the app
+    estimated month by month from the standing order (docs/pillar3a.md)."""
+    if month.number != 12:
+        return None
+    accounts = repository.sub_account_ids()
+    if not accounts:
+        return None
+    title = "Check the pillar 3a with its transaction lists (yearly)"
+    names = {a.id: a.name for a in repository.list_accounts()}
+    stale = []
+    for account_id in accounts:
+        checked_on, _, _ = repository.sub_account_state(account_id)
+        if checked_on is None or checked_on.year < month.year:
+            stale.append(names.get(account_id, account_id))
+    if stale:
+        return Step(
+            "pillar3a",
+            title,
+            TODO,
+            f"Not checked this year: {_names(stale)}. In UBS e-banking, save each 3a "
+            'account\'s transaction list as PDF, then Investments, "Check the 3a (PDF)" '
+            "(Net Worth Data/Investments/pillar 3a).",
+            "Investments",
+        )
+    return Step(
+        "pillar3a", title, DONE, f"{len(accounts)} account(s) checked this year.", "Investments"
+    )
+
+
 def _ubs_transactions(repository: Repository, month: Month) -> Step | None:
     """December: each UBS portfolio's transaction list of the year (from 01.12 of last
     year), which checks the year-on-year split on the Overview."""
@@ -399,6 +429,7 @@ def month_checklist(repository: Repository, month: Month, today: date | None = N
         _prices(repository, month),
         _ubs_export(repository, month),
         _ubs_transactions(repository, month),
+        _pillar3a(repository, month),
         _real_estate(repository),
         _balances(repository, month),
         _transfers(repository, month),
