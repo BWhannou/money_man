@@ -380,6 +380,17 @@ def test_vested_shares_are_income_and_unvested_ones_contingent(tmp_path: Path) -
         assert 0 < april.net_minor < 4_50  # 0.18 x 25, less the tax withheld in shares
         assert granted_shares(repo, [M("2026-05")]).quantity == 0
         assert view.granted_year == april and view.granted_month == granted_shares(repo, [])
+        # Without a daily price before the vest, the monthly close of the month before counts,
+        # not a later daily price.
+        repo.connection.execute("DELETE FROM prices WHERE instrument_id = 'UBSG'")
+        repo.set_price("UBSG", date(2026, 10, 25), Decimal("40"), "portal")
+        repo.replace_market_history(
+            "UBSG price",
+            [("2026-01", Decimal("22")), ("2026-02", Decimal("24"))],
+            "yahoo",
+            date(2026, 12, 1),
+        )
+        assert vested_shares(repo) == [(date(2026, 3, 1), 288_00)]  # 12 x 24
 
 
 def test_spending_through_revolut_and_wise_is_estimated(tmp_path: Path) -> None:

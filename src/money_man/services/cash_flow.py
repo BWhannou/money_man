@@ -32,6 +32,7 @@ from ..engine.forecast import (
 from ..engine.loan import schedule
 from ..models.money import round_to_minor
 from ..models.month import Month
+from ..services.share_simulation import PRICE_SERIES
 from .balances import snapshot_values
 from .flows import month_summary
 from .investments import equity_summary
@@ -63,8 +64,8 @@ def pension_account_id(repository: Repository) -> str | None:
 
 
 def vested_shares(repository: Repository) -> list[tuple[date, int]]:
-    """Each vesting day and the value of the shares delivered then (after the tax withheld in
-    shares), at the latest price on or before that day."""
+    """Each vesting day and the value of the shares delivered then (the rest of the vest is
+    paid in cash, inside the gross pay), at the latest price on or before that day."""
     _, awards = repository.equity_plan()
     delivered: dict[date, Decimal] = {}
     for award in awards:
@@ -72,13 +73,24 @@ def vested_shares(repository: Repository) -> list[tuple[date, int]]:
             delivered[award.vest_date] = delivered.get(award.vest_date, Decimal(0)) + award.quantity
     if not delivered:
         return []
-    prices = repository.price_history([INSTRUMENT_ID])[INSTRUMENT_ID]
+    prices = share_prices(repository)
     found = []
     for day, quantity in sorted(delivered.items()):
         price = _price_on(prices, day)
         if price is not None:
             found.append((day, round_to_minor(quantity * price)[0]))
     return found
+
+
+def share_prices(repository: Repository) -> list[tuple[date, Decimal]]:
+    """The employer share's daily prices, with the monthly closes (market_history, dated
+    on the month's last day) where there is no daily price: the daily ones start late."""
+    found: dict[date, Decimal] = {}
+    for month, value in repository.market_history(PRICE_SERIES).items():
+        found[Month.parse(month).last_day] = Decimal(str(value))
+    for day, price in repository.price_history([INSTRUMENT_ID])[INSTRUMENT_ID]:
+        found[day] = price
+    return sorted(found.items())
 
 
 def _price_on(prices: list[tuple[date, Decimal]], day: date) -> Decimal | None:
@@ -103,7 +115,7 @@ def granted_shares(repository: Repository, months: Iterable[Month]) -> Granted:
     withholding = (
         Decimal(stored) if stored else (measured_withholding(awards) or DEFAULT_WITHHOLDING)
     )
-    prices = repository.price_history([INSTRUMENT_ID])[INSTRUMENT_ID]
+    prices = share_prices(repository)
     quantity, value, vests = Decimal(0), Decimal(0), set()
     for award in awards:
         if award.kind == AwardKind.DELIVERY or Month.of(award.grant_date) not in wanted:

@@ -142,7 +142,7 @@ def statement(p: PeriodInputs) -> Statement:
         Line("income", "Cash income after tax", cash_after_tax, total=True),
         Line("income", "Pension and equity plan (deducted from pay)", from_pay),
         Line("income", "Employer pension contribution", p.employer_pension_minor),
-        Line("income", "Matching shares vested (after the tax withheld)", p.vested_minor),
+        Line("income", "Matching shares vested (delivered as shares)", p.vested_minor),
         Line("income", "After-tax income", after_tax, total=True),
     ]
     lines += [
