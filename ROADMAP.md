@@ -633,47 +633,38 @@ Specification: `docs/forecast.md` (schema 017).
   and red for a fall on every screen, one tile style, one text scale, each screen's actions
   on its title row (rarer ones in the menu).
 
-#### Phase 5c - Phone-friendly layout (later)
-
-Phone access works (Phase 5b), but the screens are laid out for a computer: rows of
-fixed-width cells (tables about 700 px wide), a permanent side menu, charts with 9 to 12
-bars. On a phone (about 390 px) they need sideways scrolling. Planned in two steps:
-
-1. **Usable everywhere:** below phone width, the side menu becomes a menu button, margins
-   shrink, and wide tables scroll sideways inside their own box instead of the whole page.
-   Mostly in the shared table helpers (`ui/table_style.py`) and the shell.
-2. **Comfortable where it matters:** on the screens used on the phone (to choose: e.g.
-   Overview, This month, Cash projection, Transactions), tables drop the columns they mark
-   as secondary, tiles stack, charts show fewer bars.
-
-A phone-first design (cards instead of tables) is left to the Android client (Phase 8).
-
-**Exit criteria:** every screen opens on a 390 px wide browser without content cut off;
-the chosen screens read without sideways scrolling; headless tests build them at that
-width.
-
 #### Phase 5d - Finance department (decision support)
 
 Phases 0 to 5b built the accounting department: it records, checks and explains. This phase
 adds the finance department: what a CFO needs to decide where the next franc goes and whether
 the year is on track. Phase 6 then puts probabilities on the same decisions (the odds of
-reaching Financial Freedom by its date). One rule throughout: the app compares options with
+reaching Financial Freedom by its date). Done before Phase 5c (decided 2026-12-20). One rule throughout: the app compares options with
 the user's own figures, it never recommends one.
 
 1. **Direction**
-   - [ ] Financial Freedom made concrete, from three parameters (settings, changed on the
-     screen):
-     - the target date: 7 years from when it is set (chosen 2026-12-20: end of 2033);
-     - the yearly spending it must cover: by default the last 12 months' spending of the
-       cash flow statement, raised by the Forecast's "Spending growth (inflation)" up to the target
-       year; a typed amount replaces it;
-     - the withdrawal rate: the share of net worth spent each year once free (an
-       assumption to set, shown as such).
+   - [ ] Financial Freedom made concrete. Definition (decided 2026-12-20): the day the
+     money already invested for retirement, left to grow with nothing more added, will
+     reach what retirement needs. From then on, the whole income can go to living and to
+     safety (cash and savings); only the mandatory pension contributions taken from the
+     salary go on. Parameters (settings, changed on the screen):
+     - the target date: 7 years from when it is set (end of 2033);
+     - the retirement age (by default the standard one, 65) and the birth date (a setting
+       in the database, never in the repository);
+     - the accounts that count toward it: the balance sheet's groups "Retirement Accounts"
+       and "Family Accounts" (chosen 2026-12-20), so an account moved into or out of them
+       follows; the other groups are cash, safety and project money;
+     - the yearly spending in retirement: by default the last 12 months' spending of the
+       cash flow statement, raised by the Forecast's "Spending growth (inflation)" up to
+       retirement; a typed amount replaces it;
+     - the pensions expected then (AVS, from its estimate), which reduce what the capital
+       must cover;
+     - the withdrawal rate and the return assumed for the invested money until retirement
+       (assumptions to set, shown as such).
 
-     From them: the net worth required (spending / withdrawal rate), the saving rate and
-     return needed to reach it by the date, whether the year's goals are on that path, the
-     date reached at today's pace, and the long-term goal "Financial Freedom" compared with
-     the required figure.
+     From them: the capital retirement needs, what the retirement accounts must be worth on the target date to grow into it, the
+     gap against today's path and the investing needed each year to close it, the date
+     reached at today's pace, whether the year's goals are on that path, and the long-term
+     goal "Financial Freedom" (1'500'000 today) compared with the required figure.
    - [ ] A yearly budget: spending per category, fixed or adjustable; each month against
      the actual figures, with the year's landing. The goals are results; the budget is how
      to reach them. By default each category is last year's actual spending, raised by the
@@ -714,7 +705,7 @@ the user's own figures, it never recommends one.
      the pension buy-in room from the certificate, what each would save, the wealth tax.
 7. **Reporting**
    - [ ] A CFO page: each indicator against its target, with an alert when off track: saving
-     rate, net worth against the Freedom path, return after costs, cost of debt against the
+     rate, retirement investments against the Freedom path, return after costs, cost of debt against the
      assets' return, cash runway, concentration on UBS and on EUR, the estimated Freedom
      date.
    - [ ] The December review: a one-page yearly report (income, spending, saving, market,
@@ -734,6 +725,25 @@ Freedom date: no figure the decision needs lives outside the app. Each month it 
 the year is on track against the budget and the goals, and which lever is off. The return
 calculations, the option comparison and the budget-to-actual reconciliation are tested
 against hand-calculated cases.
+
+#### Phase 5c - Phone-friendly layout (later)
+
+Phone access works (Phase 5b), but the screens are laid out for a computer: rows of
+fixed-width cells (tables about 700 px wide), a permanent side menu, charts with 9 to 12
+bars. On a phone (about 390 px) they need sideways scrolling. Planned in two steps:
+
+1. **Usable everywhere:** below phone width, the side menu becomes a menu button, margins
+   shrink, and wide tables scroll sideways inside their own box instead of the whole page.
+   Mostly in the shared table helpers (`ui/table_style.py`) and the shell.
+2. **Comfortable where it matters:** on the screens used on the phone (to choose: e.g.
+   Overview, This month, Cash projection, Transactions), tables drop the columns they mark
+   as secondary, tiles stack, charts show fewer bars.
+
+A phone-first design (cards instead of tables) is left to the Android client (Phase 8).
+
+**Exit criteria:** every screen opens on a 390 px wide browser without content cut off;
+the chosen screens read without sideways scrolling; headless tests build them at that
+width.
 
 #### Phase 6 - Stochastic forecasting
 
@@ -834,7 +844,9 @@ by value:
   of a percent on one scale).
 - [ ] Stricter lint (`DTZ` for naive dates, `RUF`, `SIM`, `C4`) and strict type checking of
   `engine/`.
-- [ ] A GitHub Actions workflow running lint, types and tests on every push.
+- [x] A GitHub Actions workflow running lint, types and tests on every push
+  (`.github/workflows/ci.yml`, Windows); the tests cannot reach the network (a guard in
+  `tests/conftest.py`).
 - [ ] Pinned dependency versions (a lock file); `yfinance` in particular changes without
   warning.
 - [ ] Split the largest modules (`portfolio_store.py`, `database.py` with every migration
@@ -871,5 +883,5 @@ by value:
 ## 14. Next Step
 
 v1 is complete with Phase 5. Next: use it monthly; features and the code health items of
-§11 first; then Phase 5c (phone-friendly layout), Phase 5d (the finance department: decision support)
-and Phase 6 (stochastic forecasting).
+§11 first; then Phase 5d (the finance department: decision support, chosen first on
+2026-12-20), Phase 5c (phone-friendly layout) and Phase 6 (stochastic forecasting).
