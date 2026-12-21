@@ -163,3 +163,12 @@ def test_phone_access_is_set_on_the_data_screen(app) -> None:  # noqa: F811
     assert context.read(access.passcode_set)
     texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]
     assert "Passcode set." in texts
+
+
+def test_tests_cannot_reach_the_internet() -> None:
+    import socket
+
+    import pytest
+
+    with socket.socket() as sock, pytest.raises(RuntimeError, match="network"):
+        sock.connect(("192.0.2.1", 443))  # a documentation-only address, never reached

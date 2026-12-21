@@ -1,4 +1,5 @@
 import json
+import socket
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +9,33 @@ from money_man.data.database import Database
 from money_man.models.money import to_minor
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "balance_sheet.json"
+
+
+LOCAL_HOSTS = ("127.0.0.1", "::1", "localhost")
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test goes online (Yahoo, Eurex...): fetchers are passed in as fakes. A connection
+    to another machine fails the test instead of reaching the internet, here and in the CI.
+    Allowed: this computer itself (asyncio's event loop on Windows uses it) and a UDP
+    "connect", which sends nothing (it only finds the home-network address)."""
+    connect, connect_ex = socket.socket.connect, socket.socket.connect_ex
+
+    def allowed(sock: socket.socket, address: Any) -> bool:
+        host = address[0] if isinstance(address, tuple) else address
+        return sock.type == socket.SOCK_DGRAM or host in LOCAL_HOSTS
+
+    def guarded(original: Any) -> Any:
+        def check(sock: socket.socket, address: Any) -> Any:
+            if not allowed(sock, address):
+                raise RuntimeError(f"A test tried to use the network: {address}")
+            return original(sock, address)
+
+        return check
+
+    monkeypatch.setattr(socket.socket, "connect", guarded(connect))
+    monkeypatch.setattr(socket.socket, "connect_ex", guarded(connect_ex))
 
 
 @pytest.fixture(scope="session")
