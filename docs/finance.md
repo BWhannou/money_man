@@ -5,7 +5,7 @@ record, check and explain; the Finance screen says what to do now and, slice by 
 whether the year is on track.
 
 It is split in **tabs**, like the Investments screen: Summary first, then Freedom, Budget,
-Returns, Risk and Tax. Only the open tab is computed. **Summary** holds the actions and,
+Returns, Risk, Tax and Next franc. Only the open tab is computed. **Summary** holds the actions and,
 below, one line per tab with its key figure, green or red when there is a target or a limit
 to judge it by; a click opens the tab. Both read the same views (`services/finance.py`,
 `ui/summary_view.py`), computed once. An action done on this screen opens its
@@ -205,6 +205,32 @@ does not read the return itself.
 March, the accounts the last return did not hold, until that year's return is typed. Code:
 `engine/tax.py`, `services/tax.py`, `ui/tax_view.py`.
 
+## Next franc
+
+**The loan** (the first real-estate holding with one still running): what is left, the rate
+and the end from the Real estate screen; "Loan conditions" holds what the contract says of an
+early repayment (setting `loan.conditions`): the amount free of penalty in 12 months, and the
+most the lender may ask above it. "If the holding were sold" is its value after the exit cost
+less the loan.
+
+**Uses of the same amount**, typed on the screen (CHF 5'000 to start with), worth at the end
+of the Freedom target year in the three Forecast scenarios:
+
+- **Repay the loan:** the amount less the penalty, grown at the loan's rate: the interest no
+  longer paid, the same in every scenario, at an unchanged exchange rate. The note below gives
+  the months gained and the interest saved with the same monthly payment. Whether the interest
+  is deductible is not known, so its tax is left out.
+- **Pillar 3a, pension fund buy-in:** the amount at the account's rate, plus the tax saved
+  (the Tax section's calculation, this year's) kept as cash without interest. No value when
+  the amount is above the room left. The tax on withdrawal is not deducted.
+- **Invest by the rule:** the largest investment account's rate.
+- **Keep as cash:** the current account's rate.
+
+Each says how long the money is locked and whether it counts for Financial Freedom; the last
+note says which bring the Baseline's Freedom date closer. The order is not a ranking and
+nothing is recommended. Code: `engine/next_franc.py`, `services/next_franc.py`,
+`ui/next_franc_view.py`.
+
 ## Coming next
 
-The other tabs (the loan, big projects...) with the next slices.
+The other tabs (big projects, protection...) with the next slices.

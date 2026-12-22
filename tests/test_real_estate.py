@@ -25,19 +25,31 @@ TERMS = LoanTerms(
 )
 
 
-def test_schedule_capitalizes_then_amortizes() -> None:
+def test_schedule_sets_the_deferral_interest_aside_then_amortizes() -> None:
     rows = schedule(TERMS)
-    rate = Decimal("0.0025")
-    capitalized = Decimal(100_000) * (1 + rate) ** 6  # monthly interest added to the balance
-    assert abs(rows[5].closing - capitalized) < Decimal("1e-9")
-    assert all(r.payment == 0 and r.deferred for r in rows[:6])
-    payment = annuity(capitalized, rate, 114)
-    assert abs(rows[6].payment - payment) < Decimal("1e-9")
-    assert round(payment, 2) == Decimal("1024.44")  # 101509.40 x 0.0025 / (1 - 1.0025^-114)
+    assert all(r.payment == 0 and r.deferred and r.interest == 250 for r in rows[:6])
+    assert rows[5].closing == 101_500  # 6 x 250, without interest on the interest
+    payment = rows[6].payment
+    assert all(abs(r.payment - payment) < Decimal("1e-9") for r in rows[6:])  # the last one too
+    # The interest set aside is repaid first: the capital, and its interest, do not move yet.
+    assert [r.interest for r in rows[6:8]] == [250, 250]
+    assert rows[6].closing == 101_500 - (payment - 250)
+    assert rows[8].interest < 250  # 1500 is cleared in the second month
+    # By hand: the capital left after 2 months is an ordinary loan over the other 112.
+    left = 100_000 - (2 * (payment - 250) - 1500)
+    assert abs(payment - annuity(left, Decimal("0.0025"), 112)) < Decimal("1e-9")
     assert rows[-1].closing == 0 and len(rows) == 120
     assert all(r.insurance == 10 for r in rows)
     assert rows[1].due_date == date(2020, 2, 29)  # EDATE clips to the month's end
     assert add_months(date(2021, 1, 31), 13) == date(2022, 2, 28)
+
+
+def test_schedule_without_a_deferral_or_a_rate() -> None:
+    plain = LoanTerms(Decimal(1000), Decimal("0.12"), 12, 0, date(2020, 1, 1))
+    assert abs(schedule(plain)[0].payment - annuity(Decimal(1000), Decimal("0.01"), 12)) < 1
+    assert schedule(plain)[0].interest == 10 and schedule(plain)[-1].closing == 0
+    free = LoanTerms(Decimal(1000), Decimal(0), 12, 2, date(2020, 1, 1))
+    assert schedule(free)[2].payment == 100 and schedule(free)[-1].closing == 0
 
 
 def test_status_on_a_day() -> None:

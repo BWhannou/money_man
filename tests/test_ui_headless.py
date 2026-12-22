@@ -1397,13 +1397,14 @@ def test_finance_screen_has_a_tab_per_slice(app, monkeypatch) -> None:
     context.show(view("Finance"))
     tabs = next(c for c in walk(context.body) if isinstance(c, ft.Tabs))
     names = [t.label for t in tabs.content.tabs]
-    assert names == ["Summary", "Freedom", "Budget", "Returns", "Risk", "Tax"]
+    assert names == ["Summary", "Freedom", "Budget", "Returns", "Risk", "Tax", "Next franc"]
     for index, name in enumerate(names):  # every tab opens, and only its own section shows
         tabs.selected_index = index
         tabs.on_change(type("E", (), {"control": tabs, "data": str(index)})())
         assert context.state.extra[finance_page.TAB_KEY] == name
         assert ("Net to declare" in texts()) == (name == "Tax")
         assert ("If the salary stops" in texts()) == (name == "Risk")
+        assert ("Uses of the same amount" in texts()) == (name == "Next franc")
 
     action = Action("tax-3a", "Pillar 3a", "Room left.", "Finance", tab="Tax")
     monkeypatch.setattr(finance_page, "open_actions", lambda r, **_: [action])
@@ -1419,3 +1420,62 @@ def test_finance_screen_has_a_tab_per_slice(app, monkeypatch) -> None:
     )
     press(row)
     assert "If the salary stops" in texts()
+
+
+def test_next_franc_compares_a_typed_amount_and_saves_the_conditions(app) -> None:
+    from decimal import Decimal
+
+    from money_man.engine.loan import LoanTerms
+    from money_man.engine.next_franc import LoanConditions
+    from money_man.engine.real_estate import Holding, Loan
+    from money_man.services.next_franc import loan_conditions
+    from money_man.ui import finance_page
+
+    context, page, _ = app
+    context.state.extra[finance_page.TAB_KEY] = "Next franc"
+
+    def setup(r) -> tuple[str, str]:
+        flat = r.create_account("Flat", AccountSide.ASSET, "real_estate", "X")
+        loan = r.create_account("Flat loan", AccountSide.LIABILITY, "loan", "X")
+        terms = LoanTerms(Decimal(900_000), Decimal("0.02"), 360, 0, date(2026, 1, 1))
+        r.save_loan(Loan(loan, "CHF", terms))
+        zero, one = Decimal(0), Decimal(1)
+        r.save_holding(Holding(flat, "Flat", one, one, "CHF", zero, loan_account_id=loan))
+        return flat, loan
+
+    _, loan = context.read(setup)
+    context.show(view("Finance"))
+
+    def texts() -> list[str]:
+        return [str(t.value) for t in walk(context.body) if isinstance(t, ft.Text)]
+
+    assert "short of repaying the loan" in texts() and "enter the conditions" in texts()
+    press(find(context.body, ft.OutlinedButton, "Loan conditions"))
+    dialog = page.dialogs[-1]
+    fields = [c for c in walk(dialog) if isinstance(c, ft.TextField)]
+    fields[0].value, fields[1].value = "7'000", "1,5 %"
+    press(find(dialog, ft.FilledButton, "Save"))
+    assert context.read(lambda r: loan_conditions(r, loan)) == LoanConditions(
+        Decimal(7000), Decimal("0.015")
+    )
+    assert "above: 1.5 % at most" in texts()
+
+    field = next(c for c in walk(context.body) if isinstance(c, ft.TextField))
+    field.value = "8'000"
+    press(find(context.body, ft.OutlinedButton, "Compare"))
+    assert any(t.startswith("What CHF 8'000 is worth") for t in texts())
+    assert any("penalty 120 at most" in t for t in texts())
+    field = next(c for c in walk(context.body) if isinstance(c, ft.TextField))
+    field.value = "abc"
+    press(find(context.body, ft.OutlinedButton, "Compare"))
+    assert any(t.startswith("What CHF 8'000 is worth") for t in texts())  # unchanged
+
+
+def test_the_tax_return_form_refuses_letters() -> None:
+    from money_man.ui.tax_view import _amount
+
+    assert _amount(ft.TextField(value="1'234.50"), "Total tax") == 1234_50
+    assert _amount(ft.TextField(value=""), "Total tax", required=False) is None
+    for text in ("abc", "-5", "1.234"):
+        with pytest.raises(ValueError, match="Total tax: enter an amount"):
+            _amount(ft.TextField(value=text), "Total tax")

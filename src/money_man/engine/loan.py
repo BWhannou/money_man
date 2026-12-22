@@ -1,12 +1,16 @@
 """Amortizing loan with an initial deferral period (the workbook's "Amortization" sheet).
 
-During the deferral months nothing is paid: interest accrues on the outstanding balance and is
-added to it (capitalized). From the next month the capitalized balance is repaid by a constant
-payment over the remaining months:
+During the deferral months nothing is paid: each month's interest on the amount borrowed is set
+aside and owed, but bears no interest itself (as in the bank's schedule, "intérêts différés").
+From the next month a constant payment covers, in this order, the month's interest on the
+capital, the interest set aside, then the capital:
 
     monthly rate  r = annual rate / 12
-    payment       = B x r / (1 - (1 + r)^-n)      B: capitalized balance, n: amortizing months
-    interest      = opening balance x r;  principal = payment - interest
+    interest      = capital still owed x r;  principal = payment - interest
+    payment       = the constant amount that brings both to zero in the last month; without a
+                    deferral, B x r / (1 - (1 + r)^-n)
+
+The balance is the capital plus the interest set aside; "principal" is what reduces it.
 
 Loan insurance is billed every month, deferral included, and does not reduce the balance.
 Amounts are in the loan's currency (EUR for the SCPI financing); conversion to CHF is the
@@ -78,24 +82,42 @@ def annuity(balance: Decimal, rate: Decimal, months: int) -> Decimal:
     return balance * rate / (1 - (1 + rate) ** -months)
 
 
+def constant_payment(capital: Decimal, set_aside: Decimal, rate: Decimal, months: int) -> Decimal:
+    """The payment that repays ``capital`` (bearing interest) and, before it, ``set_aside``
+    (bearing none) in ``months``. During the first ``k`` months it pays the interest on the
+    whole capital and clears ``set_aside``; an ordinary annuity repays what is left."""
+    if set_aside == 0 or rate == 0:
+        return annuity(capital + set_aside, rate, months)
+    interest = capital * rate
+    for k in range(1, months):
+        factor = annuity(Decimal(1), rate, months - k)
+        payment = factor * (capital + set_aside + k * interest) / (1 + factor * k)
+        if k * (payment - interest) >= set_aside:
+            return payment
+    return interest + set_aside / months + capital / months  # one month only
+
+
 def schedule(terms: LoanTerms) -> list[LoanMonth]:
     rate = terms.monthly_rate
     balance = terms.principal
+    set_aside = Decimal(0)  # interest of the deferral, not paid yet; part of the balance
     rows: list[LoanMonth] = []
     payment = Decimal(0)
     for number in range(1, terms.term_months + 1):
         deferred = number <= terms.deferral_months
         if number == terms.deferral_months + 1:
-            payment = annuity(balance, rate, terms.amortizing_months)
-        interest = balance * rate
+            payment = constant_payment(terms.principal, set_aside, rate, terms.amortizing_months)
+        interest = (balance - set_aside) * rate
         if deferred:
             principal, paid, closing = Decimal(0), Decimal(0), balance + interest
+            set_aside += interest
         else:
             principal = payment - interest
             paid = payment
             if number == terms.term_months:  # absorb the last fraction of a centime
                 principal, paid = balance, balance + interest
             closing = balance - principal
+            set_aside = max(set_aside - principal, Decimal(0))
         rows.append(
             LoanMonth(
                 number=number,

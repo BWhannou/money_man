@@ -11,6 +11,7 @@ from ..services.actions import open_actions
 from ..services.finance import finance_views
 from .budget_view import budget_section
 from .freedom_view import freedom_section
+from .next_franc_view import next_franc_section
 from .returns_view import returns_section
 from .risk_view import risk_section
 from .shell import AppContext, note, subheading, title_row
@@ -100,6 +101,7 @@ TABS: dict[str, Callable[[AppContext], list[ft.Control]]] = {
     "Returns": returns_section,
     "Risk": risk_section,
     "Tax": tax_section,
+    "Next franc": next_franc_section,
 }
 
 

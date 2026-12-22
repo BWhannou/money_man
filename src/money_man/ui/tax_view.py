@@ -5,7 +5,6 @@ from itertools import groupby
 import flet as ft
 
 from ..engine.tax import TaxReturn, max_3a_minor
-from ..models.money import to_minor
 from ..services.tax import (
     DeclaredAccount,
     TaxView,
@@ -14,6 +13,7 @@ from ..services.tax import (
     tax_documents,
     tax_view,
 )
+from .forms import parse_amount
 from .freedom_view import WIDTH, chf, francs
 from .overview import tile
 from .shell import AppContext, note, other_action, subheading, text_field
@@ -164,15 +164,15 @@ def accounts_table(view: TaxView) -> list[ft.Control]:
 
 
 def _amount(field: ft.TextField, name: str, required: bool = True) -> int | None:
-    text = (field.value or "").strip().replace("'", "").replace("’", "").replace(" ", "")
+    text = (field.value or "").strip()
     if not text:
         if required:
             raise ValueError(f"{name}: enter an amount.")
         return None
-    minor = to_minor(text)
-    if minor < 0:
-        raise ValueError(f"{name}: enter an amount of 0 or more.")
-    return minor
+    try:
+        return parse_amount(text, allow_negative=False)
+    except ValueError:
+        raise ValueError(f"{name}: enter an amount of 0 or more.") from None
 
 
 def return_form(ctx: AppContext, view: TaxView) -> None:

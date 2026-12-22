@@ -720,7 +720,10 @@ stay as they are. Returns are the Forecast scenarios' fixed returns per asset cl
   the 3a room left this year, the pension buy-in room from the certificate, what each would
   save, the wealth tax.
   Needs: the last tax assessment.
-- [ ] **Slice 7 - The loan and where the next franc goes.** The loan's conditions (rate
+- [x] **Slice 7 - The loan and where the next franc goes.** Done 2026-12-22
+  (`engine/next_franc.py`, `services/next_franc.py`, `ui/next_franc_view.py`,
+  docs/finance.md); still open: whether the loan's interest is deductible, left out until
+  known. As planned: the loan's conditions (rate
   fixed and until when, end date, early-repayment penalty, whether its interest is
   deductible in France); then the options side by side: repaying the loan early (its rate,
   certain, in EUR), the 3a, a pension fund buy-in, investing by the rule, the cash reserve.

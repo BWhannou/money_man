@@ -252,8 +252,8 @@ Mirrors the portal export `PortfolioDetails.csv`; see ROADMAP.md section 5.
   (1 - `haircut`) in `currency` (SCPI: the withdrawal value, "valeur de retrait"); optional
   `purchase_unit_price` and `purchase_date`; `loan_account_id` links the financing loan.
 - `loans`: terms of an amortizing loan per liability account: `principal`, `annual_rate`
-  (0.024 = 2.4 %), `term_months` (deferral included), `deferral_months` (no payment, interest
-  capitalized monthly), `start_date` (month 1), `monthly_insurance`, `currency`. The
+  (0.024 = 2.4 %), `term_months` (deferral included), `deferral_months` (no payment; the
+  interest is set aside, bears none itself and is repaid first, as in the bank's schedule), `start_date` (month 1), `monthly_insurance`, `currency`. The
   schedule is computed (engine/loan.py), not stored; the balance on a day is the opening
   balance of that calendar month's instalment, as in the workbook.
 - Exchange rates are prices of the instrument `<CUR>CHF` (e.g. `EURCHF`, CHF per EUR) in

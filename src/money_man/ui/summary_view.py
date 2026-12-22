@@ -5,6 +5,7 @@ from collections.abc import Callable
 
 import flet as ft
 
+from ..engine.real_estate import Operation
 from ..services.budget import BudgetView, total
 from ..services.finance import FinanceViews
 from ..services.freedom import FreedomView
@@ -12,6 +13,7 @@ from ..services.returns import ReturnsView
 from ..services.risk import RiskView
 from ..services.tax import TaxView
 from .freedom_view import WIDTH, chf, francs, reached_text
+from .next_franc_view import money
 from .returns_view import percent
 from .table_style import dot, header_row, line_row, text_cell
 from .theme import FALL, GRID, OK
@@ -88,6 +90,16 @@ def tax_line(view: TaxView | None) -> Line:
     return room, f"in {view.year}; CHF {view.marginal * 100:.0f} tax on the next CHF 100", None
 
 
+def loan_line(op: Operation | None) -> Line:
+    if op is None or op.loan is None or op.loan_status is None:
+        return "–", "compare the uses of an amount", None
+    currency = op.loan.currency
+    detail = f"loan at {op.loan.terms.annual_rate * 100:.2f} %"
+    if op.equity is not None and op.equity < 0:
+        detail += f"; selling would leave {money(currency, -op.equity)} of it to pay"
+    return f"{money(currency, op.loan_status.balance)} to repay", detail, None
+
+
 def summary_table(views: FinanceViews, open_tab: Callable[[str], None]) -> list[ft.Control]:
     lines = {
         "Freedom": freedom_line(views.freedom),
@@ -95,6 +107,7 @@ def summary_table(views: FinanceViews, open_tab: Callable[[str], None]) -> list[
         "Returns": returns_line(views.returns),
         "Risk": risk_line(views.risk),
         "Tax": tax_line(views.tax),
+        "Next franc": loan_line(views.loan),
     }
     titles = ("Topic", "Today", "")
     found: list[ft.Control] = [

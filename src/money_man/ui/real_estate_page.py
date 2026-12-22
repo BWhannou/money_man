@@ -228,7 +228,7 @@ def _loan_section(view: RealEstateView) -> list[ft.Control]:
         "Loan",
         f"{_money(loan.terms.principal, lc)} at {_pct(loan.terms.annual_rate)} from "
         f"{loan.terms.start_date}, {loan.terms.term_months} months of which "
-        f"{loan.terms.deferral_months} deferred (interest capitalized).",
+        f"{loan.terms.deferral_months} deferred (interest repaid afterwards).",
     )
     total_cost = s.total_interest + s.total_insurance
     controls.append(
@@ -297,7 +297,7 @@ def _loan_section(view: RealEstateView) -> list[ft.Control]:
 
     controls += section(
         "Payments per year",
-        "Principal repaid and interest (capitalized interest included in the deferral years).",
+        "Principal repaid and interest (the deferral's interest is counted in its own years).",
     )
     columns = []
     bottom: dict[int, str] = {}
