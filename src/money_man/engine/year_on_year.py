@@ -69,6 +69,7 @@ class AccountCheck:
     money_in_minor: int  # put in less taken out over the window
     source: str = IMPORTED  # where the money put in comes from
     loss: bool = False  # marked as a loss: money lost for good (a loan not repaid), not market
+    flows: tuple[tuple[date, int], ...] = ()  # the money put in, by day (sums to it)
 
     @property
     def rest_minor(self) -> int:
@@ -211,10 +212,10 @@ def check_year(accounts: Iterable[AccountYear], start: date, end: date) -> YearC
         ]
         if covering:
             listed_to = min(max(covering), end)
-            money_in = sum(amount for day, amount in a.flows if start < day <= listed_to)
-            gap = [amount for day, amount in a.trades if listed_to < day <= end]
+            listed = [(day, amount) for day, amount in a.flows if start < day <= listed_to]
+            gap = [(day, amount) for day, amount in a.trades if listed_to < day <= end]
             gap += [
-                amount
+                (day, amount)
                 for day, amount in a.trades
                 if (listed_to - day).days < LIST_GRACE_DAYS
                 and start < day <= listed_to
@@ -224,24 +225,27 @@ def check_year(accounts: Iterable[AccountYear], start: date, end: date) -> YearC
                 )
             ]
             source = WITH_TRADES if gap else IMPORTED
+            flows = (*listed, *gap)
+            money_in = sum(amount for _, amount in flows)
             checked.append(
-                AccountCheck(a.account_id, a.name, first, last, money_in + sum(gap), source, a.loss)
+                AccountCheck(a.account_id, a.name, first, last, money_in, source, a.loss, flows)
             )
             continue
         if a.account_type in LIST_TYPES:
             unchecked.append(a.name)
             continue
-        recorded = [(amount, source) for day, amount, source in a.recorded if start < day <= end]
-        sources = list(dict.fromkeys(source for _, source in recorded))
+        recorded = [entry for entry in a.recorded if start < entry[0] <= end]
+        sources = list(dict.fromkeys(source for _, _, source in recorded))
         checked.append(
             AccountCheck(
                 a.account_id,
                 a.name,
                 first,
                 last,
-                sum(amount for amount, _ in recorded),
+                sum(amount for _, amount, _ in recorded),
                 " + ".join(sources) if sources else NOTHING_RECORDED,
                 a.loss,
+                tuple((day, amount) for day, amount, _ in recorded),
             )
         )
     return YearCheck(tuple(checked), tuple(unchecked))

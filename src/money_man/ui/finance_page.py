@@ -9,6 +9,7 @@ from ..engine.actions import Action
 from ..services.actions import open_actions
 from .budget_view import budget_section
 from .freedom_view import freedom_section
+from .returns_view import returns_section
 from .shell import AppContext, note, subheading, title_row
 from .theme import FALL, GRID, PUMPKIN_DARK, TEXT_SECONDARY
 
@@ -76,7 +77,8 @@ def finance_page(ctx: AppContext) -> list[ft.Control]:
         ft.Divider(color=GRID),
         *freedom_section(ctx),
         *budget_section(ctx),
-        note("More indicators (returns, risk, tax...) come with the next slices of Phase 5d."),
+        *returns_section(ctx),
+        note("More indicators (risk, tax...) come with the next slices of Phase 5d."),
     ]
     return controls
 

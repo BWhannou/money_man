@@ -701,7 +701,9 @@ stay as they are. Returns are the Forecast scenarios' fixed returns per asset cl
   docs/finance.md): typed amounts, the year to date and its landing, what the budget leaves
   against the net worth goal, an action for a category well over its budget. The trips are
   now estimated from the Boursorama and Revolut balances (docs/cash_flow.md).
-- [ ] **Slice 4 - Returns and costs.** The return of each account per year, money-weighted
+- [x] **Slice 4 - Returns and costs.** Done 2026-12-22 (`engine/returns.py`,
+  `services/returns.py`, `ui/returns_view.py`, docs/finance.md). Still to come: the trade
+  costs, from the UBS cash account statement, and the AXA 3a's contract fees. As planned: The return of each account per year, money-weighted
   from the account flows, after costs, next to a reference index and to the loan's rate;
   the cost of investing (from "Possible improvements"): one-off costs (stamp duty, trade
   fees) and ongoing costs (TER, custody, the 3a's fees), per year. Needs: the yearly flows

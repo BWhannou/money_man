@@ -112,6 +112,42 @@ by card is counted twice (in its category too) unless that transaction is marked
 spending. Code: `engine/budget_plan.py`, `services/budget.py`; typed amounts are in the
 setting `budget.<year>` (the `budgets` table is the old monthly import, not used here).
 
+## Returns and costs
+
+What each account earned over a year and what it cost, next to the world index and the loan's
+rate. The year goes from the last balance sheet of the December before to the year's last.
+
+- **Result** = change of the balance - money put in + money taken out, the same figure as the
+  Overview's yearly check (`engine/year_on_year.py`), plus what was paid out: the SCPI's
+  distributions, and the dividends of an account whose positions have no cash line (its
+  balance cannot hold them).
+- **Return:** money-weighted (`engine/returns.py`), for the period, not annualized. When money
+  comes in or goes out does not distort it.
+- **World index:** MSCI World with dividends (the URTH series) in CHF, December to December,
+  from the history fetched for the employer risk. Indicative: it covers the whole year.
+- **Fund fees:** the expense ratio of today's funds on the average balance of the year. They
+  are already in the fund prices, so in the return.
+- **Trade costs:** stamp duty and brokerage are not in the UBS transaction list, so they are
+  "not known" and not deducted. The sale fees of the UBS shares are known and deducted.
+- **A portfolio that changed account:** when a bank portfolio's balance was under another
+  account in the past, the setting `year_check.former_owners` says which one, until when and
+  for what value it changed (`FormerOwner`, `services/year_check.py`). The lists stay as the
+  bank gives them; the yearly check and the returns read them by the account of the time, so
+  importing a list again changes nothing.
+- **Not known:** an investment account without a transaction list from the start of the
+  year, and an account whose movements the app does not record. A closed account marked as a
+  loss shows -100 %.
+
+**Pillar 2:** the fund credits its interest on 31 December, so it shows in the January balance
+sheet. The year's interest is estimated as the rise from December to January less the usual
+monthly rise (the median of the year's, so that the bonus month does not count), on the
+January balance. Until then: "known in January". The button "Pension
+interest" takes the rate the fund publishes, which replaces the estimate (setting
+`returns.pension_rates`).
+
+**Limits:** the dividends of the UBS shares and the 3a's fees outside its funds are not shown
+separately. Code: `services/returns.py`.
+
 ## Coming next
 
-The other indicators (returns, risk, tax...) with the next slices.
+The other indicators (risk, tax...) with the next slices.

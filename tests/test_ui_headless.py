@@ -1291,3 +1291,37 @@ def test_finance_screen_shows_the_budget_and_saves_a_typed_amount(app, monkeypat
     find(screen.budget_section(context)[0], ft.Dropdown, "Year")
     context.state.extra[screen.YEAR_KEY] = 2027
     assert "Budget 2027" in show(date(2027, 12, 5))
+
+
+def test_finance_screen_shows_the_returns_and_saves_the_pension_interest(app) -> None:
+    from money_man.services.returns import pension_rates
+    from money_man.ui import returns_view as screen
+
+    context, page, _ = app
+
+    def fill(r) -> None:
+        account = r.create_account("Pillar 2 x", AccountSide.ASSET, "retirement", "Pension")
+        r.set_balance(date(2030, 12, 20), account, 1000_00)
+        r.set_balance(date(2031, 1, 20), account, 1000_00)
+        r.set_balance(date(2031, 12, 20), account, 1100_00)
+        r.set_balance(date(2032, 1, 20), account, 1150_00)
+
+    context.read(fill)
+
+    def show() -> list[str]:
+        return [
+            str(t.value)
+            for c in screen.returns_section(context)
+            for t in walk(c)
+            if isinstance(t, ft.Text)
+        ]
+
+    context.state.extra[screen.YEAR_KEY] = 2031
+    assert "World index, in CHF" in show() and "Pillar 2 x" in show()
+    find(screen.returns_section(context)[0], ft.Dropdown, "Year")
+    press(find(screen.returns_section(context)[0], ft.OutlinedButton, "Pension interest"))
+    label = "Interest rate credited for 2031, in %"
+    find(page.open_alert, ft.TextField, label).value = "2.5"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert context.read(pension_rates) == {2031: 0.025}
+    assert "2.5 %" in show() and "interest rate typed" in show()

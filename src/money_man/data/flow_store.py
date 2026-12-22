@@ -39,6 +39,7 @@ class AccountFlow:
     flow_date: date
     kind: str  # "money in", "money out", "distribution" or "other"
     amount_minor: int  # + put in, - taken out; a distribution: its amount (> 0)
+    trade_date: date | None = None  # when ordered; ``flow_date`` is when booked
 
     @property
     def flow_minor(self) -> int:
@@ -63,10 +64,19 @@ class FlowMixin:
 
     def account_flows(self) -> list[AccountFlow]:
         rows = self.connection.execute(
-            "SELECT account_id, flow_date, kind, amount_minor FROM account_flows "
+            "SELECT account_id, flow_date, kind, amount_minor, trade_date FROM account_flows "
             "ORDER BY flow_date, account_id"
         ).fetchall()
-        return [AccountFlow(r[0], date.fromisoformat(r[1]), r[2], r[3]) for r in rows]
+        return [
+            AccountFlow(
+                r[0],
+                date.fromisoformat(r[1]),
+                r[2],
+                r[3],
+                date.fromisoformat(r[4]) if r[4] else None,
+            )
+            for r in rows
+        ]
 
     def flow_periods(self) -> list[FlowPeriod]:
         """The periods whose flows are imported, per account, oldest first."""

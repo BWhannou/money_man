@@ -171,7 +171,9 @@ def _ubs_transactions(repository: Repository, month: Month) -> Step | None:
         return None
     title = "Import the UBS transaction lists (yearly)"
     names = {a.id: a.name for a in repository.list_accounts()}
-    done = {p.account_id for p in repository.flow_periods() if p.end in month}
+    # An archived account's list was imported for its past only.
+    candidates &= {a.id for a in repository.list_accounts(include_archived=False)}
+    done = candidates & {p.account_id for p in repository.flow_periods() if p.end in month}
     missing = sorted(names.get(a, a) for a in candidates - done)
     if missing:
         return Step(
