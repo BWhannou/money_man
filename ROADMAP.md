@@ -790,11 +790,29 @@ Moved from Stage 2: it needs the Phase 5 engine, not the cloud or the phone.
 
 **Exit criteria:** seeded runs are reproducible; percentile and drawdown calculations are tested.
 
-#### Phase 6b - Methodology department (later)
+#### Phase 6b - Methodology department (next)
 
-Noted 2026-12-21, scope to define. A department that models the long-run assumptions the
+Noted 2026-12-21; brought forward 2026-12-22, before Phase 5d slice 9 (Protection), to test
+the assumptions behind the Financial Freedom date and know their weaknesses. A department that models the long-run assumptions the
 other departments use, with its method and sources shown, so each figure is argued rather
 than typed. Until then they are fixed and shown as assumptions.
+
+Each assumption gets a **source**, a **range** and a **confidence** level, next to its value.
+The user decides which figures replace today's.
+
+**Steps**
+
+- [ ] 1. Stress test in the Freedom tab, for today's pace and the year's budget: each
+  assumption moved alone, its break-even (how wrong it can be before the target year is
+  missed), and several moved together. No new data; it tells where precision matters.
+- [ ] 2. Returns after inflation, by what each account holds, after fees (topics 1 and 3).
+- [ ] 3. The withdrawal rate in CHF, with the order of good and bad years (topics 2 and 13).
+- [ ] 4. Swiss pension rules and tax in retirement (topics 5, 6, 9 and 10).
+- [ ] 5. The mix that changes with age, then volatility and probabilities with Phase 6
+  (topics 4, 7 and 13).
+
+The spending in retirement, the money going in and the salary growth (topics 8, 11 and 12)
+are the user's own figures: step 1 shows their effect, and they are reviewed with it.
 
 What Financial Freedom needs from it, most important first (listed 2026-12-21; the effect of
 1 to 3 and of the AVS indexation was tested on the Baseline, the rest is judgement):
@@ -817,6 +835,21 @@ What Financial Freedom needs from it, most important first (listed 2026-12-21; t
    give returns below inflation for 30 years (equities 2 %, 3a and UBS shares 1 %, inflation
    2.5 %), so Freedom is never reached in it. Phase 6 then gives a probability of reaching
    Freedom instead of a yes or no; its long-run assumptions could be the first part.
+
+Added 2026-12-22, after moving each assumption alone (one point on returns or inflation is
+enough to miss the target year):
+
+8. **The spending in retirement:** the amount itself, and how health costs and housing change
+   with age.
+9. **Pension contributions until 65:** they are counted after Freedom, which assumes a similar
+   salary until then. Without them Freedom comes years later.
+10. **The AVS amount**, not only its indexation: lower with fewer or smaller contributions
+    after Freedom.
+11. **The money going in each year:** today's pace repeats the last 12 months; the budget's
+    path invests everything the budget leaves.
+12. **Salary growth:** a smaller effect.
+13. **A market fall, and the order of the years:** a fall just before or just after 65 hurts
+    more than the same fall later.
 
 The Forecast scenarios, the Financial Freedom target and the option comparison then use
 its figures instead of the fixed ones.
@@ -949,7 +982,8 @@ by value:
 
 ## 14. Next Step
 
-v1 is complete with Phase 5. Next: use it monthly; the code health items of §11; then the end
-of Phase 5d (the finance department: slices 1 to 8 done; slice 9, protection, next, then
-slice 10, bringing it together), Phase 5c (phone-friendly
-layout), Phase 6 (stochastic forecasting) and Phase 6b (methodology department).
+v1 is complete with Phase 5. Next: use it monthly; Phase 6b (the methodology department,
+brought forward on 2026-12-22, starting with the stress test of the Freedom tab); then the end
+of Phase 5d (the finance department: slices 1 to 8 done; slice 9, protection, then slice 10,
+bringing it together), the code health items of §11, Phase 5c (phone-friendly layout) and
+Phase 6 (stochastic forecasting).
