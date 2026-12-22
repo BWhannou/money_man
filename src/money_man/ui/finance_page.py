@@ -1,32 +1,42 @@
-"""Finance screen: the finance department on top of the accounting (Phase 5d). Slice 1 is
-its frame and its actions; the indicators come with the next slices (docs/finance.md)."""
+"""Finance screen: the finance department on top of the accounting (Phase 5d): the actions
+and a summary first, then one tab per slice (docs/finance.md)."""
 
+from collections.abc import Callable
 from typing import Any
 
 import flet as ft
 
 from ..engine.actions import Action
 from ..services.actions import open_actions
+from ..services.finance import finance_views
 from .budget_view import budget_section
 from .freedom_view import freedom_section
 from .returns_view import returns_section
 from .risk_view import risk_section
 from .shell import AppContext, note, subheading, title_row
+from .summary_view import summary_table
+from .tax_view import tax_section
 from .theme import FALL, GRID, PUMPKIN_DARK, TEXT_SECONDARY
 
 TO_PLAN = "#ba7517"  # amber: an action due later
 URGENT_BG = "#fcebeb"
+TAB_KEY = "finance_tab"
+SUMMARY = "Summary"
 
 
-def go_to(ctx: AppContext, screen: str) -> None:
+def go_to(ctx: AppContext, screen: str, tab: str | None = None) -> None:
+    """Open a screen; on the Finance one, its ``tab`` (the summary when none is given)."""
     labels = [p[0] for p in ctx.pages]
     if screen in labels:
+        if screen == "Finance":
+            ctx.state.extra[TAB_KEY] = tab or SUMMARY
         ctx.show(labels.index(screen))
 
 
 def action_card(ctx: AppContext, action: Action) -> ft.Control:
     colour = FALL if action.urgent else TO_PLAN
     when = "Urgent" if action.urgent else "To plan"
+    place = action.tab or action.screen
     return ft.Container(
         ft.Row(
             [
@@ -35,15 +45,15 @@ def action_card(ctx: AppContext, action: Action) -> ft.Control:
                     [
                         ft.Text(action.title, size=14, weight=ft.FontWeight.W_600),
                         ft.Text(action.reason, size=12, color=TEXT_SECONDARY),
-                        ft.Text(f"{when} · from {action.screen}", size=11, color=colour),
+                        ft.Text(f"{when} · from {place}", size=11, color=colour),
                     ],
                     spacing=2,
                     expand=True,
                 ),
                 ft.OutlinedButton(
-                    content=f"Open {action.screen}",
+                    content=f"Open {place}",
                     icon=ft.Icons.ARROW_FORWARD,
-                    on_click=lambda _, s=action.screen: go_to(ctx, s),
+                    on_click=lambda _: go_to(ctx, action.screen, action.tab),
                 ),
             ],
             spacing=12,
@@ -60,29 +70,64 @@ def action_card(ctx: AppContext, action: Action) -> ft.Control:
     )
 
 
-def finance_page(ctx: AppContext) -> list[ft.Control]:
-    actions = ctx.read(lambda r: open_actions(r))
+def summary_section(ctx: AppContext) -> list[ft.Control]:
+    views = ctx.read(lambda r: finance_views(r))
+    actions = ctx.read(lambda r: open_actions(r, views=views))
     count = f"{len(actions)} now" if actions else "nothing to do now"
     controls: list[ft.Control] = [
-        title_row("Finance", []),
+        ft.Row([subheading("Actions"), ft.Text(f"· {count}", size=12, color=TEXT_SECONDARY)]),
         note(
             "What to do now, from your own rules and targets (the reserve, Financial "
             "Freedom, the budget). The app compares, you decide: it never picks an investment."
         ),
-        ft.Row([subheading("Actions"), ft.Text(f"· {count}", size=12, color=TEXT_SECONDARY)]),
     ]
     controls += [action_card(ctx, a) for a in actions]
     if not actions:
         controls.append(note("Every rule is met: the cash stays above its reserve."))
-    controls += [
-        ft.Divider(color=GRID),
-        *freedom_section(ctx),
-        *budget_section(ctx),
-        *returns_section(ctx),
-        *risk_section(ctx),
-        note("More indicators (tax, the loan...) come with the next slices of Phase 5d."),
-    ]
+
+    def open_tab(tab: str) -> None:
+        go_to(ctx, "Finance", tab)
+
+    controls += [ft.Container(height=6), subheading("Summary"), *summary_table(views, open_tab)]
     return controls
+
+
+# Only the open tab is computed; the next slices add theirs here.
+TABS: dict[str, Callable[[AppContext], list[ft.Control]]] = {
+    SUMMARY: summary_section,
+    "Freedom": freedom_section,
+    "Budget": budget_section,
+    "Returns": returns_section,
+    "Risk": risk_section,
+    "Tax": tax_section,
+}
+
+
+def finance_page(ctx: AppContext) -> list[ft.Control]:
+    names = list(TABS)
+    chosen = ctx.state.extra.get(TAB_KEY, SUMMARY)
+    if chosen not in TABS:
+        chosen = SUMMARY
+
+    def pick(e: Any) -> None:
+        index = e.control.selected_index
+        ctx.state.extra[TAB_KEY] = names[index if index is not None else int(e.data)]
+        ctx.render()
+
+    return [
+        title_row("Finance", []),
+        ft.Tabs(
+            length=len(names),
+            selected_index=names.index(chosen),
+            on_change=pick,
+            content=ft.TabBar(
+                tabs=[ft.Tab(label=name) for name in names],
+                scrollable=True,
+                tab_alignment=ft.TabAlignment.START,
+            ),
+        ),
+        *TABS[chosen](ctx),
+    ]
 
 
 def actions_banner(ctx: AppContext) -> list[ft.Control]:

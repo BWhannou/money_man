@@ -22,7 +22,7 @@ from .freedom_view import WIDTH, chf, francs, signed
 from .overview import tile
 from .shell import AppContext, dropdown, note, other_action, subheading, text_field
 from .table_style import group_row, header_row, line_row, text_cell, warning
-from .theme import FALL, GRID, OK, TEXT_SECONDARY
+from .theme import FALL, OK, TEXT_SECONDARY
 
 GROUPS = (
     (FIXED, "Fixed", "from the fixed costs and the loan"),
@@ -308,4 +308,4 @@ def budget_section(ctx: AppContext) -> list[ft.Control]:
         )
     if view.waiting:
         controls.append(ft.Container(warning(f"{view.waiting}."), width=WIDTH))
-    return [*controls, *notes(view), ft.Divider(color=GRID)]
+    return [*controls, *notes(view)]

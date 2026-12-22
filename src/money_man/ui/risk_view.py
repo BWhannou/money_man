@@ -244,4 +244,4 @@ def risk_section(ctx: AppContext) -> list[ft.Control]:
                 "before tax."
             )
         controls.append(note(text))
-    return [*controls, ft.Divider(color=GRID)]
+    return controls

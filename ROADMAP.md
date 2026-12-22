@@ -714,8 +714,11 @@ stay as they are. Returns are the Forecast scenarios' fixed returns per asset cl
   double UBS risk (shares and salary from the same employer), the total EUR exposure (SCPI,
   Boursorama, Livret A), the months of spending the cash covers, the UBS stress cases
   gathered there. Needs: nothing.
-- [ ] **Slice 6 - Tax.** The marginal rate from the last assessment, the 3a room left this
-  year, the pension buy-in room from the certificate, what each would save, the wealth tax.
+- [x] **Slice 6 - Tax.** Done 2026-12-22 (`engine/tax.py`, `services/tax.py`,
+  `ui/tax_view.py`, docs/finance.md), from the return until the assessment comes, with the
+  list of the accounts to declare. As planned: the marginal rate from the last assessment,
+  the 3a room left this year, the pension buy-in room from the certificate, what each would
+  save, the wealth tax.
   Needs: the last tax assessment.
 - [ ] **Slice 7 - The loan and where the next franc goes.** The loan's conditions (rate
   fixed and until when, end date, early-repayment penalty, whether its interest is
@@ -733,7 +736,8 @@ stay as they are. Returns are the Forecast scenarios' fixed returns per asset cl
   and the gaps (typed in, kept current). Needs: the policies.
   Received 2026-12-21: the household (liability) and motorcycle policies; details kept
   outside the repository. Still needed: disability and death cover.
-- [ ] **Slice 10 - Bringing it together.** The CFO page completed, at the top of the
+- [ ] **Slice 10 - Bringing it together.** Started 2026-12-22: the Finance screen is split in
+  tabs, with a Summary tab (the actions, then one line per tab). The CFO page completed, at the top of the
   Finance screen: each indicator against its target, with an alert when off track (saving
   rate, the counted accounts against the Freedom path, return after costs, cost of debt
   against the assets' return, cash runway, concentration on UBS and on EUR, the estimated

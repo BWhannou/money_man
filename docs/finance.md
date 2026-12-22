@@ -4,6 +4,13 @@ The finance department on top of the accounting (ROADMAP Phase 5d). The accounti
 record, check and explain; the Finance screen says what to do now and, slice by slice,
 whether the year is on track.
 
+It is split in **tabs**, like the Investments screen: Summary first, then Freedom, Budget,
+Returns, Risk and Tax. Only the open tab is computed. **Summary** holds the actions and,
+below, one line per tab with its key figure, green or red when there is a target or a limit
+to judge it by; a click opens the tab. Both read the same views (`services/finance.py`,
+`ui/summary_view.py`), computed once. An action done on this screen opens its
+tab. Code: `TABS` in `ui/finance_page.py`; the next slices add theirs there.
+
 ## Actions
 
 Each action has one shape: **what to do** (with the amount and the date), **why**, and a
@@ -13,9 +20,8 @@ button to the **screen where it is done**. They are sorted urgent first, then by
 - **To plan** (amber): due later.
 
 Actions come only from the user's own rules and targets: the cash reserve, the Financial
-Freedom gap, the budget and the risk limits now; the goals and the tax room as the next
-slices arrive. An action
-never picks an investment or says where money should come from.
+Freedom gap, the budget, the risk limits, the pillar 3a room and the accounts to declare
+now; the goals as the next slices arrive. An action never picks an investment or says where money should come from.
 
 While an action is open, the **Overview** shows the first one in a line at the top, with a
 link to Finance.
@@ -172,6 +178,33 @@ What could go wrong and what it would cost, from the latest balance sheet.
 share of net worth and the smallest number of months in cash. **Action:** only when a limit
 the user set is passed. Code: `engine/risk.py`, `services/risk.py`, `ui/risk_view.py`.
 
+## Tax
+
+For a single person in the canton of Vaud, from the last return typed under "Tax return"
+(setting `tax.return`), replaced by its final assessment's figures when it comes. The app
+does not read the return itself.
+
+- **Rates:** the official 2026 tables (Vaud income and wealth, federal form 58c) with the
+  canton's coefficient of 155 %, the commune's as typed, and the canton's reduction: 5 % on
+  the income tax in 2026, 12 % on income and wealth from 2027 (vote of 27.09.2026). New
+  tables go in `engine/tax.py` each year; until then the last ones known are used.
+- **Tax on the next CHF 100:** measured over CHF 1'000 more than the return's income.
+- **What a deduction saves:** this year and next at the return's income. The pillar 3a is
+  already deducted in it, so its saving is the tax without it less the tax with it. Buy-ins
+  are examples, up to the pension certificate's largest one.
+- **Pillar 3a room:** the year's maximum less the planned payments (the fixed saving paid
+  into a 3a account); what the bank received may differ.
+- **Accounts to declare:** every account of the latest balance sheet but the pension ones.
+  "Accounts" ticks those the last return held and names the document of each (setting
+  `tax.accounts`). An account empty at the end of the return's year is "New since". Euro
+  accounts are those of the Risk section's settings.
+- **Wealth tax:** on the net of the list, every account in full. How SCPI shares and their
+  loan are taxed is to confirm with the tax office.
+
+**Actions:** in December, the pillar 3a room when CHF 100 or more is left; from January to
+March, the accounts the last return did not hold, until that year's return is typed. Code:
+`engine/tax.py`, `services/tax.py`, `ui/tax_view.py`.
+
 ## Coming next
 
-The other indicators (tax, the loan...) with the next slices.
+The other tabs (the loan, big projects...) with the next slices.

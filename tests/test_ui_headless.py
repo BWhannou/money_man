@@ -1202,7 +1202,7 @@ def test_finance_screen_and_overview_banner_show_the_action(app, monkeypatch) ->
         10000,
         urgent=True,
     )
-    monkeypatch.setattr(finance_page, "open_actions", lambda r: [action])
+    monkeypatch.setattr(finance_page, "open_actions", lambda r, **_: [action])
     controls = finance_page.finance_page(context)
     card = next(
         c
@@ -1217,7 +1217,7 @@ def test_finance_screen_and_overview_banner_show_the_action(app, monkeypatch) ->
     )
     press(find(banner[0], ft.TextButton, "See Finance (1 action)"))
     assert context.state.view == view("Finance")
-    monkeypatch.setattr(finance_page, "open_actions", lambda r: [])
+    monkeypatch.setattr(finance_page, "open_actions", lambda r, **_: [])
     assert finance_page.actions_banner(context) == []
     assert any(
         isinstance(c, ft.Text) and str(c.value).startswith("Every rule is met")
@@ -1230,6 +1230,7 @@ def test_finance_screen_shows_financial_freedom_once_the_birth_date_is_set(app) 
     from money_man.ui import finance_page
 
     context, _, ids = app
+    context.state.extra[finance_page.TAB_KEY] = "Freedom"
 
     def texts() -> list[str]:
         return [
@@ -1348,3 +1349,73 @@ def test_finance_screen_shows_the_risk_and_saves_a_limit(app) -> None:
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert context.read(risk_limits) == Limits(employer_share=0.125)
     assert "of net worth, limit 12.5 %" in show()
+
+
+def test_finance_screen_shows_the_tax_and_saves_a_return(app) -> None:
+    from money_man.services.tax import tax_return
+    from money_man.ui import tax_view as screen
+
+    context, page, _ = app
+
+    def show() -> list[str]:
+        return [
+            str(t.value)
+            for c in screen.tax_section(context)
+            for t in walk(c)
+            if isinstance(t, ft.Text)
+        ]
+
+    assert "Net to declare" in show() and "Tax on the next CHF 100" not in show()
+    press(find(screen.tax_section(context)[0], ft.OutlinedButton, "Tax return"))
+    for label, value in (
+        ("Tax year", "2025"),
+        ("Taxable income, canton (code 800)", "60'000"),
+        ("Taxable income, federal (code 800)", "61'000"),
+        ("Taxable wealth (code 800)", "0"),
+        ("Total tax, all three", "10'000.50"),
+        ("Commune's coefficient, %", "70"),
+    ):
+        find(page.open_alert, ft.TextField, label).value = value
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    last = context.read(tax_return)
+    assert last is not None and last.tax_minor == 10_000_50 and last.commune == 0.70
+    assert "Tax on the next CHF 100" in show()
+    press(find(screen.tax_section(context)[0], ft.OutlinedButton, "Accounts"))
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert "No" in show() or "New since 2025" in show()
+
+
+def test_finance_screen_has_a_tab_per_slice(app, monkeypatch) -> None:
+    from money_man.engine.actions import Action
+    from money_man.ui import finance_page
+
+    context, _, _ = app
+
+    def texts() -> list[str]:
+        return [str(t.value) for t in walk(context.body) if isinstance(t, ft.Text)]
+
+    context.show(view("Finance"))
+    tabs = next(c for c in walk(context.body) if isinstance(c, ft.Tabs))
+    names = [t.label for t in tabs.content.tabs]
+    assert names == ["Summary", "Freedom", "Budget", "Returns", "Risk", "Tax"]
+    for index, name in enumerate(names):  # every tab opens, and only its own section shows
+        tabs.selected_index = index
+        tabs.on_change(type("E", (), {"control": tabs, "data": str(index)})())
+        assert context.state.extra[finance_page.TAB_KEY] == name
+        assert ("Net to declare" in texts()) == (name == "Tax")
+        assert ("If the salary stops" in texts()) == (name == "Risk")
+
+    action = Action("tax-3a", "Pillar 3a", "Room left.", "Finance", tab="Tax")
+    monkeypatch.setattr(finance_page, "open_actions", lambda r, **_: [action])
+    press(find(finance_page.actions_banner(context)[0], ft.TextButton, "See Finance (1 action)"))
+    assert context.state.extra[finance_page.TAB_KEY] == "Summary"
+    press(find(context.body, ft.OutlinedButton, "Open Tax"))
+    assert "Net to declare" in texts()
+
+    context.state.extra[finance_page.TAB_KEY] = "Summary"  # a line of the summary opens its tab
+    context.render()
+    row = next(
+        c for c in walk(context.body) if isinstance(c, ft.Container) and c.tooltip == "Open Risk"
+    )
+    press(row)
+    assert "If the salary stops" in texts()

@@ -17,7 +17,7 @@ from .freedom_view import WIDTH, chf, francs, signed
 from .overview import tile
 from .shell import AppContext, dropdown, note, other_action, subheading, text_field
 from .table_style import group_row, header_row, line_row, text_cell
-from .theme import FALL, GRID, TEXT_SECONDARY
+from .theme import FALL, TEXT_SECONDARY
 
 YEAR_KEY = "returns_year"
 COLUMNS = (216, 100, 84, 92, 92, 76, 140)
@@ -177,5 +177,4 @@ def returns_section(ctx: AppContext) -> list[ft.Control]:
             "transaction list: the account has none from the start of the year. Pillar 2: its "
             "interest shows in the January balance sheet."
         ),
-        ft.Divider(color=GRID),
     ]

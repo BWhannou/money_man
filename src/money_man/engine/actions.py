@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from ..models.money import amount_text
 from .budget_plan import BudgetLine
 
+SMALL_3A_ROOM = 100_00  # less room than this in the pillar 3a is not worth an action
 URGENT_DAYS = 7  # an action due within a week is urgent
 
 
@@ -22,6 +23,7 @@ class Action:
     due: date | None = None
     amount_minor: int | None = None
     urgent: bool = False
+    tab: str | None = None  # the Finance screen's tab, when it is done there
 
 
 def ordered(actions: Iterable[Action]) -> list[Action]:
@@ -48,6 +50,7 @@ def freedom_action(
         "Finance",
         date(today.year, 12, 31),
         extra_per_year_minor,
+        tab="Freedom",
     )
 
 
@@ -99,6 +102,39 @@ def cash_limit_action(short_minor: int, covered: float, months: float) -> Action
         f"Cash and savings cover {covered:.1f} months of outflows, your minimum is {months:g}.",
         "Cash projection",
         amount_minor=short_minor,
+    )
+
+
+def pillar_3a_action(room_minor: int, saved_minor: int | None, today: date) -> Action | None:
+    """In December: the pillar 3a room of the year still free."""
+    if today.month != 12 or room_minor < SMALL_3A_ROOM:
+        return None
+    saved = f" It would save about {_chf(saved_minor)} of tax." if saved_minor else ""
+    due = date(today.year, 12, 31)
+    return Action(
+        "tax-3a",
+        f"Pillar 3a: {_chf(room_minor)} still free for {today.year}",
+        f"It counts for {today.year} only if it arrives by 31 December.{saved} The money is "
+        "locked until retirement, with few exceptions: paying it in is your choice.",
+        "Finance",
+        due,
+        room_minor,
+        (due - today).days <= URGENT_DAYS,
+        tab="Tax",
+    )
+
+
+def declare_action(names: Sequence[str], today: date) -> Action | None:
+    """From January to March: accounts the last return did not hold."""
+    if today.month > 3 or not names:
+        return None
+    return Action(
+        "tax-declare",
+        f"Tax return {today.year - 1}: {len(names)} accounts were not in the last one",
+        f"{', '.join(names)}. Check each with the list on the Finance screen.",
+        "Finance",
+        date(today.year, 3, 15),
+        tab="Tax",
     )
 
 

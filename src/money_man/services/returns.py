@@ -38,6 +38,7 @@ class AccountReturn:
     trade_fees_minor: int = 0  # recorded sale fees, already in the return
     why: str = ""  # why it is not known, or how it is estimated
     compared: bool = True  # next to the index
+    invested: bool = False  # an investment account, not shares, property or a pension
 
 
 @dataclass(frozen=True)
@@ -197,6 +198,7 @@ def returns_view(repository: Repository, year: int) -> ReturnsView | None:
                 sale_fees if account_id == equity else 0,
                 "loss" if lost else "",
                 not lost,
+                row.account_type in ("investment", "brokerage"),
             )
         )
     etf, fx = repository.market_history(ETF_SERIES), repository.market_history(FX_SERIES)

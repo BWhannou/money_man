@@ -18,7 +18,7 @@ from .forms import parse_amount, parse_date
 from .overview import tile
 from .shell import AppContext, note, other_action, subheading, text_field
 from .table_style import header_row, line_row, text_cell
-from .theme import FALL, GRID, OK, PUMPKIN, RISE, TEXT_SECONDARY
+from .theme import FALL, OK, PUMPKIN, RISE, TEXT_SECONDARY
 
 NEEDED = "#8c8c8c"
 COLUMNS = (96, 80, 104, 110, 110, 96, 90, 90)
@@ -325,5 +325,4 @@ def freedom_section(ctx: AppContext) -> list[ft.Control]:
         *scenario_table(view),
         ft.Container(height=6),
         *parameters(view),
-        ft.Divider(color=GRID),
     ]
