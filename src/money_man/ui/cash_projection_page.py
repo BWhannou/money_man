@@ -433,7 +433,8 @@ def planned_section(ctx: AppContext) -> list[ft.Control]:
             note(
                 "Known payments that are not fixed costs: a final tax bill, a refund, a course "
                 "paid in instalments. Counted in this projection and the forecast, never in the "
-                "Cash flow statement. Past payments stop counting after their date."
+                "Cash flow statement. Past payments stop counting after their date. The big "
+                "spending you choose is recorded in Finance, Projects, and shown here."
             ),
             width=PLAN_W,
         ),
@@ -452,11 +453,20 @@ def planned_section(ctx: AppContext) -> list[ft.Control]:
     return controls
 
 
+def open_project(ctx: AppContext) -> None:
+    """The Finance screen on its Projects tab."""
+    from .finance_page import go_to  # it imports this package's screens
+
+    go_to(ctx, "Finance", "Projects")
+
+
 def _plan_rows(ctx: AppContext, members: list[PlannedFlow], today: date) -> list[ft.Control]:
+    """A project's payments are only shown: they are changed in the project."""
     first = members[0]
+    from_project = first.project_id is not None
     plan_id = first.plan_id or first.id
     total = sum(f.signed_minor for f in members)
-    left = [f for f in members if f.flow_date >= today]
+    left = [f for f in members if (not f.paid if from_project else f.flow_date >= today)]
     done = not left
     menu = [
         ft.PopupMenuItem(
@@ -480,7 +490,27 @@ def _plan_rows(ctx: AppContext, members: list[PlannedFlow], today: date) -> list
             ),
         ),
     ]
-    if len(members) == 1:
+    if first.direction == "outflow":
+        menu.insert(
+            1,
+            ft.PopupMenuItem(
+                content="Make it a project",
+                icon=ft.Icons.FLAG_OUTLINED,
+                on_click=lambda _: ctx.change(
+                    lambda r: r.project_from_plan(plan_id),
+                    f"{first.label} is now in Finance, Projects.",
+                ),
+            ),
+        )
+    if from_project:
+        menu = [
+            ft.PopupMenuItem(
+                content="Open the project",
+                icon=ft.Icons.ARROW_FORWARD,
+                on_click=lambda _: open_project(ctx),
+            )
+        ]
+    elif len(members) == 1:
         menu.insert(
             0,
             ft.PopupMenuItem(
@@ -498,7 +528,9 @@ def _plan_rows(ctx: AppContext, members: list[PlannedFlow], today: date) -> list
             no_wrap=True,
         )
     ]
-    if first.estimated:
+    if from_project:
+        name.append(badge("from Projects", "Changed in Finance, Projects"))
+    elif first.estimated:
         name.append(badge("estimated"))
     if len(members) == 1:
         info = first.flow_date.isoformat()
@@ -545,7 +577,14 @@ def _plan_rows(ctx: AppContext, members: list[PlannedFlow], today: date) -> list
                         size=12,
                     ),
                     text_cell(
-                        "paid" if f.flow_date < today else "", PLAN_INFO_W, muted=True, size=12
+                        "paid"
+                        if f not in left
+                        else "to confirm in Projects"
+                        if f.flow_date < today
+                        else "",
+                        PLAN_INFO_W,
+                        muted=True,
+                        size=12,
                     ),
                     money_cell(
                         format_chf(f.signed_minor, signed=True),
@@ -561,6 +600,7 @@ def _plan_rows(ctx: AppContext, members: list[PlannedFlow], today: date) -> list
                             padding=0,
                             tooltip="Change this payment's date or amount",
                             on_click=lambda _, f=f: payment_dialog(ctx, f),
+                            visible=not from_project,
                         ),
                         width=PLAN_MENU_W,
                         height=24,

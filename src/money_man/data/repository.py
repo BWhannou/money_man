@@ -21,6 +21,7 @@ from .forecast_store import ForecastMixin
 from .income_store import IncomeMixin
 from .ledger import LedgerMixin
 from .portfolio_store import PortfolioMixin
+from .project_store import ProjectMixin
 from .real_estate_store import RealEstateMixin
 from .sub_account_store import SubAccountMixin
 from .workbook_import import ImportedAccount, WorkbookImport
@@ -126,6 +127,7 @@ class Repository(
     ForecastMixin,
     FlowMixin,
     SubAccountMixin,
+    ProjectMixin,
 ):
     def __init__(self, database: Database) -> None:
         self.database = database

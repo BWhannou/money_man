@@ -311,10 +311,17 @@ class IncomeMixin:
 
     # --- Planned payments (cash projection): one-off, or a plan of instalments -------------
 
-    def planned_flows(self) -> list[PlannedFlow]:
+    def planned_flows(self, considered: str | None = None) -> list[PlannedFlow]:
+        """What counts: the planned payments, those of the decided projects, and what was
+        already paid for a dropped one. ``considered``: a project to count as decided."""
         rows = self.connection.execute(
-            "SELECT id, flow_date, label, amount_minor, direction, COALESCE(plan_id, id), "
-            "estimated FROM planned_flows ORDER BY flow_date, label, id"
+            "SELECT f.id, f.flow_date, f.label, f.amount_minor, f.direction, "
+            "COALESCE(f.plan_id, f.id), f.estimated, f.project_id, f.paid "
+            "FROM planned_flows f LEFT JOIN projects p ON p.id = f.project_id "
+            "WHERE f.project_id IS NULL OR p.status = 'decided' OR p.id = ? "
+            "OR (p.status = 'dropped' AND f.paid = 1) "
+            "ORDER BY f.flow_date, f.label, f.id",
+            (considered,),
         ).fetchall()
         plans: dict[str, list[tuple]] = {}
         for row in rows:
@@ -326,7 +333,16 @@ class IncomeMixin:
         }
         return [
             PlannedFlow(
-                r[0], date.fromisoformat(r[1]), r[2], r[3], r[4], r[5], bool(r[6]), *place[r[0]]
+                r[0],
+                date.fromisoformat(r[1]),
+                r[2],
+                r[3],
+                r[4],
+                r[5],
+                bool(r[6]),
+                *place[r[0]],
+                r[7],
+                bool(r[8]),
             )
             for r in rows
         ]
@@ -383,13 +399,22 @@ class IncomeMixin:
         """Change one payment's date or amount (an instalment whose schedule is known)."""
         if amount_minor <= 0:
             raise RefusedChangeError("The amount must be positive.")
+        self._not_a_project("id = ?", flow_id)
         with self.connection:
             self.connection.execute(
                 "UPDATE planned_flows SET flow_date = ?, amount_minor = ? WHERE id = ?",
                 (day.isoformat(), amount_minor, flow_id),
             )
 
+    def _not_a_project(self, where: str, key: str) -> None:
+        """A project's payments are changed in the project only (project_store.py)."""
+        if self.connection.execute(
+            f"SELECT 1 FROM planned_flows WHERE {where} AND project_id IS NOT NULL", (key,)
+        ).fetchone():
+            raise RefusedChangeError("This payment comes from a project: change it there.")
+
     def set_plan_estimated(self, plan_id: str, estimated: bool) -> None:
+        self._not_a_project("COALESCE(plan_id, id) = ?", plan_id)
         with self.connection:
             self.connection.execute(
                 "UPDATE planned_flows SET estimated = ? WHERE COALESCE(plan_id, id) = ?",
@@ -397,10 +422,12 @@ class IncomeMixin:
             )
 
     def delete_planned_flow(self, flow_id: str) -> None:
+        self._not_a_project("id = ?", flow_id)
         with self.connection:
             self.connection.execute("DELETE FROM planned_flows WHERE id = ?", (flow_id,))
 
     def delete_planned_plan(self, plan_id: str) -> None:
+        self._not_a_project("COALESCE(plan_id, id) = ?", plan_id)
         with self.connection:
             self.connection.execute(
                 "DELETE FROM planned_flows WHERE COALESCE(plan_id, id) = ?", (plan_id,)

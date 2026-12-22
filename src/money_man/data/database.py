@@ -992,6 +992,29 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         );
         """,
     ),
+    (
+        "028_projects",
+        """
+        -- Big projects (docs/finance.md): their payments are planned flows, which the cash
+        -- projection, the budget and the forecast read once the project is decided. A flow
+        -- without a project stays a planned payment of the cash projection. ``home``: the
+        -- figures of a home purchase, as JSON.
+        CREATE TABLE projects (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            kind TEXT NOT NULL CHECK (kind IN ('spending', 'home')),
+            status TEXT NOT NULL CHECK (status IN ('considering', 'decided', 'dropped')),
+            budget_minor INTEGER CHECK (budget_minor > 0),
+            home TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        ALTER TABLE planned_flows ADD COLUMN project_id TEXT REFERENCES projects(id);
+        ALTER TABLE planned_flows ADD COLUMN note TEXT NOT NULL DEFAULT '';
+        ALTER TABLE planned_flows ADD COLUMN paid INTEGER NOT NULL DEFAULT 0
+            CHECK (paid IN (0, 1));
+        CREATE INDEX idx_planned_flows_project ON planned_flows(project_id, flow_date);
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

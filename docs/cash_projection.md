@@ -64,7 +64,8 @@ falls on its last day). Examples: the final yearly tax bill or refund under ordi
 taxation, a known refund, a course paid in instalments (the Private Pilot License, from
 2027). A plan can be marked **estimated**: its payments show "(est.)". One payment can be
 changed later (date, amount) once the schedule is known. A past payment stops counting after
-its date. Planned payments count here and in the forecast, never in the Cash flow statement:
+its date. A plan can become a project (Finance, Projects; docs/finance.md): its payments are
+then shown here and changed there. Planned payments count here and in the forecast, never in the Cash flow statement:
 a payment that is certain and recurring belongs in the fixed costs instead.
 
 ## The SCPI loan account (added 2026-12-15)

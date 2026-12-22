@@ -1,11 +1,13 @@
 """The cash account projected over 12 months (docs/cash_projection.md)."""
 
+from collections.abc import Sequence
 from datetime import date
 
 from ..data.repository import Repository
 from ..engine.cash_projection import (
     LoanAccountProjection,
     Pay,
+    PlannedFlow,
     Projection,
     add_months,
     project,
@@ -72,9 +74,13 @@ def loan_account_projection(
 
 
 def cash_projection(
-    repository: Repository, account_id: str, today: date | None = None
+    repository: Repository,
+    account_id: str,
+    today: date | None = None,
+    planned: Sequence[PlannedFlow] | None = None,
 ) -> Projection | None:
-    """The account's projection from its latest snapshot; None without a snapshot."""
+    """The account's projection from its latest snapshot; None without a snapshot.
+    ``planned``: other planned payments than the recorded ones, to see their effect."""
     start = repository.latest_balance(account_id)
     if start is None:
         return None
@@ -92,7 +98,7 @@ def cash_projection(
         pays,
         repository.fixed_costs(),
         card_spending_by_month(repository),
-        repository.planned_flows(),
+        repository.planned_flows() if planned is None else planned,
         loan=loan,
     )
 

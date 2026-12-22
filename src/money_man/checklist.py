@@ -14,7 +14,7 @@ A tick also marks a step the app sees as not done (e.g. no SCPI distribution thi
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from .data.repository import CARRIED, Repository
@@ -22,6 +22,7 @@ from .engine.goals import MONTHLY_METRICS
 from .goal_board import invest_hint
 from .models.month import Month
 from .services.cash_projection import cash_projection, projection_account
+from .services.projects import payments_to_confirm
 from .services.trips import balance_sheet_day, through_accounts
 from .services.trips import covered as covers
 from .ui.overview_model import format_chf
@@ -39,6 +40,7 @@ class Step:
     detail: str
     screen: str | None  # the screen where it is done (a page label)
     ticked: bool = False
+    tab: str | None = None  # the Finance screen's tab
 
 
 def ticks_key(month: Month) -> str:
@@ -423,6 +425,23 @@ def _cash_step(repository: Repository, month: Month, today: date) -> Step | None
     )
 
 
+def _projects(repository: Repository, today: date) -> Step | None:
+    """The decided projects' payments whose date has passed; no step without one."""
+    late = payments_to_confirm(repository, today)
+    if not late:
+        return None
+    names = _names(sorted({project.name for project, _ in late}))
+    return Step(
+        "projects",
+        "Projects: confirm the payments",
+        TODO,
+        f"{len(late)} payment(s) with a past date not ticked ({names}). Tick them, or change "
+        "their amount or date.",
+        "Finance",
+        tab="Projects",
+    )
+
+
 def _plan_next_year(repository: Repository, month: Month) -> Step | None:
     """December: next year's goals entered and planned before 1 January."""
     if month.number != 12:
@@ -485,6 +504,7 @@ def month_checklist(repository: Repository, month: Month, today: date | None = N
             "that did not move.",
             "Cash flow",
         ),
+        _projects(repository, day),
         _cash(repository, month, day),
         Step(
             "goals",
@@ -502,6 +522,6 @@ def month_checklist(repository: Repository, month: Month, today: date | None = N
         if step is None:
             continue
         if step.key in ticked:
-            step = Step(step.key, step.title, DONE, step.detail, step.screen, ticked=True)
+            step = replace(step, status=DONE, ticked=True)
         found.append(step)
     return found

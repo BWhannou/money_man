@@ -58,6 +58,8 @@ class PlannedFlow:
     estimated: bool = False  # the plan's amounts may still change
     number: int = 1  # this payment's place in its plan, from 1
     count: int = 1  # the plan's number of payments
+    project_id: str | None = None  # the project it comes from (engine/projects.py)
+    paid: bool = False  # ticked in its project
 
     @property
     def signed_minor(self) -> int:

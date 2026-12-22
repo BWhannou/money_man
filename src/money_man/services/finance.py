@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from ..data.repository import Repository
+from ..engine.projects import Payment, Project
 from ..engine.real_estate import Operation
 from .budget import BudgetView, budget_view
 from .freedom import FreedomView, freedom_view
@@ -22,6 +23,7 @@ class FinanceViews:
     risk: RiskView | None
     tax: TaxView | None
     loan: Operation | None  # the holding with its loan
+    projects: tuple[tuple[Project, tuple[Payment, ...]], ...]
 
 
 def finance_views(repository: Repository, today: date | None = None) -> FinanceViews:
@@ -34,4 +36,5 @@ def finance_views(repository: Repository, today: date | None = None) -> FinanceV
         risk_view(repository),
         tax_view(repository),
         financed(repository, today),
+        tuple((p, tuple(repository.project_payments(p.id))) for p in repository.projects()),
     )

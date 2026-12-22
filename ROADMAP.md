@@ -730,11 +730,11 @@ stay as they are. Returns are the Forecast scenarios' fixed returns per asset cl
   For each: the effect after tax, how long the money is locked, the risk, the effect on
   the Financial Freedom date. No recommendation. Needs: the loan's conditions. Depends on
   slices 2, 4 and 6.
-- [ ] **Slice 8 - Big projects.** A project as a Forecast scenario, the house purchase
-  first: price, down payment (own funds, pension fund money, 3a), mortgage; the effect on
-  net worth, cash and debt, and the banks' affordability test (cost at most a third of
-  income at the 5 % rate the banks use for it). Needs: the project, if real. Depends on
-  slice 2.
+- [x] **Slice 8 - Big projects** (2026-12-22). The Projects tab: spending with a payment plan
+  free to change and a Paid tick, read by the Cash projection, the budget and the Forecast
+  once decided; a home purchase with the own money, the banks' affordability test and the
+  effect on net worth and the Freedom date. Later: deciding a home purchase (the forecast
+  with the home and its mortgage), the tax on pension money withdrawn.
 - [ ] **Slice 9 - Protection.** What the disability, death and liability insurance cover,
   and the gaps (typed in, kept current). Needs: the policies.
   Received 2026-12-21: the household (liability) and motorcycle policies; details kept
@@ -949,7 +949,7 @@ by value:
 
 ## 14. Next Step
 
-v1 is complete with Phase 5. Next: use it monthly; features and the code health items of
-§11 first; then Phase 5d (the finance department: decision support, chosen first on
-2026-12-20; slices 1 to 3 done, slice 4, returns and costs, next), Phase 5c (phone-friendly
+v1 is complete with Phase 5. Next: use it monthly; the code health items of §11; then the end
+of Phase 5d (the finance department: slices 1 to 8 done; slice 9, protection, next, then
+slice 10, bringing it together), Phase 5c (phone-friendly
 layout), Phase 6 (stochastic forecasting) and Phase 6b (methodology department).

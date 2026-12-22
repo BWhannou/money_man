@@ -1,10 +1,12 @@
 """The Finance screen's first tab, under the actions: one line per tab with its key figure
 (docs/finance.md). A click opens the tab."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from datetime import date
 
 import flet as ft
 
+from ..engine.projects import CONSIDERING, DECIDED, Payment, Project
 from ..engine.real_estate import Operation
 from ..services.budget import BudgetView, total
 from ..services.finance import FinanceViews
@@ -100,6 +102,20 @@ def loan_line(op: Operation | None) -> Line:
     return f"{money(currency, op.loan_status.balance)} to repay", detail, None
 
 
+def projects_line(projects: Sequence[tuple[Project, tuple[Payment, ...]]]) -> Line:
+    decided = [(p, lines) for p, lines in projects if p.status == DECIDED]
+    considered = sum(1 for p, _ in projects if p.status == CONSIDERING)
+    if not decided:
+        return "–", f"{considered} being considered" if considered else "none yet", None
+    lines = [x for _, found in decided for x in found]
+    late = sum(1 for x in lines if x.to_confirm(date.today()))
+    left = sum(x.amount_minor for x in lines if not x.paid)
+    names = ", ".join(p.name for p, _ in decided)
+    if late:
+        return f"{chf(left)} left to pay", f"{late} payment(s) to confirm", FALL
+    return f"{chf(left)} left to pay", names, None
+
+
 def summary_table(views: FinanceViews, open_tab: Callable[[str], None]) -> list[ft.Control]:
     lines = {
         "Freedom": freedom_line(views.freedom),
@@ -108,6 +124,7 @@ def summary_table(views: FinanceViews, open_tab: Callable[[str], None]) -> list[
         "Risk": risk_line(views.risk),
         "Tax": tax_line(views.tax),
         "Next franc": loan_line(views.loan),
+        "Projects": projects_line(views.projects),
     }
     titles = ("Topic", "Today", "")
     found: list[ft.Control] = [

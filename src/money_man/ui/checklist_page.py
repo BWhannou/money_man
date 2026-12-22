@@ -22,6 +22,7 @@ from ..checklist import (
 from ..models.month import Month
 from .cash_flow_view import pick_payslips
 from .equity_page import pick_export
+from .finance_page import go_to
 from .overview import GRID, TEXT_PRIMARY, TEXT_SECONDARY
 from .pillar3a_dialog import pick_pillar3a_lists
 from .shell import AppContext, dropdown, heading, note
@@ -117,12 +118,12 @@ def _row(ctx: AppContext, month: str, number: int, step: Step) -> ft.Control:
         )
     labels = [p[0] for p in ctx.pages]
     if step.screen in labels:
-        index = labels.index(step.screen)
+        screen, tab = step.screen, step.tab
         actions.append(
             ft.TextButton(
                 content=f"Open {step.screen}",
                 icon=ft.Icons.ARROW_FORWARD,
-                on_click=lambda _, i=index: ctx.show(i),
+                on_click=lambda _: go_to(ctx, screen, tab),
             )
         )
     return ft.Container(

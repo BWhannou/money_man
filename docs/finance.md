@@ -5,7 +5,7 @@ record, check and explain; the Finance screen says what to do now and, slice by 
 whether the year is on track.
 
 It is split in **tabs**, like the Investments screen: Summary first, then Freedom, Budget,
-Returns, Risk, Tax and Next franc. Only the open tab is computed. **Summary** holds the actions and,
+Returns, Risk, Tax, Next franc and Projects. Only the open tab is computed. **Summary** holds the actions and,
 below, one line per tab with its key figure, green or red when there is a target or a limit
 to judge it by; a click opens the tab. Both read the same views (`services/finance.py`,
 `ui/summary_view.py`), computed once. An action done on this screen opens its
@@ -234,3 +234,44 @@ nothing is recommended. Code: `engine/next_franc.py`, `services/next_franc.py`,
 ## Coming next
 
 The other tabs (big projects, protection...) with the next slices.
+
+## Projects
+
+The big spending the user chooses. A project is **being considered** (counted nowhere, only
+its effect is shown), **decided** (its payments count in the Cash projection, the budget and
+the Forecast) or **dropped** (what was paid still counts, the rest no longer does).
+
+**Spending.** Any number of payments, each with its date, amount, note and a **Paid** tick;
+the total is their sum, compared with an optional budget. A quick fill adds equal payments;
+"Change the ones left" moves what is not paid by some months, or spreads it over another
+number of payments. "Paid so far" counts the ticks only. A decided project's payment whose
+date has passed without a tick is "to confirm", here and in the monthly checklist (a
+reminder, never a block); it no longer counts in the projections, like any past payment. A
+payment still to come cannot be ticked: change its date first. The effect compares the
+Baseline net worth at the end of the Freedom target year and the lowest cash balance of the
+next 12 months, without and with the payments.
+
+Each payment is stored once, as a planned flow with its `project_id` (schema 028). The Cash
+projection shows a project's payments and does not change them; its menu "Make it a project"
+moves a plan there with the same dates and amounts (past payments are ticked).
+
+**Home purchase.** Only considered for now. All the figures are typed and can be changed:
+
+- own money needed = price x (down payment + purchase costs); 20 % and 5 % to start with;
+- the accounts ticked bring it in order, the pension fund at most the down payment less 10 %
+  of the price, and none of the costs;
+- the banks' test = (mortgage x 5 % + price x 1 % + the yearly repayment that brings the
+  mortgage to two thirds of the price in 15 years) / gross income, limit one third. Usual
+  figures: each bank has its own;
+- net worth effect = - the costs - the growth the own money no longer earns + the home's own
+  growth + each year (the rent - the interest - the upkeep), at the mortgage rate typed. The
+  interest is taken on the whole mortgage;
+- Freedom takes the own money out of today's balances and keeps the spending as it is.
+
+Not counted: the tax on pension money withdrawn, the home's own taxes. Checked 2026-12-22: the
+transfer tax in Vaud is usually 3.3 % (canton 2.2 %, commune 1.1 % at most; vd.ch), to which
+the notary and the land register are added; a pension fund withdrawal is at least CHF 20'000,
+once every 5 years, for the main home (bsv.admin.ch).
+
+Code: `engine/projects.py`, `data/project_store.py`, `services/projects.py`,
+`ui/projects_view.py`.

@@ -1397,7 +1397,16 @@ def test_finance_screen_has_a_tab_per_slice(app, monkeypatch) -> None:
     context.show(view("Finance"))
     tabs = next(c for c in walk(context.body) if isinstance(c, ft.Tabs))
     names = [t.label for t in tabs.content.tabs]
-    assert names == ["Summary", "Freedom", "Budget", "Returns", "Risk", "Tax", "Next franc"]
+    assert names == [
+        "Summary",
+        "Freedom",
+        "Budget",
+        "Returns",
+        "Risk",
+        "Tax",
+        "Next franc",
+        "Projects",
+    ]
     for index, name in enumerate(names):  # every tab opens, and only its own section shows
         tabs.selected_index = index
         tabs.on_change(type("E", (), {"control": tabs, "data": str(index)})())

@@ -195,7 +195,10 @@ SCPI loan schedule: see [monthly_routine.md](monthly_routine.md).
 or refund, an expected expense): `flow_date`, `label`, `amount_minor` (positive),
 `direction` (`inflow`, `outflow`). Schema 021: `plan_id`, shared by the payments of one plan
 of instalments (a one-off is a plan of one; older rows got their own id), and `estimated`
-(0/1, the plan's amounts may change: "(est.)" in the projection). Setting
+(0/1, the plan's amounts may change: "(est.)" in the projection). Schema 028: `project_id`
+(the project it belongs to, else empty), `note` and `paid` (0/1, ticked by the user).
+`projects`: `name`, `kind` (`spending`, `home`), `status` (`considering`, `decided`,
+`dropped`), `budget_minor` (optional) and `home` (a home purchase's figures, JSON). Setting
 `cash_projection.account_id`: the account
 projected (default: the first active cash account). Setting `cash_projection.loan_account_id`: the account paying the
 SCPI loan, projected for its top-ups (none: the loan is left out).
