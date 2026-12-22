@@ -217,7 +217,7 @@ def notes(view: BudgetView) -> list[ft.Control]:
                 if trips.months_known
                 else "not counted yet"
             )
-            lines.append(f"Trips: {until} (both UBS statements and a balance sheet are needed).")
+            lines.append(f"Trips: {until} (a balance sheet is needed each month).")
     else:
         lines.append("No month to compare yet: a month counts once its card statements are in.")
     lines.append(

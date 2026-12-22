@@ -111,11 +111,12 @@ No Revolut statement is imported. The trips are what is missing between two bala
 - **Accounts:** the one paying the SCPI loan (Cash projection) and those named Revolut or
   Boursorama. A balance sheet where one of them was only carried over is skipped.
 - **Sources:** top-ups from the card statements, Wise and the money back from the UBS cash
-  account statement, both needed up to the balance sheet (otherwise the month is left out
-  and the screen says which file is missing), the loan from its
+  account statement, both needed up to the balance sheet, the loan from its
   schedule, the distributions as recorded.
 - **Other money in:** a transfer from an investment (such as a crowdfunding repayment) must
   be recorded on Transfers, otherwise it lowers the trips.
+- **A statement missing or too old** does not hide the figure: what it lacks counts as 0, and
+  the screen warns, naming the file (decided 2026-12-22). Importing it corrects the month.
 - **A negative month** is possible: the balances are typed by hand and some money arrives
   unseen. It is kept, so that the year adds up. Code: `services/trips.py`.
 

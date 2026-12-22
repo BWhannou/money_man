@@ -102,8 +102,9 @@ def balance_sheet_day(repository: Repository, month: Month) -> date | None:
 
 
 def missing_for(repository: Repository, month: Month) -> str | None:
-    """Why ``month``'s trips cannot be computed; None when they can, or when the user does not
-    follow them (no such account, or no cash account statement up to then)."""
+    """What to warn about ``month``'s trips: not computed without a balance sheet, estimated
+    without all the data when a statement stops too early. None when all is there, or when the
+    user does not follow them (no such account, or no cash account statement up to then)."""
     statements = repository.ubs_account_periods()
     if (
         not statements
@@ -113,7 +114,7 @@ def missing_for(repository: Repository, month: Month) -> str | None:
         return None
     day = balance_sheet_day(repository, month)
     if day is None:
-        return "no balance sheet with Boursorama and Revolut updated in the month"
+        return "not computed: no balance sheet with Boursorama and Revolut updated in the month"
     late = []
     if not covered(statements, month.first_day, day):
         end = max(end for _, end in statements)
@@ -123,29 +124,32 @@ def missing_for(repository: Repository, month: Month) -> str | None:
             else "the UBS cash account statements leave days out"
         )
     late += [f"the {name} statement stops on {end}" for name, end in _late_cards(repository, day)]
-    return f"{' and '.join(late)}, before the balance sheet of {day}" if late else None
+    if not late:
+        return None
+    return (
+        f"estimated without all the data: {' and '.join(late)}, before the balance sheet of {day}"
+    )
 
 
 def trip_periods(repository: Repository, month: Month) -> list[TripPeriod]:
-    """The periods ending in ``month`` that the UBS cash account statements cover (they have
-    the Wise payments and the money back) and that the cards paying into Revolut reach.
-    Without a Boursorama or Revolut account: the month."""
+    """The periods ending in ``month``, from the first UBS cash account statement on (it has
+    the Wise payments and the money back). A statement that stops too early does not hide the
+    estimate: what it lacks counts as 0, and ``missing_for`` warns. Without a Boursorama or
+    Revolut account: the month, when the statements cover it."""
     accounts = through_accounts(repository)
+    statements = repository.ubs_account_periods()
+    if not statements:
+        return []
     if accounts:
         sheets = _balances(repository, accounts)
         spans = [
             (start, end, after - before)
             for (start, before), (end, after) in zip(sheets, sheets[1:], strict=False)
-            if end in month
+            if end in month and start + timedelta(days=1) >= min(first for first, _ in statements)
         ]
     else:
-        spans = [(month.first_day - timedelta(days=1), month.last_day, 0)]
-    statements = repository.ubs_account_periods()
-    spans = [
-        s
-        for s in spans
-        if covered(statements, s[0] + timedelta(days=1), s[1]) and not _late_cards(repository, s[1])
-    ]
+        whole = covered(statements, month.first_day, month.last_day)
+        spans = [(month.first_day - timedelta(days=1), month.last_day, 0)] if whole else []
     if not spans:
         return []
     moves = repository.revolut_and_wise()

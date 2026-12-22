@@ -66,23 +66,24 @@ def test_a_month_is_the_balance_sheet_period_ending_in_it(repo) -> None:
     assert month_inputs(repository, JUNE).trips_minor == 170_00
     assert month_inputs(repository, JULY).trips_minor == 0  # no balance sheet in July yet
     assert missing_for(repository, JULY) == (
-        "no balance sheet with Boursorama and Revolut updated in the month"
+        "not computed: no balance sheet with Boursorama and Revolut updated in the month"
     )
     assert missing_for(repository, Month(2026, 4)) is None  # before the first statement
     # July: 70 sent - 100 loan + 60 left the account = 30.
     repository.set_balance(date(2026, 7, 20), ids["Revolut current"], 30_00)
     assert month_inputs(repository, JULY).trips_minor == 30_00
-    # A period the UBS account statement does not cover to its end is left out.
+    # August: no statement reaches it, so nothing was sent or came back as far as the app
+    # knows: 30 left the account - 100 loan = -70, shown with a warning.
     repository.set_balance(date(2026, 8, 20), ids["Revolut current"], 0)
-    assert trip_periods(repository, Month(2026, 8)) == []
+    assert month_inputs(repository, Month(2026, 8)).trips_minor == -70_00
     assert missing_for(repository, Month(2026, 8)) == (
-        "the UBS cash account statement stops on 2026-07-31 and the UBS card statement stops "
-        "on 2026-07-25, before the balance sheet of 2026-08-20"
+        "estimated without all the data: the UBS cash account statement stops on 2026-07-31 "
+        "and the UBS card statement stops on 2026-07-25, before the balance sheet of 2026-08-20"
     )
     assert missing_for(repository, JULY) is None
 
 
-def test_a_card_statement_too_old_blocks_the_trips_and_the_checklist_asks_for_it(repo) -> None:
+def test_a_card_statement_too_old_warns_and_the_checklist_asks_for_it(repo) -> None:
     repository, ids = repo
     repository.set_balance(date(2026, 6, 19), ids["Revolut current"], 0)
     repository.set_balance(date(2026, 7, 28), ids["Revolut current"], 0)
@@ -91,16 +92,17 @@ def test_a_card_statement_too_old_blocks_the_trips_and_the_checklist_asks_for_it
         return {s.key: s for s in month_checklist(repository, JULY, date(2026, 7, 30))}
 
     # The card stops on 25 July, the cash account on 31 July: only the card is late.
-    assert trip_periods(repository, JULY) == []
+    assert len(trip_periods(repository, JULY)) == 1  # still estimated
     assert missing_for(repository, JULY) == (
-        "the UBS card statement stops on 2026-07-25, before the balance sheet of 2026-07-28"
+        "estimated without all the data: the UBS card statement stops on 2026-07-25, before "
+        "the balance sheet of 2026-07-28"
     )
     assert steps()["account"].status == DONE and steps()["card"].status == TODO
     assert "up to the balance sheet of 2026-07-28" in steps()["card"].detail
     more = Statement("card2.csv", "ubs_card", [])
     more.covered = (date(2026, 7, 26), date(2026, 7, 29))
     repository.commit_statement(ids["UBS card"], more)
-    assert len(trip_periods(repository, JULY)) == 1 and steps()["card"].status == DONE
+    assert missing_for(repository, JULY) is None and steps()["card"].status == DONE
     # The cash account's files are listed on Transactions, not counted as covering its flows.
     formats = {b.source_format for b in repository.list_import_batches(cash_account=True)}
     assert formats == {"ubs_card", "ubs_account"}

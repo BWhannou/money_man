@@ -25,7 +25,7 @@ from ..models.money import round_to_minor
 from ..models.month import Month
 from .cash_flow import cash_flow_months, month_inputs
 from .forecast import forecast_inputs
-from .trips import missing_for, trip_periods
+from .trips import trip_periods
 
 TRIPS = "trips"
 UNCATEGORIZED = "Uncategorized spending"
@@ -162,7 +162,7 @@ def _complete_months(
 def _trip_months(repository: Repository, months: list[Month]) -> int:
     """How many of the complete months have their trips, from January."""
     for i, month in enumerate(months):
-        if missing_for(repository, month) or not trip_periods(repository, month):
+        if not trip_periods(repository, month):
             return i
     return len(months)
 

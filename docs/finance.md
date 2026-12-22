@@ -94,7 +94,7 @@ December 2027, for 2027).
   once the year has started. Uncategorized spending joins "Other".
 - **A month counts** when it is over and every card's statements reach its last day (a
   purchase on or after it). The screen says which statement stops the count. The trips also
-  need their two statements and a balance sheet (docs/cash_flow.md), so they may stop earlier.
+  need a balance sheet in each month (docs/cash_flow.md), so they may stop earlier.
 - **Budget to date:** fixed and one-off amounts in the month they are due, adjustable ones
   spread evenly.
 - **Landing** = spent + the budget of the months left. **Left** = budget - spent.

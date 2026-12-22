@@ -262,7 +262,7 @@ class CashFlowView:
     granted_year: Granted | None = None
     month_check: SavingCheck | None = None  # the statement's saving against the balance sheets
     year_check: SavingCheck | None = None
-    trips_missing: tuple[tuple[Month, str], ...] = ()  # the months without trips, and why
+    trips_missing: tuple[tuple[Month, str], ...] = ()  # a warning per month: see missing_for
 
     @property
     def incomplete(self) -> bool:
