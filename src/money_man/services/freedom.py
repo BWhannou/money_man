@@ -21,6 +21,7 @@ SETTINGS_KEY = "freedom.settings"
 SCENARIOS = (PESSIMISTIC, BASELINE, OPTIMISTIC)
 GROUPS = ("Retirement Accounts", "Family Accounts")
 MANDATORY_SOURCES = ("payslips", "employer")  # the pension contributions of the payslip
+ORDERS = "standing orders"
 TARGET_YEARS = 7  # the default target: the end of the year 7 years from now
 
 
@@ -121,6 +122,16 @@ def money_in(repository: Repository, today: date) -> dict[str, tuple[int, int]]:
                     mandatory += amount
         found[account_id] = (total, mandatory)
     return found
+
+
+def standing_orders(repository: Repository, today: date) -> dict[str, int]:
+    """Per account: what the standing orders paid in over the last 12 complete months."""
+    first, last = last_twelve_months(today)
+    start, end = first.first_day, last.last_day
+    return {
+        account_id: sum(a for day, a, s in items if s == ORDERS and start <= day <= end)
+        for account_id, items in recorded_money_in(repository, start, end).items()
+    }
 
 
 def freedom_view(repository: Repository, today: date | None = None) -> FreedomView | None:

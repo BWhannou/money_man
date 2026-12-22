@@ -43,7 +43,8 @@ Each month after the latest balance sheet, in this order:
 2. salary: the latest net pay (the usual one if the latest payslip is the bonus month); the
    bonus (the month furthest above the median of the last 12 payslips, at least 10 %
    above) in its month; the payslip's pension contribution into pillar 2 and equity-plan
-   contribution into the employee-equity account (medians of the last 12 payslips); the
+   contribution into the employee-equity account (the same payslip's as the net pay, so that
+   a changed contribution counts once; medians when it is the bonus month); the
    employer's pension contribution into pillar 2 (setting `forecast.employer_pension_minor`,
    from the pension fund's insurance certificate: monthly old-age credit less the
    employee's contribution; edited on the Forecast screen);

@@ -70,13 +70,20 @@ def forecast_inputs(repository: Repository, today: date | None = None) -> Foreca
 
     slips = sorted(repository.payslips(), key=lambda s: s.month)
     recent = slips[-12:]
-    pays = [Pay(Month.of(s.month), s.pay_date, s.net_pay_minor) for s in recent]
+    pays = [Pay(Month.of(s.month), s.pay_date, s.net_pay_minor, s.tax_minor) for s in recent]
     bonus = find_bonus(pays)
-    salary = 0
+    # The net pay and the contributions taken from it come from the same payslip: a higher
+    # contribution to the share plan lowers the net pay by as much. The bonus month is not
+    # usual: the medians then.
+    salary = pension = shares = 0
     if recent:
         last = recent[-1]
-        is_bonus = bonus is not None and last.month.month == bonus.month_number
-        salary = bonus.usual_minor if bonus and is_bonus else last.net_pay_minor
+        if bonus is not None and last.month.month == bonus.month_number:
+            salary = bonus.usual_minor
+            pension = _median([s.pension_minor for s in recent])
+            shares = _median([s.equity_minor for s in recent])
+        else:
+            salary, pension, shares = last.net_pay_minor, last.pension_minor, last.equity_minor
     pension_account = next((a.id for a in accounts if a.method == "pension_2"), None)
     equity_account = repository.equity_account_id()
 
@@ -118,10 +125,10 @@ def forecast_inputs(repository: Repository, today: date | None = None) -> Foreca
         cash_account_id=projection_account(repository),
         salary_minor=salary,
         bonus=(bonus.month_number, bonus.extra_minor) if bonus else None,
-        pension_minor=_median([s.pension_minor for s in recent]),
+        pension_minor=pension,
         employer_pension_minor=employer_pension_minor(repository),
         pension_account_id=pension_account,
-        equity_minor=_median([s.equity_minor for s in recent]),
+        equity_minor=shares,
         equity_account_id=equity_account if equity_account in known else None,
         fixed_costs=repository.fixed_costs(),
         card_minor=card_minor,

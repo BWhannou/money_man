@@ -78,6 +78,7 @@ class Pay:
     month: Month
     pay_date: date | None
     net_pay_minor: int
+    tax_minor: int = 0  # income tax withheld
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,7 @@ class Bonus:
     month_number: int  # 1-12
     extra_minor: int
     usual_minor: int
+    before_tax: bool = False  # the income tax is paid apart, not withheld any more
 
 
 @dataclass(frozen=True)
@@ -155,16 +157,20 @@ def paid_on(day: date) -> date:
 
 def find_bonus(pays: Sequence[Pay]) -> Bonus | None:
     """Of the last 12 payslips, the month furthest above the median net pay, if at least
-    ``BONUS_THRESHOLD`` above it."""
+    ``BONUS_THRESHOLD`` above it. When the latest one has no income tax withheld (ordinary
+    taxation: the tax is a cost of its own), the older ones count before their tax:
+    otherwise the bonus would be taxed twice."""
     recent = sorted(pays, key=lambda p: p.month)[-12:]
     if len(recent) < 3:
         return None
-    usual = round(statistics.median(p.net_pay_minor for p in recent))
-    top = max(recent, key=lambda p: p.net_pay_minor)
-    extra = top.net_pay_minor - usual
+    before_tax = recent[-1].tax_minor == 0 and any(p.tax_minor for p in recent)
+    paid = {p.month: p.net_pay_minor + (p.tax_minor if before_tax else 0) for p in recent}
+    usual = round(statistics.median(paid.values()))
+    top = max(paid, key=lambda m: paid[m])
+    extra = paid[top] - usual
     if usual <= 0 or extra < BONUS_THRESHOLD * usual:
         return None
-    return Bonus(top.month.number, extra, usual)
+    return Bonus(top.number, extra, usual, before_tax)
 
 
 def card_average(card_by_month: Mapping[Month, int], running_month: Month) -> int:
@@ -215,9 +221,8 @@ def project(
                 continue
             flows.append(Flow(day, "Salary (net pay)", regular, "salary", estimated=True))
             if bonus is not None and month.number == bonus.month_number:
-                flows.append(
-                    Flow(day, "Bonus (as last year, net)", bonus.extra_minor, "bonus", True)
-                )
+                label = f"Bonus (as last year, {'before tax' if bonus.before_tax else 'net'})"
+                flows.append(Flow(day, label, bonus.extra_minor, "bonus", True))
 
     # Fixed costs.
     for cost in fixed_costs:

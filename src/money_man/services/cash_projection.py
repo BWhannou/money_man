@@ -90,7 +90,10 @@ def cash_projection(
         if loan_account and loan_account != account_id
         else None
     )
-    pays = [Pay(Month.of(s.month), s.pay_date, s.net_pay_minor) for s in repository.payslips()]
+    pays = [
+        Pay(Month.of(s.month), s.pay_date, s.net_pay_minor, s.tax_minor)
+        for s in repository.payslips()
+    ]
     return project(
         start[0],
         start[1],

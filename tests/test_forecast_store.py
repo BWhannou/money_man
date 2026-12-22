@@ -1,6 +1,7 @@
 """Forecast storage, goals import, the service and the screen (docs/forecast.md); invented
 figures."""
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -59,6 +60,22 @@ def _setup(repo: Repository) -> dict[str, str]:
     repo.add_fixed_cost("Rent", "spending", "Housing", 2000_00, "monthly", Month(2025, 1))
     repo.add_fixed_cost("3a", "saving", None, 600_00, "monthly", Month(2025, 1), None, 1, ids["p3"])
     return ids
+
+
+def test_the_net_pay_and_its_contributions_come_from_the_same_payslip(repo: Repository) -> None:
+    _setup(repo)
+    december = replace(
+        _slip("2026-12", 5700_00), gross_minor=8000_00, equity_minor=600_00
+    )  # 300 more to the shares
+    repo.commit_payslips([december])
+    inputs = forecast_inputs(repo, today=date(2026, 12, 28))
+    assert inputs is not None
+    assert (inputs.salary_minor, inputs.equity_minor) == (5700_00, 600_00)
+    # The bonus month as the latest payslip is not usual: the medians.
+    bonus = replace(_slip("2027-02", 9000_00), gross_minor=12700_00, equity_minor=2000_00)
+    repo.commit_payslips([_slip("2027-01", 6000_00), bonus])
+    inputs = forecast_inputs(repo, today=date(2027, 2, 27))
+    assert inputs is not None and (inputs.salary_minor, inputs.equity_minor) == (6000_00, 300_00)
 
 
 def test_valuation_scenarios_and_goals_storage(repo: Repository) -> None:

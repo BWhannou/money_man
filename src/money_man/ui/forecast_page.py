@@ -667,8 +667,7 @@ def _inputs_note(inputs: ForecastInputs) -> str:
         parts.append(f"bonus {format_chf(inputs.bonus[1])} in month {inputs.bonus[0]}")
     parts += [
         f"pension contribution {format_chf(inputs.pension_minor)} and equity-plan "
-        f"contribution {format_chf(inputs.equity_minor)} a month (median of the last 12 "
-        "payslips)",
+        f"contribution {format_chf(inputs.equity_minor)} a month (latest payslip)",
         f"the employer's pension contribution {format_chf(inputs.employer_pension_minor)} a "
         "month (pension fund certificate)",
         f"card spending {format_chf(inputs.card_minor)} a month (last 3 complete months)",

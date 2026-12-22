@@ -17,8 +17,8 @@ francs.
 Pure: amounts in centimes in and out, floats only inside the compounding.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date
 
 DAYS_PER_YEAR = 365.25
@@ -53,6 +53,8 @@ class FreedomInputs:
     salary_growth: float
     holdings: Sequence[Holding]
     count_mandatory: bool = True  # the mandatory contributions go on after Freedom
+    # Per year, the money into each account, when it is known better than today's pace.
+    money_in: Mapping[int, Sequence[float]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -159,6 +161,29 @@ def paces(holdings: Sequence[Holding]) -> list[float]:
     return pace
 
 
+def share_out(
+    holdings: Sequence[Holding], total: float, orders: Sequence[int], raised: float = 1.0
+) -> list[float]:
+    """A year's money in over the accounts: the mandatory contributions (raised with the
+    salary), then the standing orders, then the rest as today's pace splits it. Too little
+    money lowers the orders; the mandatory contributions stay."""
+    found = [h.mandatory_minor * raised for h in holdings]
+    left = max(total - sum(found), 0.0)
+    asked = float(sum(orders))
+    if asked:
+        part = min(1.0, left / asked)
+        found = [f + o * part for f, o in zip(found, orders, strict=True)]
+        left -= asked * part
+    weights = [
+        max(p - h.mandatory_minor - o, 0.0)
+        for p, h, o in zip(paces(holdings), holdings, orders, strict=True)
+    ]
+    if not sum(weights):  # nothing went in freely last year: like the balances
+        weights = [0.0 if h.mandatory_minor else float(max(h.value_minor, 0)) for h in holdings]
+    whole = sum(weights)
+    return [f + (left * w / whole if whole else 0.0) for f, w in zip(found, weights, strict=True)]
+
+
 def _project(inputs: FreedomInputs) -> list[tuple[date, list[float]]]:
     """The counted accounts on each day at today's pace."""
     pace = paces(inputs.holdings)
@@ -168,9 +193,11 @@ def _project(inputs: FreedomInputs) -> list[tuple[date, list[float]]]:
     for start, end in zip(days, days[1:], strict=False):
         length = years_between(start, end)
         raise_ = (1 + inputs.salary_growth) ** years_between(inputs.today, start)
+        known = inputs.money_in.get(end.year)
+        added = [p * raise_ for p in pace] if known is None else known
         values = [
-            v * (1 + h.rate) ** length + p * raise_ * length
-            for v, h, p in zip(values, inputs.holdings, pace, strict=True)
+            v * (1 + h.rate) ** length + a * length
+            for v, h, a in zip(values, inputs.holdings, added, strict=True)
         ]
         found.append((end, values))
     return found

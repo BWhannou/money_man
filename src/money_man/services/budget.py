@@ -18,6 +18,7 @@ from ..engine.budget_plan import (
     in_months,
 )
 from ..engine.cash_flow_statement import PeriodInputs, add, statement
+from ..engine.cash_projection import PlannedFlow
 from ..engine.fixed_costs import SPENDING, TAX
 from ..engine.forecast import BASELINE, forecast, scenario
 from ..engine.loan import schedule
@@ -62,6 +63,11 @@ def total(lines: list[BudgetLine], name: str = "Total", kind: str = "total") -> 
         to_date_minor=sum(x.to_date_minor for x in lines),
         spent_minor=sum(x.spent_minor for x in lines),
     )
+
+
+def is_one_off(flow: PlannedFlow) -> bool:
+    """A planned payment that is spending: a tax bill is taken from the income."""
+    return flow.direction == "outflow" and "tax" not in flow.label.lower().split()
 
 
 def budget_year(today: date) -> int:
@@ -279,11 +285,9 @@ def budget_view(
 
     plans: dict[str, list[int]] = {}
     for flow in repository.planned_flows():
-        # A tax bill is taken from the income, not spent.
-        if flow.direction == "outflow" and flow.flow_date.year == year:
-            if "tax" not in flow.label.lower().split():
-                by_month = plans.setdefault(flow.label, [0] * 12)
-                by_month[flow.flow_date.month - 1] += flow.amount_minor
+        if is_one_off(flow) and flow.flow_date.year == year:
+            by_month = plans.setdefault(flow.label, [0] * 12)
+            by_month[flow.flow_date.month - 1] += flow.amount_minor
     for label, by_month in plans.items():
         own_months(f"plan:{label}", label, ONE_OFF, None, by_month)
 

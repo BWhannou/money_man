@@ -728,6 +728,11 @@ def _assumptions(p: Projection) -> str:
     if p.bonus is not None:
         parts.append(
             f"Bonus: {format_chf(p.bonus.extra_minor)} over the usual net pay in month "
-            f"{p.bonus.month_number}, as last year."
+            f"{p.bonus.month_number}, as last year"
+            + (
+                " (before income tax, which is now a cost of its own)."
+                if p.bonus.before_tax
+                else "."
+            )
         )
     return " ".join(parts)

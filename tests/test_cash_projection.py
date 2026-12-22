@@ -1,5 +1,6 @@
 """Cash projection of the cash account (docs/cash_projection.md); invented figures."""
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -45,6 +46,18 @@ def test_bonus_found_and_dates_clipped() -> None:
     assert add_months(date(2026, 1, 31), 1) == date(2026, 2, 28)
     rent = FixedCost("r", "Rent", "spending", "Housing", 1000_00, "monthly", M("2026-01"), None, 31)
     assert rent.pay_date(M("2027-02")) == date(2027, 2, 28)
+
+
+def test_the_bonus_is_not_taxed_twice() -> None:
+    # 500 withheld a month, 1'500 in February. Withheld again next year: 3'000 net. The
+    # latest payslip without it (the tax is a cost apart): 3'000 + 1'000 of tax on the bonus.
+    taxed = [replace(p, tax_minor=1500_00 if p.month.number == 2 else 500_00) for p in pays()]
+    bonus = find_bonus(taxed)
+    assert bonus is not None and bonus.extra_minor == 3000_00 and not bonus.before_tax
+    last = replace(taxed[-1], net_pay_minor=5500_00, tax_minor=0)
+    bonus = find_bonus([*taxed[:-1], last])
+    assert bonus is not None and bonus.before_tax
+    assert (bonus.extra_minor, bonus.usual_minor) == (4000_00, 5500_00)
 
 
 def test_card_average_uses_the_complete_months() -> None:

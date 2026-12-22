@@ -1,9 +1,12 @@
 """The Finance screen's budget (Phase 5d slice 3): hand-calculated cases, made-up data."""
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+import flet as ft
 import pytest
+from test_ui_headless import walk
 
 from money_man.data.database import Database
 from money_man.data.repository import Repository
@@ -130,6 +133,45 @@ def test_the_budget_is_decided_in_december(repo) -> None:
     assert not by_name(budget_view(repository, DECEMBER))["Shopping"].typed
     with pytest.raises(ValueError):
         save_amounts(repository, 2027, {ids["Shopping"]: -1})
+
+
+def test_freedom_with_the_budget(repo) -> None:
+    from money_man.data.payslip_import import Payslip
+    from money_man.services.freedom import FreedomSettings, freedom_view, save_settings
+    from money_man.services.freedom_budget import budget_freedom
+    from money_man.ui.freedom_view import budget_table, francs, signed, tiles
+
+    repository, _, _ = repo
+    cash = repository.create_account("Cash", AccountSide.ASSET, "cash", "X")
+    fund = repository.create_account("Fund", AccountSide.ASSET, "investment", "Family Accounts")
+    for account in (cash, fund):
+        repository.set_balance(date(2026, 11, 30), account, 10_000_00)
+    save_settings(repository, FreedomSettings(birth_date=date(1990, 3, 15), target_year=2033))
+    view = freedom_view(repository, DECEMBER)
+    assert view is not None and budget_freedom(repository, view, DECEMBER) is None  # no salary
+    slip = Payslip(date(2026, 11, 1), date(2026, 11, 20), 3000_00, net_pay_minor=3000_00)
+    repository.commit_payslips([replace(slip, source_ref="x")])
+    repository.add_planned_flow(date(2028, 1, 31), "Course", 2_000_00, "outflow")
+    view = freedom_view(repository, DECEMBER)
+    budget = budget_view(repository, DECEMBER)
+    assert view is not None and budget is not None and budget.leaves is not None
+    found = budget_freedom(repository, view, DECEMBER)
+    assert found is not None and (found.year, found.after) == (2027, 2029)
+    left = budget.leaves.income_minor - budget.leaves.spending_minor
+    assert found.money_in[2027] == left
+    # 2028: income and spending raised, without 2027's course (1'000), with its own (2'000).
+    base = view.baseline.inputs
+    assert base.salary_growth == base.inflation == pytest.approx(0.015)
+    assert found.money_in[2028] == pytest.approx((left + 1000_00) * 1.015 - 2000_00, abs=2)
+    assert found.money_in[2029] == pytest.approx((left + 1000_00) * 1.015**2, abs=2)
+    # Nothing went into the fund last year: the difference at the target is that money.
+    assert found.result.gap_minor > view.baseline.gap_minor
+
+    shown = [tiles(view, found), *budget_table(view, found)]
+    texts = [str(t.value) for c in shown for t in walk(c) if isinstance(t, ft.Text)]
+    assert "With the 2027 budget" in texts and francs(found.money_in[2027]) in texts
+    assert "The same in 2029, the planned payments over" in texts
+    assert signed(found.result.gap_minor) in texts
 
 
 def test_a_month_counts_once_its_card_statement_is_in(repo) -> None:

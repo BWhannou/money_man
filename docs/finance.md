@@ -75,6 +75,20 @@ Accounts").
    needed that day; "already" when today. *Gap* at the target date; when behind, *extra a
    year*: the same amount added each year to the target that closes it.
 
+**With the year's budget** (`services/freedom_budget.py`): the same calculation, the money in
+of each year from the budget's coming from the Budget tab instead of the last 12 months:
+
+- a year's money in = expected income - spending - the planned payments of that year - the
+  loan's repayments; from the budget's year on, income grows with the salary growth and
+  spending with the inflation (Baseline). Until that year, today's pace;
+- it goes to the mandatory contributions, then the standing orders of the last 12 months,
+  then to the other accounts as today's pace splits it;
+- it assumes that all of it is put in the counted accounts: money kept in cash or in a goal
+  account makes Freedom later.
+
+It is shown next to today's pace, which still sets the action and the Summary's line. Each
+has its own "needed": it depends on how the accounts are filled.
+
 The returns are each account's Forecast method and rate in each scenario (Pessimistic,
 Baseline, Optimistic); inflation and salary growth are the scenario's too. They are fixed
 assumptions until the methodology department (ROADMAP Phase 6b) models them.

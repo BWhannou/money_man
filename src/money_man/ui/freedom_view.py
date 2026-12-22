@@ -6,16 +6,18 @@ from typing import Any
 
 import flet as ft
 
-from ..engine.freedom import FreedomResult, years_between
+from ..data.repository import Repository
+from ..engine.freedom import FreedomResult, paces, years_between
 from ..services.freedom import (
     FreedomView,
     freedom_view,
     load_settings,
     save_settings,
 )
+from ..services.freedom_budget import BudgetFreedom, budget_freedom
 from .charts import line_chart
 from .forms import parse_amount, parse_date
-from .overview import tile
+from .overview import SERIES, tile
 from .shell import AppContext, note, other_action, subheading, text_field
 from .table_style import header_row, line_row, text_cell
 from .theme import FALL, OK, PUMPKIN, RISE, TEXT_SECONDARY
@@ -47,41 +49,58 @@ def reached_text(result: FreedomResult) -> str:
     return f"end {result.reached.year}"
 
 
-def tiles(view: FreedomView) -> ft.Control:
+def when_text(result: FreedomResult) -> str:
+    """How far from the target it is reached."""
+    target = result.inputs.target
+    if result.reached is None:
+        return "not before 65"
+    years = target.year - result.reached.year
+    if years == 0:
+        return f"on time (end {target.year})"
+    side = "before" if years > 0 else "after"
+    return f"{abs(years)} year{'s' if abs(years) != 1 else ''} {side} the target"
+
+
+def tiles(view: FreedomView, budget: BudgetFreedom | None) -> ft.Control:
     base = view.baseline
     today = base.today
     by_group: dict[str, int] = {}
     for _, group, value, _, _ in view.holdings:
         by_group[group] = by_group.get(group, 0) + value
-    groups = " · ".join(f"{g.split()[0]} {francs(v)}" for g, v in by_group.items())
+    first, *others = [f"{g.split()[0]} {francs(v)}" for g, v in by_group.items()] or [""]
     ahead = today.projected_minor - today.needed_minor
-    target = base.inputs.target
-    if base.reached is None:
-        when = "not before 65 at today's pace"
-    elif base.reached <= target:
-        years = target.year - base.reached.year
-        when = f"{years} year{'s' if years != 1 else ''} before the target" if years else "on time"
-        when += f" (end {target.year})"
-    else:
-        when = f"{base.reached.year - target.year} years after the target (end {target.year})"
-    return ft.Row(
-        [
-            tile("Counted accounts today", chf(today.projected_minor), groups, width=250),
+    width = 203 if budget else 250
+    boxes = [
+        tile(
+            "Counted accounts today", chf(today.projected_minor), first, " · ".join(others), width
+        ),
+        tile(
+            "Needed today (Baseline)",
+            chf(today.needed_minor),
+            f"{'ahead' if ahead >= 0 else 'short'} by {francs(abs(ahead))} today",
+            more="",
+            width=width,
+            border=OK if ahead >= 0 else FALL,
+        ),
+        tile("Reached at today's pace", reached_text(base), when_text(base), "", width, PUMPKIN),
+    ]
+    if budget:
+        boxes.append(
             tile(
-                "Needed today (Baseline)",
-                chf(today.needed_minor),
-                f"{'ahead' if ahead >= 0 else 'short'} by {francs(abs(ahead))} today",
-                width=250,
-                border=OK if ahead >= 0 else FALL,
-            ),
-            tile("Reached at today's pace", reached_text(base), when, width=250),
-        ],
-        spacing=12,
-        wrap=True,
-    )
+                f"With the {budget.year} budget",
+                reached_text(budget.result),
+                when_text(budget.result),
+                "",
+                width,
+                SERIES,
+            )
+        )
+    return ft.Row(boxes, spacing=12, wrap=True)
 
 
-def path_chart(result: FreedomResult) -> ft.Control:
+def path_chart(
+    result: FreedomResult, name: str = "At today's pace", colour: str = PUMPKIN
+) -> ft.Control:
     """x: the year ends are whole numbers (this year's end is 0), today a little before."""
     today = result.inputs.today
     points = [p for p in result.path if p.day <= result.inputs.target]
@@ -104,7 +123,7 @@ def path_chart(result: FreedomResult) -> ft.Control:
             ft.Container(
                 line_chart(
                     [
-                        ("At today's pace", projected, PUMPKIN, False),
+                        (name, projected, colour, False),
                         ("Needed", needed, NEEDED, True),
                     ],
                     labels,
@@ -116,8 +135,8 @@ def path_chart(result: FreedomResult) -> ft.Control:
             ),
             ft.Row(
                 [
-                    ft.Container(width=14, height=3, bgcolor=PUMPKIN),
-                    ft.Text("at today's pace", size=11, color=TEXT_SECONDARY),
+                    ft.Container(width=14, height=3, bgcolor=colour),
+                    ft.Text(name[0].lower() + name[1:], size=11, color=TEXT_SECONDARY),
                     ft.Container(width=14, height=3, bgcolor=NEEDED),
                     ft.Text("needed that day to coast (Baseline)", size=11, color=TEXT_SECONDARY),
                 ],
@@ -127,6 +146,99 @@ def path_chart(result: FreedomResult) -> ft.Control:
         width=WIDTH,
         spacing=4,
     )
+
+
+def charts(ctx: AppContext, view: FreedomView, budget: BudgetFreedom | None) -> list[ft.Control]:
+    """One chart at a time: the amount needed depends on how the accounts are filled, so
+    each path has its own."""
+    pace = path_chart(view.baseline)
+    if budget is None:
+        return [pace]
+    with_budget = path_chart(budget.result, f"With the {budget.year} budget", SERIES)
+    with_budget.visible = False
+
+    def switch(e: Any) -> None:
+        chosen = "budget" in e.control.selected
+        pace.visible, with_budget.visible = not chosen, chosen
+        ctx.page.update()
+
+    buttons = ft.SegmentedButton(
+        selected=["pace"],
+        segments=[
+            ft.Segment(value="pace", label="Today's pace"),
+            ft.Segment(value="budget", label=f"{budget.year} budget"),
+        ],
+        on_change=switch,
+        show_selected_icon=False,
+    )
+    return [buttons, pace, with_budget]
+
+
+def budget_table(view: FreedomView, budget: BudgetFreedom) -> list[ft.Control]:
+    """Today's pace and the budget side by side, in the Baseline."""
+    now, then = view.baseline, budget.result
+    year, target = budget.year, now.inputs.target.year
+    pace = sum(paces(now.inputs.holdings))
+
+    def raised(to: int) -> int:
+        return round(pace * (1 + now.inputs.salary_growth) ** (to - year))
+
+    rows: list[tuple[str, str, str]] = [
+        (f"Money into these accounts, {year}", francs(raised(year)), francs(budget.money_in[year]))
+    ]
+    if budget.after:
+        rows.append(
+            (
+                f"The same in {budget.after}, the planned payments over",
+                francs(raised(budget.after)),
+                francs(budget.money_in[budget.after]),
+            )
+        )
+    a, b = now.target, then.target
+    rows += [
+        (
+            f"Counted accounts, end {target}",
+            francs(a.projected_minor),
+            francs(b.projected_minor),
+        ),
+        (f"Needed, end {target}", francs(a.needed_minor), francs(b.needed_minor)),
+    ]
+    widths = (COLUMNS[0] + COLUMNS[1] + COLUMNS[2] + 80, 140, 140)
+
+    def cells(
+        texts: tuple[str, ...], colours: tuple[str | None, ...], bold: bool
+    ) -> list[ft.Control]:
+        return [
+            text_cell(t, w, right=i > 0, color=c, bold=bold)
+            for i, (t, w, c) in enumerate(zip(texts, widths, colours, strict=True))
+        ]
+
+    titles = ("Baseline", "Today's pace", f"{year} budget")
+    gaps = (now.gap_minor, then.gap_minor)
+    return [
+        header_row(
+            [
+                text_cell(t, w, muted=True, size=12, right=i > 0)
+                for i, (t, w) in enumerate(zip(titles, widths, strict=True))
+            ],
+            WIDTH,
+        ),
+        *(line_row(cells(row, (None, None, None), False), WIDTH) for row in rows),
+        line_row(
+            cells(
+                ("Ahead (+) or short (-)", *(signed(g) for g in gaps)),
+                (None, *(RISE if g >= 0 else FALL for g in gaps)),
+                True,
+            ),
+            WIDTH,
+        ),
+        note(
+            f"With the {year} budget: what it leaves, less the loan's repayments, all put into "
+            "the counted accounts: the pension fund, the standing orders, then the others as "
+            "last year. Money kept in cash or in the goal accounts would make it later. Each "
+            "year takes off its own planned payments; the rest grows with the Forecast."
+        ),
+    ]
 
 
 def scenario_table(view: FreedomView) -> list[ft.Control]:
@@ -292,7 +404,11 @@ def settings_form(ctx: AppContext, view: FreedomView | None) -> None:
 
 
 def freedom_section(ctx: AppContext) -> list[ft.Control]:
-    view = ctx.read(lambda r: freedom_view(r))
+    def read(r: Repository) -> tuple[FreedomView | None, BudgetFreedom | None]:
+        found = freedom_view(r)
+        return found, budget_freedom(r, found) if found else None
+
+    view, budget = ctx.read(read)
 
     def open_settings(_: Any) -> None:
         settings_form(ctx, view)
@@ -320,8 +436,10 @@ def freedom_section(ctx: AppContext) -> list[ft.Control]:
         ]
     return [
         head,
-        tiles(view),
-        path_chart(view.baseline),
+        tiles(view, budget),
+        *charts(ctx, view, budget),
+        *(budget_table(view, budget) if budget else []),
+        ft.Container(height=6),
         *scenario_table(view),
         ft.Container(height=6),
         *parameters(view),

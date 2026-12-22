@@ -8,7 +8,7 @@ import pytest
 
 from money_man.data.database import Database
 from money_man.data.repository import Repository
-from money_man.engine.freedom import FreedomInputs, Holding, freedom, paces
+from money_man.engine.freedom import FreedomInputs, Holding, freedom, paces, share_out
 from money_man.models.account import AccountSide
 from money_man.services.freedom import (
     FreedomSettings,
@@ -92,6 +92,35 @@ def test_a_sale_is_taken_from_the_other_accounts_voluntary_money_in() -> None:
         Holding("c", "Pension", 0, 0.0, 20_000_00, 20_000_00),
     ]
     assert paces(holdings) == [20_000_00, 0, 20_000_00]
+
+
+def test_a_years_money_is_shared_out() -> None:
+    holdings = [
+        Holding("p", "Pension", 0, 0.0, 10_000_00, 10_000_00),
+        Holding("3a", "Pillar 3a", 0, 0.0, 5_000_00),
+        Holding("a", "A", 0, 0.0, 6_000_00),
+        Holding("b", "B", 0, 0.0, 2_000_00),
+    ]
+    orders = [0, 5_000_00, 0, 0]
+    # 23'000: 10'000 + 5'000, and 8'000 left split 3 to 1.
+    assert share_out(holdings, 23_000_00, orders) == [10_000_00, 5_000_00, 6_000_00, 2_000_00]
+    assert share_out(holdings, 12_000_00, orders) == [10_000_00, 2_000_00, 0, 0]
+    assert share_out(holdings, 5_000_00, orders) == [10_000_00, 0, 0, 0]  # still compulsory
+    saver = [Holding("a", "A", 300_00, 0.0), Holding("b", "B", 100_00, 0.0)]
+    assert share_out(saver, 40_00, [0, 0]) == [30_00, 10_00]  # like the balances
+
+
+def test_the_money_in_of_a_known_year_replaces_the_pace() -> None:
+    # 10'000 a year, but 0 known for 2031: 9'966 less at the end of 2031 and after.
+    holding = Holding("a", "A", 100_000_00, 0.0, 10_000_00)
+    pace = freedom(inputs(holding))
+    known = freedom(inputs(holding, money_in={2031: [0.0]}))
+    assert known.path[1] == pace.path[1]
+    year = round(10_000_00 * 365 / 365.25)
+    for i in (2, 3):
+        assert pace.path[i].projected_minor - known.path[i].projected_minor == pytest.approx(
+            year, abs=1
+        )
 
 
 def test_settings_stay_in_the_database_and_give_the_retirement_month(tmp_path: Path) -> None:

@@ -54,8 +54,9 @@ ignored) is debited on the 25th of M + 1.
 above the usual net pay (the median of the 12). Extra = that month's net pay - the median.
 It is projected in the same month next year, as the salary plus the extra (February 2026:
 about CHF 5'200 extra). A month counts as a bonus month only if it is at least 10 % above
-the median. Assumption: last year's bonus net of withholding tax; under ordinary
-taxation the tax on it comes later as a tax bill (one-off).
+the median. Once the latest payslip has no income tax withheld (ordinary taxation), the
+payslips before it count before their tax: the tax is a fixed cost or a bill of its own, and
+the bonus must not be taxed twice. The label then says "before tax".
 
 **Planned payments** (one-off flows, in instalments since 2026-12-17). Dated amounts entered
 by hand: label, in or out, the amount of each payment, the first date, the number of
