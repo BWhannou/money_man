@@ -58,8 +58,8 @@ class PeriodInputs:
     employer_pension_minor: int = 0  # the employer's pillar 2 contribution
     vested_minor: int = 0  # matching shares delivered at vesting, at that day's price
     uncategorized_inflow_minor: int = 0  # money in without a category: not counted
-    # Spent through Revolut and Wise (trips, one-off payments), estimated: what went in
-    # (card top-ups, Wise) - what came back - the loan repayment + the SCPI distributions
+    # Spent through Revolut and Wise (trips, one-off payments), estimated from one balance
+    # sheet to the next: see services/trips.py
     trips_minor: int = 0
 
 

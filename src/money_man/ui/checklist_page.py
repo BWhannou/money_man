@@ -39,6 +39,7 @@ IMPORTS: dict[str, Picker] = {  # step key -> the import it starts with
     "ubs_transactions": pick_ubs_transactions,
     "payslip": pick_payslips,
     "card": pick_statement,
+    "account": pick_statement,
 }
 STATUS_LOOK = {  # icon, colour, label (the label carries the meaning, not the colour alone)
     DONE: (ft.Icons.CHECK_CIRCLE, OK, "Done"),

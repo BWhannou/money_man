@@ -22,6 +22,8 @@ from .engine.goals import MONTHLY_METRICS
 from .goal_board import invest_hint
 from .models.month import Month
 from .services.cash_projection import cash_projection, projection_account
+from .services.trips import balance_sheet_day, through_accounts
+from .services.trips import covered as covers
 from .ui.overview_model import format_chf
 
 DONE, TODO, WAITING, CHECK, SUGGESTED = "done", "todo", "waiting", "check", "suggested"
@@ -298,6 +300,19 @@ def _card(repository: Repository, month: Month) -> Step | None:
     late = {cards[k]: max(end for _, end in v) for k, v in coverage.items()}
     missing = {name: end for name, end in late.items() if end < needed}
     covered = "; ".join(f"{name} to {end}" for name, end in sorted(late.items()))
+    # The card paying into Revolut also has to reach the balance sheet, for the trips.
+    sheet = balance_sheet_day(repository, month) if repository.ubs_account_periods() else None
+    paying = {cards[k] for k in repository.top_up_cards() & {*coverage}}
+    short = sorted(name for name in paying if sheet and late[name] < sheet)
+    if short and not missing:
+        return Step(
+            "card",
+            title,
+            TODO,
+            f"Covered: {covered}. The trips need {_names(short)} up to the balance sheet of "
+            f"{sheet}.",
+            "Transactions",
+        )
     if not missing:
         return Step("card", title, DONE, f"Covered: {covered}.", "Transactions")
     return Step(
@@ -305,6 +320,28 @@ def _card(repository: Repository, month: Month) -> Step | None:
         title,
         TODO,
         f"Covered: {covered}. Import up to {needed} at least, then check the categories.",
+        "Transactions",
+    )
+
+
+def _account(repository: Repository, month: Month) -> Step | None:
+    """The UBS cash account statement: its Wise and Revolut rows, for the trips."""
+    periods = repository.ubs_account_periods()
+    if not periods or not through_accounts(repository):
+        return None
+    title = "Import the UBS cash account statement"
+    end = max(last for _, last in periods)
+    day = balance_sheet_day(repository, month)
+    if day is None:
+        detail = f"Covered to {end}. Download it a few days after this month's balance sheet."
+        return Step("account", title, WAITING, detail, "Transactions")
+    if covers(periods, month.first_day, day):
+        return Step("account", title, DONE, f"Covered to {end}.", "Transactions")
+    return Step(
+        "account",
+        title,
+        TODO,
+        f"Covered to {end}. The trips need it up to the balance sheet of {day}.",
         "Transactions",
     )
 
@@ -436,6 +473,7 @@ def month_checklist(repository: Repository, month: Month, today: date | None = N
         _payslip(repository, month, day),
         _scpi(repository, month),
         _card(repository, month),
+        _account(repository, month),
         _fixed_costs(repository, month),
         Step(
             "review",

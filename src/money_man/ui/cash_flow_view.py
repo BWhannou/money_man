@@ -438,6 +438,8 @@ def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
         )
     if gaps:
         controls.append(warning("Missing: " + "; ".join(gaps) + "."))
+    for missing_month, why in view.trips_missing:
+        controls.append(warning(f"Trips (Revolut) of {missing_month} not computed: {why}."))
     unclassified = view.month_inputs.uncategorized_inflow_minor
     if unclassified:
         controls.append(

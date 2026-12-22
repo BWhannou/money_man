@@ -417,7 +417,9 @@ def test_spending_through_revolut_and_wise_is_estimated(tmp_path: Path) -> None:
         repo.save_loan(Loan(debt, "CHF", terms))
         top_up = StatementRow(date(2026, 6, 5), 400_00, OUTFLOW, "Top-up Revolut", excluded=True)
         refund = StatementRow(date(2026, 6, 6), 30_00, INFLOW, "Refund")
-        repo.commit_statement(card, Statement("card.csv", "ubs_card", [top_up, refund]))
+        cards = Statement("card.csv", "ubs_card", [top_up, refund])
+        cards.covered = (date(2026, 6, 1), date(2026, 6, 30))
+        repo.commit_statement(card, cards)
         assert month_inputs(repo, M("2026-06")).trips_minor == 0  # no current account yet
         repo.commit_statement(cash, parse_statement_text(UBS_ACCOUNT, "transactions.csv"))
         june = month_inputs(repo, M("2026-06"))
@@ -431,11 +433,9 @@ def test_spending_through_revolut_and_wise_is_estimated(tmp_path: Path) -> None:
 
 
 def test_a_month_covered_by_two_statements_together_counts() -> None:
-    from money_man.services.cash_flow import _covered
+    from money_man.services.trips import covered
 
     two = [(date(2026, 1, 10), date(2026, 3, 18)), (date(2025, 11, 5), date(2026, 1, 30))]
-    assert _covered(two, date(2026, 1, 1), date(2026, 1, 31))
-    assert not _covered(two, date(2026, 3, 1), date(2026, 3, 31))
-    assert not _covered(
-        [(date(2026, 2, 2), date(2026, 3, 31))], date(2026, 2, 1), date(2026, 2, 28)
-    )
+    assert covered(two, date(2026, 1, 1), date(2026, 1, 31))
+    assert not covered(two, date(2026, 3, 1), date(2026, 3, 31))
+    assert not covered([(date(2026, 2, 2), date(2026, 3, 31))], date(2026, 2, 1), date(2026, 2, 28))

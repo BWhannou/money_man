@@ -19,6 +19,7 @@ from .ui.cash_projection_page import cash_projection_page
 from .ui.checklist_page import checklist_page
 from .ui.data_page import data_page
 from .ui.equity_page import equity_page
+from .ui.finance_page import actions_banner, finance_page
 from .ui.flows_page import flows_page
 from .ui.forecast_page import forecast_page
 from .ui.goals_page import goals_page
@@ -58,7 +59,7 @@ def overview_page(ctx: AppContext) -> list[ft.Control]:
             "Counted as a loss, apart from the market." if loss else "Counted as market again.",
         )
 
-    controls = overview_view(model, mark_loss)
+    controls = actions_banner(ctx) + overview_view(model, mark_loss)
     structure = ctx.read(structure_summary)
     if structure is not None:
         controls += structure_view(structure)
@@ -67,6 +68,7 @@ def overview_page(ctx: AppContext) -> list[ft.Control]:
 
 PAGES = [
     ("Overview", ft.Icons.DASHBOARD, overview_page),
+    ("Finance", ft.Icons.BUSINESS_CENTER_OUTLINED, finance_page),
     ("This month", ft.Icons.CHECKLIST, checklist_page),
     ("Goals", ft.Icons.FLAG_OUTLINED, goals_page),
     ("Balance sheet", ft.Icons.ACCOUNT_BALANCE, balance_page),

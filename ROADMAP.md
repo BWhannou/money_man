@@ -506,7 +506,7 @@ Possible improvements (not scheduled):
   savings accounts' balances between two monthly snapshots; show the gap as "Not
   explained". Add a form "Add one-off income or spending" (date, amount, label, income or
   spending, category), like the SCPI form, to record what the gap reveals.
-- Cost of investing (asked 2026-12-20; now in Phase 5d, item 2). What the investments cost each year, account by
+- Cost of investing (asked 2026-12-20; now in Phase 5d, slice 4). What the investments cost each year, account by
   account and in total, in CHF and as a share of the money invested:
   1. one-off costs, paid when buying or selling: stamp duty, brokerage and trade fees,
      foreign-exchange margins (UBS transaction lists, the equity plan's sale fees);
@@ -638,86 +638,109 @@ Specification: `docs/forecast.md` (schema 017).
 Phases 0 to 5b built the accounting department: it records, checks and explains. This phase
 adds the finance department: what a CFO needs to decide where the next franc goes and whether
 the year is on track. Phase 6 then puts probabilities on the same decisions (the odds of
-reaching Financial Freedom by its date). Done before Phase 5c (decided 2026-12-20). One rule throughout: the app compares options with
-the user's own figures, it never recommends one.
+reaching Financial Freedom by its date). Done before Phase 5c (decided 2026-12-20). One
+rule throughout: the app compares options with the user's own figures, it never recommends
+one.
 
-1. **Direction**
-   - [ ] Financial Freedom made concrete. Definition (decided 2026-12-20): the day the
-     money already invested for retirement, left to grow with nothing more added, will
-     reach what retirement needs. From then on, the whole income can go to living and to
-     safety (cash and savings); only the mandatory pension contributions taken from the
-     salary go on. Parameters (settings, changed on the screen):
-     - the target date: 7 years from when it is set (end of 2033);
-     - the retirement age (by default the standard one, 65) and the birth date (a setting
-       in the database, never in the repository);
-     - the accounts that count toward it: the balance sheet's groups "Retirement Accounts"
-       and "Family Accounts" (chosen 2026-12-20), so an account moved into or out of them
-       follows; the other groups are cash, safety and project money;
-     - the yearly spending in retirement: by default the last 12 months' spending of the
-       cash flow statement, raised by the Forecast's "Spending growth (inflation)" up to
-       retirement; a typed amount replaces it;
-     - the pensions expected then (AVS, from its estimate), which reduce what the capital
-       must cover;
-     - the withdrawal rate and the return assumed for the invested money until retirement
-       (assumptions to set, shown as such).
+Built in vertical slices (decided 2026-12-21): each slice goes end to end (data,
+calculation, screen, tests, docs) and is usable on its own once finished; each starts with
+a mockup. The slices live as sections of a new "Finance" screen, so the accounting screens
+stay as they are. Returns are the Forecast scenarios' fixed returns per asset class
+(Baseline by default, the three shown side by side) until the methodology department
+(Phase 6b) models them.
 
-     From them: the capital retirement needs, what the retirement accounts must be worth on the target date to grow into it, the
-     gap against today's path and the investing needed each year to close it, the date
-     reached at today's pace, whether the year's goals are on that path, and the long-term
-     goal "Financial Freedom" (1'500'000 today) compared with the required figure.
-   - [ ] A yearly budget: spending per category, fixed or adjustable; each month against
-     the actual figures, with the year's landing. The goals are results; the budget is how
-     to reach them. By default each category is last year's actual spending, raised by the
-     Forecast's "Spending growth (inflation)"; a category's amount can be typed instead,
-     and the year's one-off spending comes from the Cash projection's planned payments
-     (not typed twice; 2027: the PPL training). An account such as "Investment for PPL" is
-     a back-up reserve for a project, used only when cash and savings fall short: the
-     budget does not draw on it, the 12-month cash plan says when it would be needed.
-2. **Performance**
-   - [ ] The return of each account per year, money-weighted from the account flows, after
-     costs; next to a reference index and to the loan's rate.
-   - [ ] The cost of investing (from "Possible improvements"): one-off costs (stamp duty,
-     trade fees) and ongoing costs (TER, custody, the 3a's fees).
-3. **Risk**
-   - [ ] One risk view: the double UBS risk (shares and salary from the same employer), the
-     total EUR exposure (SCPI, Boursorama, Livret A), the months of spending the cash
-     covers, the UBS stress cases gathered there.
-   - [ ] Protection: what the disability, death and liability insurance cover, and the gaps
-     (typed in, kept current).
-4. **Cash management**
-   - [ ] Liquidity alerts pushed: a coming shortfall shows on the Overview and on This
-     month, not only on Cash projection.
-   - [ ] A 12-month cash plan: payslips, fixed costs, planned payments, taxes and the loan
-     together.
-5. **Where money goes**
-   - [ ] Where the next franc could go, side by side: repaying the loan early (its rate,
-     certain, in EUR), the 3a, a pension fund buy-in, investing by the rule, the cash
-     reserve. For each: the effect after tax, how long the money is locked, the risk, the
-     effect on the Financial Freedom date. No recommendation.
-   - [ ] The loan's conditions: rate fixed and until when, end date, early-repayment
-     penalty, whether its interest is deductible in France.
-   - [ ] Big projects as Forecast scenarios, the house purchase first: price, down payment
-     (own funds, pension fund money, 3a), mortgage; the effect on net worth, cash and debt,
-     and the banks' affordability test (cost at most a third of income at the 5 % rate the
-     banks use for it).
-6. **Tax**
-   - [ ] A tax view: the marginal rate from the last assessment, the 3a room left this year,
-     the pension buy-in room from the certificate, what each would save, the wealth tax.
-7. **Reporting**
-   - [ ] A CFO page: each indicator against its target, with an alert when off track: saving
-     rate, retirement investments against the Freedom path, return after costs, cost of debt against the
-     assets' return, cash runway, concentration on UBS and on EUR, the estimated Freedom
-     date.
-   - [ ] The December review: a one-page yearly report (income, spending, saving, market,
-     against the budget and the goals) and a decision log (decision, date, reason, when to
-     review it); a December checklist step asks for it.
+- [x] **Slice 1 - The Finance screen and its actions (skeleton).** The new "Finance" screen
+  with the CFO page's frame and its "Actions" section: what to do now, each action with its
+  reason, its amount and its date, and a link to the screen where it is done. The first
+  action is the Cash projection's top-up warning (the account falls below its reserve, or
+  below zero: how much, before when), also shown on the Overview; the later slices add
+  their own actions (a budget overrun, a goal behind, the Freedom gap, a tax room left).
+  Actions come from the user's own rules and targets (reserve, budget, goals); they never
+  pick an investment. The Cash projection already carries the transfers that pay the loan
+  and the taxes (as fixed costs), and This month already warns of a shortfall: this slice
+  builds the frame the other slices fill (decided 2026-12-21). Needs: nothing.
+  Done 2026-12-21: `engine/actions.py`, `ui/finance_page.py`, docs/finance.md.
+- [x] **Slice 2 - Financial Freedom.** Definition (decided 2026-12-20): the day the money
+  already invested for retirement, left to grow with nothing more added, will reach what
+  retirement needs ("Coast FI"). From then on, the whole income can go to living and to
+  safety (cash and savings); only the mandatory pension contributions taken from the
+  salary go on. Parameters (settings, changed on the screen):
+  - the target date: 7 years from when it is set (end of 2033);
+  - the retirement age (by default the standard one, 65) and the birth date (a setting in
+    the database, never in the repository);
+  - the accounts that count toward it: the balance sheet's groups "Retirement Accounts"
+    and "Family Accounts" (chosen 2026-12-20), so an account moved into or out of them
+    follows; the other groups are cash, safety and project money;
+  - the yearly spending in retirement: by default the last 12 months' spending of the
+    cash flow statement, raised by the Forecast's "Spending growth (inflation)" up to
+    retirement; a typed amount replaces it;
+  - the pensions expected then (AVS, from its estimate), which reduce what the capital
+    must cover;
+  - the withdrawal rate: 4 % by default (decided 2026-12-21), an assumption the
+    methodology department (Phase 6b) will refine; the returns from the
+    Forecast scenarios, applied to each counted account's mix, after costs, on the same
+    basis as the spending (nominal: both include inflation).
 
-Inputs only the user has: the withdrawal rate (the date and the spending have defaults), the house project,
-the budget, the loan's conditions, the last tax assessment, the insurance policies.
+  Shows: the capital retirement needs, what the counted accounts must be worth on the
+  target date to grow into it, the gap against today's path and the investing needed each
+  year to close it, the date reached at today's pace, whether the year's goals are on
+  that path, and the long-term goal "Financial Freedom" (1'500'000 today) against the
+  required figure; under the three scenarios. Needs: the AVS estimate (optional), the
+  withdrawal rate.
+  Done 2026-12-21 (`engine/freedom.py`, `ui/freedom_view.py`, docs/finance.md): each
+  account grows at its own rate (exact method); the AVS estimate and the 4 % rate are
+  settings. Left for slice 10: the comparison with the year's goals and with the long-term
+  goal "Financial Freedom".
+- [x] **Slice 3 - Budget.** Spending per category, fixed or adjustable; each month against
+  the actual figures, with the year's landing. The goals are results; the budget is how to
+  reach them. By default each category is last year's actual spending, raised by the
+  Forecast's "Spending growth (inflation)"; a category's amount can be typed instead; the
+  year's one-off spending comes from the Cash projection's planned payments (not typed
+  twice; 2027: the PPL training, 10'410). Needs: the amounts to change.
+  Done 2026-12-22 (`engine/budget_plan.py`, `services/budget.py`, `ui/budget_view.py`,
+  docs/finance.md): typed amounts, the year to date and its landing, what the budget leaves
+  against the net worth goal, an action for a category well over its budget. The trips are
+  now estimated from the Boursorama and Revolut balances (docs/cash_flow.md).
+- [ ] **Slice 4 - Returns and costs.** The return of each account per year, money-weighted
+  from the account flows, after costs, next to a reference index and to the loan's rate;
+  the cost of investing (from "Possible improvements"): one-off costs (stamp duty, trade
+  fees) and ongoing costs (TER, custody, the 3a's fees), per year. Needs: the yearly flows
+  (imported in December).
+- [ ] **Slice 5 - Risk.** One view: the double UBS risk (shares and salary from the same
+  employer), the total EUR exposure (SCPI, Boursorama, Livret A), the months of spending
+  the cash covers, the UBS stress cases gathered there. Needs: nothing.
+- [ ] **Slice 6 - Tax.** The marginal rate from the last assessment, the 3a room left this
+  year, the pension buy-in room from the certificate, what each would save, the wealth tax.
+  Needs: the last tax assessment.
+- [ ] **Slice 7 - The loan and where the next franc goes.** The loan's conditions (rate
+  fixed and until when, end date, early-repayment penalty, whether its interest is
+  deductible in France); then the options side by side: repaying the loan early (its rate,
+  certain, in EUR), the 3a, a pension fund buy-in, investing by the rule, the cash reserve.
+  For each: the effect after tax, how long the money is locked, the risk, the effect on
+  the Financial Freedom date. No recommendation. Needs: the loan's conditions. Depends on
+  slices 2, 4 and 6.
+- [ ] **Slice 8 - Big projects.** A project as a Forecast scenario, the house purchase
+  first: price, down payment (own funds, pension fund money, 3a), mortgage; the effect on
+  net worth, cash and debt, and the banks' affordability test (cost at most a third of
+  income at the 5 % rate the banks use for it). Needs: the project, if real. Depends on
+  slice 2.
+- [ ] **Slice 9 - Protection.** What the disability, death and liability insurance cover,
+  and the gaps (typed in, kept current). Needs: the policies.
+  Received 2026-12-21: the household (liability) and motorcycle policies; details kept
+  outside the repository. Still needed: disability and death cover.
+- [ ] **Slice 10 - Bringing it together.** The CFO page completed, at the top of the
+  Finance screen: each indicator against its target, with an alert when off track (saving
+  rate, the counted accounts against the Freedom path, return after costs, cost of debt
+  against the assets' return, cash runway, concentration on UBS and on EUR, the estimated
+  Freedom date), below the actions of slice 1 (the actions come first, decided
+  2026-12-21); the December review: a one-page yearly
+  report (income, spending, saving, market, against the budget and the goals) and a
+  decision log (decision, date, reason, when to review it), with a December checklist
+  step; the phase's exit criteria checked.
 
-Order: the data first (items 1, 5 and 6 need the user's inputs), then measuring (2, 3), then
-the decision tools (4, 5), and the CFO page and the December review last, since they gather
-everything.
+Order: slice 1 first (the frame, small), slice 2 next (the core: slices 7, 8 and 10 depend
+on it); slices 3, 6 and 9 stand alone and can move with the user's inputs; slice 7 after 2,
+4 and 6; slice 10 last.
 
 **Exit criteria:** for any decision on where money goes, or on a big project, the app shows
 from the user's own data its effect on net worth, cash, risk and tax, and on the Financial
@@ -754,6 +777,37 @@ Moved from Stage 2: it needs the Phase 5 engine, not the cloud or the phone.
   editable long-run assumptions (the history is too short to estimate them).
 
 **Exit criteria:** seeded runs are reproducible; percentile and drawdown calculations are tested.
+
+#### Phase 6b - Methodology department (later)
+
+Noted 2026-12-21, scope to define. A department that models the long-run assumptions the
+other departments use, with its method and sources shown, so each figure is argued rather
+than typed. Until then they are fixed and shown as assumptions.
+
+What Financial Freedom needs from it, most important first (listed 2026-12-21; the effect of
+1 to 3 and of the AVS indexation was tested on the Baseline, the rest is judgement):
+
+1. **Returns after inflation:** inflation and returns set together, since Freedom depends on
+   the gap between them. Inflation (the Forecast's "Spending growth") also raises the
+   spending in retirement and the AVS pension.
+2. **The withdrawal rate** for this case: in CHF, for a retirement of about 30 years, with
+   the mix held then. 4 % by default until then (decided 2026-12-21); that rule comes from
+   US history.
+3. **Returns by what each account holds**, after fees: a 100 % equity 3a is not a mixed 3a,
+   and a single stock (UBS) is not a market.
+4. **A mix that changes with age:** today's mix is kept until 65; reducing equities before
+   retirement would raise the amount needed.
+5. **Pension rules:** how the AVS is indexed, the interest credited by the pension fund, and
+   pillar 2 taken as a pension (conversion rate) or as capital.
+6. **Tax in retirement:** on pensions and on capital withdrawals; ignored today, so the need
+   is probably understated.
+7. **Volatility and correlation**, and what "pessimistic" means: today's Pessimistic shifts
+   give returns below inflation for 30 years (equities 2 %, 3a and UBS shares 1 %, inflation
+   2.5 %), so Freedom is never reached in it. Phase 6 then gives a probability of reaching
+   Freedom instead of a yes or no; its long-run assumptions could be the first part.
+
+The Forecast scenarios, the Financial Freedom target and the option comparison then use
+its figures instead of the fixed ones.
 
 ### Stage 2 - Cloud and Android
 
@@ -847,8 +901,9 @@ by value:
 - [x] A GitHub Actions workflow running lint, types and tests on every push
   (`.github/workflows/ci.yml`, Windows); the tests cannot reach the network (a guard in
   `tests/conftest.py`).
-- [ ] Pinned dependency versions (a lock file); `yfinance` in particular changes without
-  warning.
+- [x] Pinned dependency versions: `requirements-lock.txt` (every package at its exact
+  version), used by the CI; updated on purpose only. `yfinance` in particular changes
+  without warning.
 - [ ] Split the largest modules (`portfolio_store.py`, `database.py` with every migration
   inside, `cli.py`) and move each migration to its own file.
 - [ ] One shared fold (open/close) component instead of three (statement, fixed costs, By
@@ -884,4 +939,5 @@ by value:
 
 v1 is complete with Phase 5. Next: use it monthly; features and the code health items of
 §11 first; then Phase 5d (the finance department: decision support, chosen first on
-2026-12-20), Phase 5c (phone-friendly layout) and Phase 6 (stochastic forecasting).
+2026-12-20; slices 1 to 3 done, slice 4, returns and costs, next), Phase 5c (phone-friendly
+layout), Phase 6 (stochastic forecasting) and Phase 6b (methodology department).

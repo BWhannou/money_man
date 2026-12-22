@@ -178,6 +178,17 @@ class LedgerMixin:
         ).fetchall()
         return [(date.fromisoformat(r[0]), r[1], r[2]) for r in rows]
 
+    def top_up_cards(self) -> set[str]:
+        """The credit cards that pay into Revolut."""
+        rows = self.connection.execute(
+            "SELECT DISTINCT t.account_id FROM transactions t "
+            "JOIN accounts a ON a.id = t.account_id WHERE a.account_type = 'credit_card' "
+            "AND t.direction = ? AND t.excluded = 1 AND (lower(t.description) LIKE '%revolut%' "
+            "OR lower(coalesce(t.counterparty, '')) LIKE '%revolut%')",
+            (OUTFLOW,),
+        ).fetchall()
+        return {r[0] for r in rows}
+
     def ubs_account_periods(self) -> list[tuple[date, date]]:
         """The periods covered by the UBS current account statements imported."""
         rows = self.connection.execute(
@@ -187,11 +198,14 @@ class LedgerMixin:
         ).fetchall()
         return [(date.fromisoformat(r[0]), date.fromisoformat(r[1])) for r in rows]
 
-    def list_import_batches(self) -> list[BatchRecord]:
+    def list_import_batches(self, cash_account: bool = False) -> list[BatchRecord]:
+        """The statements imported, the latest first. The UBS cash account's only on demand:
+        just its Wise and Revolut rows are kept, so it does not cover the account's flows."""
+        formats = "'swisscard', 'ubs_card', 'revolut'" + (", 'ubs_account'" * cash_account)
         rows = self.connection.execute(
             "SELECT id, account_id, source_file, source_format, period_start, period_end, "
             "row_count, imported_at FROM import_batches WHERE source_kind = 'csv' "
-            "AND source_format IN ('swisscard', 'ubs_card', 'revolut') "
+            f"AND source_format IN ({formats}) "
             "ORDER BY imported_at DESC, id"
         ).fetchall()
         return [

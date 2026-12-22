@@ -203,10 +203,11 @@ def line_chart(
     height: int = 260,
     band: tuple[float, float, str] | None = None,
     markers: dict[float, str] | None = None,
+    show_ends: bool = False,
 ) -> ft.Control:
     """Lines: (name, [(x, y, tooltip)], colour, dashed). One value axis (same unit).
     ``band``: (low, high, colour), a shaded strip across the chart; ``markers``: x -> colour,
-    a dot on the first line at that x."""
+    a dot on the first line at that x; ``show_ends``: label the first and last x too."""
     values = [y for _, points, _, _ in series for _, y, _ in points]
     ticks = value_ticks(min(values + [0.0]), max(values + [0.0]))
     xs = [x for _, points, _, _ in series for x, _, _ in points]
@@ -272,8 +273,8 @@ def line_chart(
             ],
             label_size=28,
             label_spacing=1,
-            show_min=False,
-            show_max=False,
+            show_min=show_ends,
+            show_max=show_ends,
         ),
         tooltip=fc.LineChartTooltip(
             bgcolor=SURFACE, border_radius=6, border_side=ft.BorderSide(1, GRID)

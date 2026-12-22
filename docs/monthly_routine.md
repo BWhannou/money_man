@@ -28,7 +28,8 @@ costs, the review), and a button to the screen where it is done. Ticks are kept 
 The app sees: the portal export imported this month; every price fetched since the month
 began; every account of the month's balance sheet updated; the month's payslip (Not due yet
 before the usual payday); an SCPI distribution three months after the last; the card
-statement up to the end of the previous month; a buy recorded, or the cash projection's
+statement up to the end of the previous month, and both UBS statements up to the balance
+sheet (for the trips); a buy recorded, or the cash projection's
 transfer or top-up.
 
 1. **UBS shares.** Download `PortfolioDetails.csv` from the UBS equity portal; on Equity plan,
@@ -64,6 +65,10 @@ transfer or top-up.
    Health, Leisure and hobbies, Digital and subscriptions, Other); a new merchant type is
    learned at import. Correct a transaction's category on Transactions if needed. Money into the card (repayments) is marked "not income or spending" at
    import; a credit that a rule puts in an expense category (a refund) still lowers spending.
+   For the trips (docs/cash_flow.md), import two more files on Transactions, downloaded a few
+   days after the balance sheet so that both reach its date: the **UBS card statement** (the
+   Revolut top-ups) and the **UBS cash account statement** (Wise, the money back from
+   Revolut). A date is reached when the file has a purchase on or after it.
 9. **Fixed costs.** Only when one changes: on Cash flow, under "Fixed costs", add a new one,
    give one a new amount from a month, or end it (its ⋮ menu). Each is entered once with how often it is
    paid (monthly, quarterly, yearly). Spending has a category: Housing (rent, charges,

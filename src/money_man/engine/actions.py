@@ -1,0 +1,112 @@
+"""The Finance screen's actions: what to do now, from the user's own rules and targets
+(the reserve, later the budget and the goals). One shape for every action, so each slice of
+Phase 5d adds its own; an action never picks an investment (docs/finance.md)."""
+
+import calendar
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+from ..models.money import amount_text
+from .budget_plan import BudgetLine
+
+URGENT_DAYS = 7  # an action due within a week is urgent
+
+
+@dataclass(frozen=True)
+class Action:
+    key: str  # stable, e.g. "top-up"
+    title: str  # what to do, with the amount and the date
+    reason: str  # why
+    screen: str  # where it is done (a page label)
+    due: date | None = None
+    amount_minor: int | None = None
+    urgent: bool = False
+
+
+def ordered(actions: Iterable[Action]) -> list[Action]:
+    """Urgent first, then by due date (no date last)."""
+    return sorted(actions, key=lambda a: (not a.urgent, a.due or date.max, a.key))
+
+
+def _chf(minor: int) -> str:
+    return f"CHF {amount_text(minor, grouped=True)}"
+
+
+def freedom_action(
+    gap_minor: int, extra_per_year_minor: int, target: date, today: date
+) -> Action | None:
+    """Behind the Financial Freedom path in the Baseline: the yearly amount to add."""
+    if gap_minor >= 0 or extra_per_year_minor <= 0:
+        return None
+    return Action(
+        "freedom",
+        f"Invest {_chf(extra_per_year_minor)} more a year to reach Financial Freedom by "
+        f"{target:%d.%m.%Y}",
+        f"At today's pace the counted accounts end {_chf(-gap_minor)} short of what they "
+        "need on the target date (Baseline). Which investment is your choice.",
+        "Finance",
+        date(today.year, 12, 31),
+        extra_per_year_minor,
+    )
+
+
+def over_budget_action(over: Sequence[BudgetLine], year: int) -> Action | None:
+    """Categories of the budget well over their amount to date, the largest first."""
+    if not over:
+        return None
+    months = over[0].months_known
+    names = ", ".join(f"{x.name} +{_chf(x.over_minor)}" for x in over)
+    rest = 12 - months
+    room = "; ".join(
+        f"{x.name}: {_chf(x.left_minor // rest)} a month left"
+        if rest and x.left_minor > 0
+        else f"{x.name}: the year's budget is used"
+        for x in over
+    )
+    return Action(
+        "budget",
+        f"Slow down or change the {year} budget: {names}",
+        f"Spent above the budget to the end of {calendar.month_name[months]}. To end the year "
+        f"on budget: {room}.",
+        "Transactions",
+        date(year, 12, 31),
+        sum(x.over_minor for x in over),
+    )
+
+
+def top_up_action(
+    account: str,
+    reserve_minor: int,
+    lowest: tuple[date, int],
+    first_below_reserve: tuple[date, int] | None,
+    first_below_zero: date | None,
+    today: date,
+) -> Action | None:
+    """The Cash projection's account falls below its reserve within its horizon: the top-up
+    that keeps it above the reserve to the end (the lowest point back to the reserve), due
+    before the first day below it. None when it stays above."""
+    if first_below_reserve is None:
+        return None
+    needed = reserve_minor - lowest[1]
+    if needed <= 0:
+        return None
+    day, short = first_below_reserve
+    due = max(day, today)
+    reason = f"It falls {_chf(short)} below its reserve ({_chf(reserve_minor)}) on {day:%d.%m.%Y}"
+    if first_below_zero is not None:
+        reason += (
+            f", and below zero on {first_below_zero:%d.%m.%Y} (lowest -{_chf(-lowest[1])})"
+            if lowest[1] < 0
+            else f", and below zero on {first_below_zero:%d.%m.%Y}"
+        )
+    reason += ". The top-up keeps it above the reserve for the rest of the projection."
+    return Action(
+        "top-up",
+        f"Top up {account}: {_chf(needed)} before {due:%d.%m.%Y}",
+        reason,
+        "Cash projection",
+        due,
+        needed,
+        urgent=first_below_zero is not None or due <= today + timedelta(days=URGENT_DAYS),
+    )

@@ -51,7 +51,7 @@ def transactions_page(ctx: AppContext) -> list[ft.Control]:
             r.list_accounts(),
             r.transaction_months(),
             r.list_categories(),
-            r.list_import_batches(),
+            r.list_import_batches(cash_account=True),
         )
     )
     month = extra.get("tx_month", months[0] if months else ALL)
@@ -105,8 +105,9 @@ def transactions_page(ctx: AppContext) -> list[ft.Control]:
             ],
         ),
         note(
-            "Imported from bank and card statements (Swisscard, UBS card, Revolut). Amounts in "
-            "CHF; other currencies are skipped. Re-importing a file never creates duplicates."
+            "Imported from bank and card statements (Swisscard, UBS card, UBS cash "
+            "account: only its Wise and Revolut rows). Amounts in CHF; other currencies are "
+            "skipped. Re-importing a file never creates duplicates."
         ),
         ft.Row(
             [

@@ -1174,6 +1174,7 @@ def test_checklist_import_step_opens_its_import(app) -> None:
         "ubs_transactions",
         "payslip",
         "card",
+        "account",
     }
 
 
@@ -1183,3 +1184,110 @@ def test_one_theme_for_the_whole_app() -> None:
     assert theme.app_theme().color_scheme.primary == theme.PUMPKIN  # type: ignore[union-attr]
     assert theme.change_color(1) == theme.RISE and theme.change_color(-1) == theme.FALL
     assert theme.change_color(0) == theme.TEXT_PRIMARY
+
+
+def test_finance_screen_and_overview_banner_show_the_action(app, monkeypatch) -> None:
+    from datetime import date
+
+    from money_man.engine.actions import Action
+    from money_man.ui import finance_page
+
+    context, page, _ = app
+    action = Action(
+        "top-up",
+        "Top up Cash: CHF 100.00 before 23.12.2026",
+        "It falls below its reserve.",
+        "Cash projection",
+        date(2026, 12, 23),
+        10000,
+        urgent=True,
+    )
+    monkeypatch.setattr(finance_page, "open_actions", lambda r: [action])
+    controls = finance_page.finance_page(context)
+    card = next(
+        c
+        for c in controls
+        if any(isinstance(t, ft.Text) and t.value == action.title for t in walk(c))
+    )
+    press(find(card, ft.OutlinedButton, "Open Cash projection"))
+    assert context.state.view == view("Cash projection")
+    banner = finance_page.actions_banner(context)
+    assert banner and any(
+        isinstance(t, ft.Text) and t.value == action.title for t in walk(banner[0])
+    )
+    press(find(banner[0], ft.TextButton, "See Finance (1 action)"))
+    assert context.state.view == view("Finance")
+    monkeypatch.setattr(finance_page, "open_actions", lambda r: [])
+    assert finance_page.actions_banner(context) == []
+    assert any(
+        isinstance(c, ft.Text) and str(c.value).startswith("Every rule is met")
+        for c in finance_page.finance_page(context)
+    )
+
+
+def test_finance_screen_shows_financial_freedom_once_the_birth_date_is_set(app) -> None:
+    from money_man.services.freedom import FreedomSettings, save_settings
+    from money_man.ui import finance_page
+
+    context, _, ids = app
+
+    def texts() -> list[str]:
+        return [
+            str(t.value)
+            for c in finance_page.finance_page(context)
+            for t in walk(c)
+            if isinstance(t, ft.Text)
+        ]
+
+    assert any(t.startswith("Enter your birth date") for t in texts())
+    context.read(lambda r: r.update_account(ids["fund"], "Fund", "investment", "Family Accounts"))
+    context.read(lambda r: save_settings(r, FreedomSettings(birth_date=date(1990, 3, 15))))
+    shown = texts()
+    assert "Counted accounts today" in shown and "Needed today (Baseline)" in shown
+    assert any(t.startswith("Target: 31.12.") for t in shown)
+
+
+def test_finance_screen_shows_the_budget_and_saves_a_typed_amount(app, monkeypatch) -> None:
+    from money_man.data.statement_import import OUTFLOW, Statement, StatementRow
+    from money_man.services import budget
+    from money_man.ui import budget_view as screen
+
+    context, page, _ = app
+    card = context.read(
+        lambda r: r.create_account("Budget card", AccountSide.LIABILITY, "credit_card", "Cards")
+    )
+
+    def spend(name: str, day: date, amount: int) -> None:
+        row = StatementRow(day, amount, OUTFLOW, "SHOP")
+        context.read(lambda r: r.commit_statement(card, Statement(name, "ubs_card", [row])))
+
+    def show(today: date) -> list[str]:
+        monkeypatch.setattr(
+            screen, "budget_view", lambda r, year: budget.budget_view(r, today, year)
+        )
+        monkeypatch.setattr(screen, "budget_years", lambda r: budget.budget_years(r, today))
+        return [
+            str(t.value)
+            for c in screen.budget_section(context)
+            for t in walk(c)
+            if isinstance(t, ft.Text)
+        ]
+
+    spend("a.csv", date(2026, 3, 2), 1000_00)
+    plan = show(date(2026, 12, 20))
+    assert "Budget 2027" in plan and "Origin" in plan and "Total spending" in plan
+    press(find(screen.budget_section(context)[0], ft.OutlinedButton, "Edit amounts"))
+    find(page.open_alert, ft.TextField, "Trips (now 0)").value = "1200"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message == "Budget 2027 saved."
+    assert "typed" in show(date(2026, 12, 20))
+    spend("b.csv", date(2027, 2, 2), 900_00)
+    tracked = show(date(2027, 2, 10))
+    assert "Spent to end January" in tracked and "Landing" in tracked
+    assert any(t.startswith("Trips: not counted yet") for t in tracked)
+    # December 2027: 2028 is shown, 2027 can be chosen (the statements start before its base).
+    spend("c.csv", date(2025, 11, 30), 10_00)
+    assert "Budget 2028" in show(date(2027, 12, 5))
+    find(screen.budget_section(context)[0], ft.Dropdown, "Year")
+    context.state.extra[screen.YEAR_KEY] = 2027
+    assert "Budget 2027" in show(date(2027, 12, 5))
