@@ -708,9 +708,12 @@ stay as they are. Returns are the Forecast scenarios' fixed returns per asset cl
   the cost of investing (from "Possible improvements"): one-off costs (stamp duty, trade
   fees) and ongoing costs (TER, custody, the 3a's fees), per year. Needs: the yearly flows
   (imported in December).
-- [ ] **Slice 5 - Risk.** One view: the double UBS risk (shares and salary from the same
-  employer), the total EUR exposure (SCPI, Boursorama, Livret A), the months of spending
-  the cash covers, the UBS stress cases gathered there. Needs: nothing.
+- [x] **Slice 5 - Risk.** Done 2026-12-22 (`engine/risk.py`, `services/risk.py`,
+  `ui/risk_view.py`, docs/finance.md), with a crash of every stock at once, the unhedged
+  currencies and the user's own limits. As planned: one view: the
+  double UBS risk (shares and salary from the same employer), the total EUR exposure (SCPI,
+  Boursorama, Livret A), the months of spending the cash covers, the UBS stress cases
+  gathered there. Needs: nothing.
 - [ ] **Slice 6 - Tax.** The marginal rate from the last assessment, the 3a room left this
   year, the pension buy-in room from the certificate, what each would save, the wealth tax.
   Needs: the last tax assessment.

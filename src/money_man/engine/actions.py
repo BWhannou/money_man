@@ -75,6 +75,33 @@ def over_budget_action(over: Sequence[BudgetLine], year: int) -> Action | None:
     )
 
 
+def employer_limit_action(over_minor: int, share: float, limit: float) -> Action | None:
+    """More employer shares than the user's own limit."""
+    if over_minor <= 0:
+        return None
+    return Action(
+        "risk-employer",
+        f"UBS shares are {_chf(over_minor)} above your limit",
+        f"They are {share * 100:.1f} % of net worth, your limit is {limit * 100:g} %. The Equity "
+        "plan shows when shares are released; what to do with them is your choice.",
+        "Equity plan",
+        amount_minor=over_minor,
+    )
+
+
+def cash_limit_action(short_minor: int, covered: float, months: float) -> Action | None:
+    """Less cash than the user's own minimum of months."""
+    if short_minor <= 0:
+        return None
+    return Action(
+        "risk-cash",
+        f"Raise your cash by {_chf(short_minor)}",
+        f"Cash and savings cover {covered:.1f} months of outflows, your minimum is {months:g}.",
+        "Cash projection",
+        amount_minor=short_minor,
+    )
+
+
 def top_up_action(
     account: str,
     reserve_minor: int,

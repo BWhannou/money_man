@@ -13,7 +13,8 @@ button to the **screen where it is done**. They are sorted urgent first, then by
 - **To plan** (amber): due later.
 
 Actions come only from the user's own rules and targets: the cash reserve, the Financial
-Freedom gap and the budget now; the goals and the tax room as the next slices arrive. An action
+Freedom gap, the budget and the risk limits now; the goals and the tax room as the next
+slices arrive. An action
 never picks an investment or says where money should come from.
 
 While an action is open, the **Overview** shows the first one in a line at the top, with a
@@ -148,6 +149,29 @@ interest" takes the rate the fund publishes, which replaces the estimate (settin
 **Limits:** the dividends of the UBS shares and the 3a's fees outside its funds are not shown
 separately. Code: `services/returns.py`.
 
+## Risk
+
+What could go wrong and what it would cost, from the latest balance sheet.
+
+- **Stress cases:** the employer's three (docs/employer_risk.md, which keeps the details), and
+  after the 2008-like one, **the same crash everywhere**: every other stock (investment
+  accounts and pillar 3a, at their balance) at the worst 12 months of MSCI World in CHF. In
+  2008 both fell together, which the employer's cases alone do not show. In brackets, the
+  share of net worth; matches, bonus and pay are not in net worth.
+- **Euro:** the real estate and loans in euros and the cash and savings accounts ticked under
+  "Settings" (setting `risk.euro_accounts`; by default the account paying a euro loan), less
+  what is owed. A 10 % fall changes the net by a tenth of it.
+- **Other currencies:** the positions listed in another currency, a proxy for not hedged: a
+  world fund also holds Swiss shares, and a fund listed in CHF may not be fully hedged.
+- **If the salary stops:** the months of outflows (the Cash projection's month) covered by
+  cash and savings less the cards, then with the investment accounts sold, then with them
+  sold after the crash. No income is counted; the unemployment pay is given next to it.
+- **Loan / real estate:** all loans over all real estate; above 100 %, selling does not repay.
+
+**Limits** ("Settings", setting `risk.limits`, empty by default): the employer shares' largest
+share of net worth and the smallest number of months in cash. **Action:** only when a limit
+the user set is passed. Code: `engine/risk.py`, `services/risk.py`, `ui/risk_view.py`.
+
 ## Coming next
 
-The other indicators (risk, tax...) with the next slices.
+The other indicators (tax, the loan...) with the next slices.

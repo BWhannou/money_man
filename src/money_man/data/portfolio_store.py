@@ -144,6 +144,13 @@ class PortfolioMixin:
                 (instrument_id, day.isoformat(), str(price), source),
             )
 
+    def listing_currencies(self) -> dict[str, str]:
+        """The currency each instrument is listed in, where known."""
+        rows = self.connection.execute(
+            "SELECT id, listing_currency FROM instruments WHERE listing_currency IS NOT NULL"
+        ).fetchall()
+        return {r[0]: r[1].upper() for r in rows}
+
     def price_instruments(self) -> list[InstrumentRef]:
         """Instruments whose price matters: held positions, FX rates, and the equity plan."""
         rows = self.connection.execute(

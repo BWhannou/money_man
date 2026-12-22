@@ -375,3 +375,12 @@ def test_a_share_sale_counts_as_a_sale_in_the_cash_flow_statement(plan: Reposito
     month = Month.of(stored.sale_date)
     assert month_inputs(plan, month).net_buys_minor == -1670_00  # the net proceeds
     assert month_inputs(plan, month + 1).net_buys_minor == 0
+
+
+def test_a_closed_account_is_not_in_the_exposure(plan: Repository) -> None:
+    # Its last balance is on an earlier balance sheet than the latest one.
+    closed = plan.create_account("Closed", AccountSide.ASSET, "cash", "X")
+    plan.set_balance(date(AS_OF.year - 1, 1, 15), closed, 700_00)
+    exposure = equity_summary(plan, AS_OF).exposure
+    assert exposure is not None
+    assert (exposure.net_worth_minor, exposure.liquid_minor) == (5000_00, 3000_00)

@@ -5,6 +5,8 @@ from datetime import date
 from ..data.repository import Repository
 from ..engine.actions import (
     Action,
+    cash_limit_action,
+    employer_limit_action,
     freedom_action,
     ordered,
     over_budget_action,
@@ -13,6 +15,7 @@ from ..engine.actions import (
 from .budget import budget_view
 from .cash_projection import cash_projection, projection_account
 from .freedom import freedom_view
+from .risk import Limits, risk_limits, risk_view
 
 
 def open_actions(repository: Repository, today: date | None = None) -> list[Action]:
@@ -45,4 +48,17 @@ def open_actions(repository: Repository, today: date | None = None) -> list[Acti
         action = over_budget_action(budget.over, budget.year)
         if action is not None:
             found.append(action)
+    risk = risk_view(repository) if risk_limits(repository) != Limits() else None
+    if risk is not None:
+        limits = risk.limits
+        if limits.employer_share is not None and risk.employer_share is not None:
+            action = employer_limit_action(
+                risk.over_share_minor, risk.employer_share, limits.employer_share
+            )
+            if action is not None:
+                found.append(action)
+        if limits.months is not None and risk.cash_months is not None:
+            action = cash_limit_action(risk.short_cash_minor, risk.cash_months, limits.months)
+            if action is not None:
+                found.append(action)
     return ordered(found)

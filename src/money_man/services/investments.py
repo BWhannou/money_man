@@ -21,7 +21,7 @@ from ..engine.portfolio import AccountPortfolio, PositionRow, portfolios
 from ..models.account import AccountSide
 from ..models.equity_plan import EquityPlanSale
 from ..models.money import round_to_minor
-from .balances import latest_balances
+from .balances import latest_balances, snapshot_values
 
 LIQUID_TYPES = frozenset(
     {"cash", "savings", "investment", "brokerage", "employee_equity", "credit_card"}
@@ -147,16 +147,16 @@ def equity_summary(repository: Repository, as_of: date | None = None) -> EquityS
     if price is not None and (purchases or awards):
         cycles = analyse_cycles(purchases, awards, price, day, withholding, lots)
         calendar = vesting_calendar(purchases, awards, price, day, withholding)
-        balances = latest_balances(repository)
+        # The latest balance sheet only: a closed account's last balance is not owned any more.
+        snapshots = snapshot_values(repository)
+        balances, net_worth = snapshots[-1][1:] if snapshots else ({}, 0)
         accounts = {a.id: a for a in repository.list_accounts()}
-        net_worth = liquid = 0
-        for account_id_, (amount, _) in balances.items():
+        liquid = 0
+        for account_id_, amount in balances.items():
             account = accounts[account_id_]
-            signed = amount if account.side == AccountSide.ASSET else -amount
-            net_worth += signed
             if account.account_type in LIQUID_TYPES:
-                liquid += signed
-        owned = balances.get(account_id, (0, day))[0] if account_id else 0
+                liquid += amount if account.side == AccountSide.ASSET else -amount
+        owned = balances.get(account_id, 0) if account_id else 0
         exposure_ = exposure(awards, price, owned, net_worth, liquid, withholding)
     return EquitySummary(
         price=price,

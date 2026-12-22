@@ -1325,3 +1325,26 @@ def test_finance_screen_shows_the_returns_and_saves_the_pension_interest(app) ->
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert context.read(pension_rates) == {2031: 0.025}
     assert "2.5 %" in show() and "interest rate typed" in show()
+
+
+def test_finance_screen_shows_the_risk_and_saves_a_limit(app) -> None:
+    from money_man.services.risk import Limits, risk_limits
+    from money_man.ui import risk_view as screen
+
+    context, page, _ = app
+
+    def show() -> list[str]:
+        return [
+            str(t.value)
+            for c in screen.risk_section(context)
+            for t in walk(c)
+            if isinstance(t, ft.Text)
+        ]
+
+    assert "Cash covers" in show() and "If the salary stops" in show()
+    press(find(screen.risk_section(context)[0], ft.OutlinedButton, "Settings"))
+    label = "UBS shares, at most (% of net worth)"
+    find(page.open_alert, ft.TextField, label).value = "12.5"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert context.read(risk_limits) == Limits(employer_share=0.125)
+    assert "of net worth, limit 12.5 %" in show()
