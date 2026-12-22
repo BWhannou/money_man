@@ -14,8 +14,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install
-        run: pip install -e ".[ui,dev]"
+          cache-dependency-path: requirements-lock.txt
+      - name: Install (the exact versions of the lock file)
+        run: pip install -c requirements-lock.txt -e ".[ui,dev]"
       - name: Lint
         run: ruff check .
       - name: Format

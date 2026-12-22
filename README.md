@@ -18,7 +18,7 @@ breaks `pip` inside a synced folder.
 ```powershell
 py -3.12 -m venv $env:LOCALAPPDATA\venvs\money_man
 & $env:LOCALAPPDATA\venvs\money_man\Scripts\Activate.ps1
-python -m pip install -e ".[ui,dev]"
+python -m pip install -c requirements-lock.txt -e ".[ui,dev]"
 pytest -p no:cacheprovider
 ruff check --no-cache .
 pyright
