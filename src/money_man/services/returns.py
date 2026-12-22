@@ -8,7 +8,7 @@ from datetime import date
 
 from ..data.repository import EntryRow, Repository
 from ..engine.returns import (
-    index_return,
+    DailyIndex,
     money_weighted_return,
     pension_base,
     pension_interest,
@@ -39,6 +39,14 @@ class AccountReturn:
     why: str = ""  # why it is not known, or how it is estimated
     compared: bool = True  # next to the index
     invested: bool = False  # an investment account, not shares, property or a pension
+    index_rate: float | None = None  # the same money in the world index, on the same days
+
+    @property
+    def behind_index(self) -> bool | None:
+        """Below the same money in the index, to the 0.1 % shown."""
+        if self.rate is None or self.index_rate is None:
+            return None
+        return round(self.rate, 3) < round(self.index_rate, 3)
 
 
 @dataclass(frozen=True)
@@ -47,7 +55,7 @@ class ReturnsView:
     start: date
     end: date
     accounts: tuple[AccountReturn, ...]
-    index: float | None  # MSCI World, dividends reinvested, in CHF
+    index: float | None  # MSCI World, dividends reinvested, in CHF, over the same days
     loan_rates: tuple[tuple[str, float], ...]
 
     @property
@@ -116,6 +124,18 @@ def _pension(
     )
 
 
+def world_index(repository: Repository) -> DailyIndex:
+    """MSCI World with dividends, in CHF, from the history fetched for the employer risk."""
+    info = repository.market_history_info()
+    if ETF_SERIES not in info or FX_SERIES not in info:
+        return DailyIndex(())
+    return DailyIndex.of(
+        repository.market_history(ETF_SERIES),
+        repository.market_history(FX_SERIES),
+        min(date.fromisoformat(info[s][2]) for s in (ETF_SERIES, FX_SERIES)),
+    )
+
+
 def returns_view(repository: Repository, year: int) -> ReturnsView | None:
     rows = repository.entry_rows()
     window = _windows(sorted({r.snapshot_date for r in rows})).get(year)
@@ -151,6 +171,7 @@ def returns_view(repository: Repository, year: int) -> ReturnsView | None:
             values.setdefault(r.account_id, {})[r.snapshot_date] = r.amount_minor
             about[r.account_id] = r
     unchecked = set(check.unchecked)
+    world = world_index(repository)
     found = []
     for account_id, row in sorted(about.items(), key=lambda x: x[1].sort_order):
         mine = values[account_id]
@@ -175,13 +196,8 @@ def returns_view(repository: Repository, year: int) -> ReturnsView | None:
             found.append(unknown("flows not recorded"))
             continue
         out = [(d, a) for d, a in paid_out.get(account_id, ()) if start < d <= end]
-        rate = money_weighted_return(
-            start,
-            end,
-            checked.start_minor,
-            checked.end_minor,
-            [*checked.flows, *((d, -a) for d, a in out)],
-        )
+        flows = [*checked.flows, *((d, -a) for d, a in out)]
+        rate = money_weighted_return(start, end, checked.start_minor, checked.end_minor, flows)
         portfolio = portfolios.get(account_id)
         ratio = portfolio.weighted_expense_ratio if portfolio else None
         fee_rate = float(ratio) if ratio is not None else None
@@ -199,16 +215,16 @@ def returns_view(repository: Repository, year: int) -> ReturnsView | None:
                 "loss" if lost else "",
                 not lost,
                 row.account_type in ("investment", "brokerage"),
+                None if lost else world.same_money(start, end, checked.start_minor, flows),
             )
         )
-    etf, fx = repository.market_history(ETF_SERIES), repository.market_history(FX_SERIES)
     names = {r.account_id: r.account_name for r in rows}
     return ReturnsView(
         year,
         start,
         end,
         tuple(found),
-        index_return(etf, fx, start, end),
+        world.change(start, end),
         tuple(
             (names.get(loan.account_id, "Loan"), float(loan.terms.annual_rate))
             for loan in repository.loans()

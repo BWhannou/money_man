@@ -11,7 +11,7 @@ from money_man.data.flow_store import FlowImport
 from money_man.data.repository import Repository
 from money_man.data.ubs_transactions_import import UbsTransaction, UbsTransactionList
 from money_man.engine.returns import (
-    index_return,
+    DailyIndex,
     money_weighted_return,
     pension_interest,
 )
@@ -78,8 +78,32 @@ def test_pension_interest_is_the_january_rise_beyond_a_usual_month() -> None:
 
 def test_index_in_chf() -> None:
     index, fx = {"2025-12": 100.0, "2026-12": 120.0}, {"2025-12": 0.80, "2026-12": 0.88}
-    assert index_return(index, fx, START, END) == pytest.approx(0.32)
-    assert index_return({"2025-12": 100.0}, fx, START, END) is None
+    world = DailyIndex.of(index, fx, END)
+    assert world.change(START, END) == pytest.approx(0.32)
+    assert DailyIndex.of({"2025-12": 100.0}, fx, END).change(START, END) is None
+    assert world.level(date(2025, 12, 30)) is None  # before the first value
+    # The month in progress: its value is the fetch day's, and stands in for a month.
+    running = DailyIndex.of(index, fx, date(2026, 12, 19))
+    assert running.level(date(2026, 12, 22)) == pytest.approx(105.6)
+    assert running.level(date(2027, 1, 20)) is None
+    assert DailyIndex(()).change(START, END) is None
+
+
+def test_the_same_money_in_the_index() -> None:
+    # 100 to 121 in 365 days: after 292 of them, 100 x 1.21^0.8.
+    world = DailyIndex(((START, 100.0), (END, 121.0)))
+    assert world.level(date(2026, 10, 19)) == pytest.approx(100 * 1.21**0.8)
+    assert world.same_money(START, END, 1000_00, []) == pytest.approx(0.21, abs=1e-6)
+    # An index growing evenly gives its own return whenever the money comes in.
+    late = [(date(2026, 10, 19), 1000_00), (date(2026, 11, 2), -300_00)]
+    assert world.same_money(START, END, 1000_00, late) == pytest.approx(0.21, abs=1e-5)
+    # One that rose 21 % before July, then stayed flat: money added in July earned nothing.
+    middle = date(2026, 7, 1)
+    early = DailyIndex(((START, 100.0), (middle, 121.0), (END, 121.0)))
+    found = early.same_money(START, END, 1000_00, [(middle, 1000_00)])
+    assert found == money_weighted_return(START, END, 1000_00, 2210_00, [(middle, 1000_00)])
+    assert found is not None and found < 0.15
+    assert world.same_money(date(2025, 1, 1), END, 1000_00, []) is None  # index not known
 
 
 def test_the_yearly_check_gives_its_flows_by_day() -> None:

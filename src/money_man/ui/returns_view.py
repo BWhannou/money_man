@@ -17,11 +17,11 @@ from .freedom_view import WIDTH, chf, francs, signed
 from .overview import tile
 from .shell import AppContext, dropdown, note, other_action, subheading, text_field
 from .table_style import group_row, header_row, line_row, text_cell
-from .theme import FALL, TEXT_SECONDARY
+from .theme import FALL, OK, TEXT_SECONDARY
 
 YEAR_KEY = "returns_year"
-COLUMNS = (216, 100, 84, 92, 92, 76, 140)
-TITLES = ("", "Result", "Return", "vs index", "Fund fees", "Fees, %", "")
+COLUMNS = (178, 96, 74, 94, 84, 84, 66, 116)
+TITLES = ("", "Result", "Return", "Same in index", "Difference", "Fund fees", "Fees, %", "")
 
 
 def percent(value: float | None, digits: int = 1) -> str:
@@ -53,19 +53,18 @@ def tiles(view: ReturnsView) -> ft.Control:
     return ft.Row(boxes, spacing=12, wrap=True)
 
 
-def account_row(account: AccountReturn, index: float | None) -> ft.Control:
-    rate = account.rate
-    against = (
-        f"{(rate - index) * 100:+.1f} pts"
-        if rate is not None and index is not None and account.compared
-        else "–"
-    )
+def account_row(account: AccountReturn) -> ft.Control:
+    rate, index, behind = account.rate, account.index_rate, account.behind_index
+    against = f"{(rate - index) * 100:+.1f} pts" if rate is not None and index is not None else "–"
+    # The index is the reference of an investment account, not of a pension or a property.
+    judged = None if behind is None or not account.invested else FALL if behind else OK
     result = account.result_minor
     losing = FALL if result is not None and result < 0 else None
     cells = (
         ("–" if result is None else signed(result), losing),
         (percent(rate), losing),
-        (against, None),
+        (percent(index), None),
+        (against, judged),
         ("–" if account.fees_minor is None else francs(account.fees_minor), None),
         (percent(account.fee_rate, 2), None),
     )
@@ -74,9 +73,9 @@ def account_row(account: AccountReturn, index: float | None) -> ft.Control:
             text_cell(account.name, COLUMNS[0] - 14),
             *(
                 text_cell(text, width, right=True, color=colour)
-                for (text, colour), width in zip(cells, COLUMNS[1:6], strict=True)
+                for (text, colour), width in zip(cells, COLUMNS[1:7], strict=True)
             ),
-            text_cell(account.why, COLUMNS[6], muted=True, size=11),
+            text_cell(account.why, COLUMNS[7], muted=True, size=11),
         ],
         WIDTH,
         indent=14,
@@ -87,7 +86,7 @@ def table(view: ReturnsView) -> list[ft.Control]:
     rows: list[ft.Control] = [
         header_row(
             [
-                text_cell(title, width, muted=True, size=12, right=0 < i < 6)
+                text_cell(title, width, muted=True, size=12, right=0 < i < 7)
                 for i, (title, width) in enumerate(zip(TITLES, COLUMNS, strict=True))
             ],
             WIDTH,
@@ -96,7 +95,7 @@ def table(view: ReturnsView) -> list[ft.Control]:
     for group, accounts in groupby(view.accounts, key=lambda a: a.group):
         head = ft.Text(group or "Other", weight=ft.FontWeight.W_600, width=COLUMNS[0])
         rows.append(group_row([head], WIDTH))
-        rows += [account_row(a, view.index) for a in accounts]
+        rows += [account_row(a) for a in accounts]
     return rows
 
 
@@ -168,8 +167,9 @@ def returns_section(ctx: AppContext) -> list[ft.Control]:
         note(
             f"From the balance sheet of {view.start:%d.%m.%Y} to {view.end:%d.%m.%Y}. The return "
             "leaves out the money you added or took out; dividends and rents paid out count. "
-            "The index covers the whole year, while money added later had less time: the "
-            "difference is indicative."
+            "Same in index: what the same money would have earned in the world index, put in and "
+            "taken out on the same days (between two month ends, the index is estimated). One "
+            "year is short: a mix of funds can be behind only because it holds other markets."
         ),
         note(
             "Fund fees: today's funds' expense ratios on the year's average balance. Stamp duty "

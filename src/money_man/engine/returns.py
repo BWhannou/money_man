@@ -12,12 +12,15 @@ The pension fund (pillar 2) credits its interest once, on 31 December: it shows 
 December and January balance sheets, as the rise beyond a usual month's (``pension_interest``).
 """
 
+from bisect import bisect_right
+from calendar import monthrange
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from statistics import median
 
 LOWEST, HIGHEST = -0.9999, 10.0
+STALE_DAYS = 31  # the last index value stands in for this long
 MIN_RISES = 6  # monthly rises needed to know a usual month
 
 
@@ -93,12 +96,49 @@ def pension_interest(values: Mapping[date, int], year: int) -> PensionInterest |
     return None
 
 
-def index_return(
-    index: Mapping[str, float], fx: Mapping[str, float], start: date, end: date
-) -> float | None:
-    """A foreign index in CHF between two months ("YYYY-MM" series)."""
-    first, last = f"{start:%Y-%m}", f"{end:%Y-%m}"
-    try:
-        return index[last] * fx[last] / (index[first] * fx[first]) - 1
-    except KeyError:
-        return None
+@dataclass(frozen=True)
+class DailyIndex:
+    """A foreign index in CHF, known at month ends and estimated on the days between: the
+    same growth every day from one to the next."""
+
+    points: tuple[tuple[date, float], ...]
+
+    @classmethod
+    def of(cls, index: Mapping[str, float], fx: Mapping[str, float], as_of: date) -> "DailyIndex":
+        """From "YYYY-MM" series; the month in progress holds the value of ``as_of``, the day
+        they were fetched."""
+        points = []
+        for month in sorted(set(index) & set(fx)):
+            year, number = map(int, month.split("-"))
+            last = date(year, number, monthrange(year, number)[1])
+            points.append((min(last, as_of), index[month] * fx[month]))
+        return cls(tuple(points))
+
+    def level(self, day: date) -> float | None:
+        """None before the first point, or too long after the last one."""
+        if not self.points or day < self.points[0][0]:
+            return None
+        place = bisect_right(self.points, day, key=lambda p: p[0])
+        before, low = self.points[place - 1]
+        if place == len(self.points):
+            return low if (day - before).days <= STALE_DAYS else None
+        after, high = self.points[place]
+        return low * (high / low) ** ((day - before).days / (after - before).days)
+
+    def change(self, start: date, end: date) -> float | None:
+        first, last = self.level(start), self.level(end)
+        return last / first - 1 if first and last else None
+
+    def same_money(
+        self, start: date, end: date, first_minor: int, flows: Sequence[tuple[date, int]]
+    ) -> float | None:
+        """The money-weighted return of the same money put in the index and taken out of it on
+        the same days: what an account's own return can be compared with."""
+        worth = 0.0
+        inside = [(day, amount) for day, amount in flows if start < day <= end]
+        for day, amount in [(start, first_minor), *inside]:
+            change = self.change(day, end)
+            if change is None:
+                return None
+            worth += amount * (1 + change)
+        return money_weighted_return(start, end, first_minor, round(worth), inside)

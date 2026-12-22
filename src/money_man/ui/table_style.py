@@ -5,7 +5,7 @@ import flet as ft
 
 from .overview import GRID, TEXT_SECONDARY
 
-GROUP_BG = "#f5f5f5"
+GROUP_BG = "#ebebeb"
 BADGE_BG = "#fdf0d5"  # amber: something to look at
 BADGE_TEXT = "#8a5a00"
 ROW_SPACING = 8
