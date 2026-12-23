@@ -64,7 +64,7 @@ RETURN_METHODS = ("equities", "employer_shares", "pension_2", "pension_3a", "pro
 DEFAULT_RETURNS = {
     "equities": 0.06,
     "employer_shares": 0.06,
-    "pension_2": 0.0125,
+    "pension_2": 0.0275,
     "pension_3a": 0.04,
     "property": 0.0,
 }
@@ -74,21 +74,21 @@ BASELINE, PESSIMISTIC, OPTIMISTIC = "Baseline", "Pessimistic", "Optimistic"
 SCENARIO_SHIFTS: dict[str, dict] = {
     PESSIMISTIC: {
         "returns": {
-            "equities": -0.04,
-            "employer_shares": -0.05,
-            "pension_2": -0.0025,
-            "pension_3a": -0.03,
+            "equities": -0.02,
+            "employer_shares": -0.02,
+            "pension_2": -0.015,
+            "pension_3a": -0.02,
             "property": -0.01,
         },
         "interest_shift": -0.0025,
         "salary_growth": -0.015,
-        "spending_growth": 0.01,
+        "spending_growth": 0.005,
     },
     OPTIMISTIC: {
         "returns": {
-            "equities": 0.03,
-            "employer_shares": 0.03,
-            "pension_2": 0.005,
+            "equities": 0.02,
+            "employer_shares": 0.02,
+            "pension_2": 0.015,
             "pension_3a": 0.02,
             "property": 0.01,
         },

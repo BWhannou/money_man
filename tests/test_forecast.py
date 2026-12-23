@@ -39,7 +39,7 @@ def run(accounts, a=FLAT, **kw):
     [
         ("interest", 0.03, 10300_00),  # 3 % a year, compounded monthly
         ("equities", None, 10600_00),  # the scenario's 6 %
-        ("pension_2", None, 10125_00),  # 1.25 %
+        ("pension_2", None, 10275_00),  # 2.75 %
         ("pension_3a", None, 10400_00),  # 4 %
         ("employer_shares", 0.10, 11000_00),  # an explicit rate wins
         ("property", None, 10000_00),  # 0 % price growth

@@ -25,7 +25,7 @@ Every active account of the latest balance sheet takes part, with one valuation 
 | Interest | cash, savings | the rate in the name, e.g. `Livret A (3%)`, else 0; plus the scenario's interest change |
 | Equities | investment, brokerage | scenario (baseline 6 %) |
 | Employer shares | employee equity | scenario (baseline 6 %) |
-| Pillar 2 | retirement (other) | scenario (baseline 1.25 %) |
+| Pillar 2 | retirement (other) | scenario (baseline 2.75 %) |
 | Pillar 3a | retirement with "3a" in the name | scenario (baseline 4 %) |
 | Property | real estate | scenario (baseline 0 %) |
 | Loan | mortgage, loan | follows the loan's schedule |
@@ -72,14 +72,32 @@ steps every 12 months from the start. Amounts are nominal (not deflated).
 
 | | Pessimistic | Baseline | Optimistic |
 |---|---|---|---|
-| Equities | -4 pts | 6 % | +3 pts |
-| Employer shares | -5 pts | 6 % | +3 pts |
-| Pillar 2 | -0.25 pts | 1.25 % | +0.5 pts |
-| Pillar 3a | -3 pts | 4 % | +2 pts |
+| Equities | -2 pts | 6 % | +2 pts |
+| Employer shares | -2 pts | 6 % | +2 pts |
+| Pillar 2 | -1.5 pts | 2.75 % | +1.5 pts |
+| Pillar 3a | -2 pts | 4 % | +2 pts |
 | Property | -1 pt | 0 % | +1 pt |
 | Interest rates | -0.25 pts | name's rate | +0.25 pts |
 | Salary growth | -1.5 pts | 1.5 % | +1.5 pts |
-| Spending growth | +1 pt | 1.5 % | -0.5 pts |
+| Spending growth (inflation) | +0.5 pts | 1.5 % | -0.5 pts |
+
+**Pillar 2** (reviewed 2026-12-23, ROADMAP Phase 6b; confidence: medium). The user's fund
+credited 1.25 to 3.5 % a year from 2015 to 2020 and 7 to 9.5 % from 2021 to 2025, about 5 % on
+average (press figures, not its annual reports). The Swiss average was 4.7 % in 2025
+(Swisscanto study), a record after inflation; the legal minimum, on the compulsory part only,
+goes from 1.25 to 2 % in 2027 (Federal Council, 2026-11-04). The baseline stays in the range of
+2015 to 2020: five very good years cannot be carried on to 65, and the fund may change with
+the employer. Pessimistic is near the weakest year, optimistic just below the average.
+
+**Inflation and equities** (reviewed 2026-12-23, ROADMAP Phase 6b; confidence: medium). Chosen
+by the user, typed on the Forecast screen: baseline inflation 1 %, 1.5 % in the pessimistic
+scenario; equities 5 %. Swiss inflation: 2.1 % a year since 1900 (Pictet, 2026), about 0.6 %
+since 2000 (secondary source), 0.9 % forecast for 2027 and 2028 (SNB, 2026-12-10). Equities
+after inflation: Swiss 4.6 % a year since 1900 (Pictet), US 6.6 % (UBS Yearbook 2026); about
+30 managers expect 5.4 % in CHF on average over the regions and 4.1 % for the US (Remaco, Q4
+2026). 5 % less 1 % is 4 % after inflation, between the two. Pessimistic: 3 %, 1.5 % after
+inflation: decades of poor markets, not a loss of value for 30 years (a judgement). Optimistic: 7 %. Pillar 3a at 4 %: equities less
+the funds' costs, on average over the two accounts (AXA's contract fees are not known).
 
 The baseline (setting `forecast.assumptions`) is edited on the screen; pessimistic and
 optimistic follow it with the shifts above. A saved scenario keeps its own full assumptions
