@@ -5,13 +5,25 @@ from typing import Any
 
 import flet as ft
 
+from ..config import STATEMENTS
 from ..data.ledger import DESCRIPTION
 from ..data.repository import AccountRecord
 from ..data.statement_import import Statement, UnknownStatementError, read_statement
 from ..engine.budget import TransactionRow
+from ..engine.card_categories import CATEGORY_NAMES
+from .file_picker import import_files
 from .overview import GRID, TEXT_SECONDARY
 from .overview_model import format_chf
-from .shell import AppContext, dropdown, heading, money_cell, note, subheading
+from .shell import (
+    AppContext,
+    dropdown,
+    main_action,
+    money_cell,
+    note,
+    subheading,
+    title_row,
+)
+from .theme import FALL
 
 ALL = "all"
 MAX_ROWS = 300
@@ -20,6 +32,7 @@ ACCOUNT_HINTS = {
     "swisscard": ("sc credit", "swisscard", "swiss card"),
     "ubs_card": ("ubs credit",),
     "revolut": ("revolut current", "revolut"),
+    "ubs_account": ("ubs current",),
 }
 
 
@@ -38,7 +51,7 @@ def transactions_page(ctx: AppContext) -> list[ft.Control]:
             r.list_accounts(),
             r.transaction_months(),
             r.list_categories(),
-            r.list_import_batches(),
+            r.list_import_batches(cash_account=True),
         )
     )
     month = extra.get("tx_month", months[0] if months else ALL)
@@ -81,18 +94,23 @@ def transactions_page(ctx: AppContext) -> list[ft.Control]:
         return handler
 
     controls: list[ft.Control] = [
-        heading("Transactions"),
+        title_row(
+            "Transactions",
+            [
+                main_action(
+                    "Import statement",
+                    ft.Icons.UPLOAD_FILE,
+                    lambda _: ctx.page.run_task(pick_statement, ctx),
+                )
+            ],
+        ),
         note(
-            "Imported from bank and card statements (Swisscard, UBS card, Revolut). Amounts in "
-            "CHF; other currencies are skipped. Re-importing a file never creates duplicates."
+            "Imported from bank and card statements (Swisscard, UBS card, UBS cash "
+            "account: only its Wise and Revolut rows). Amounts in CHF; other currencies are "
+            "skipped. Re-importing a file never creates duplicates."
         ),
         ft.Row(
             [
-                ft.FilledButton(
-                    content="Import statement",
-                    icon=ft.Icons.UPLOAD_FILE,
-                    on_click=lambda _: ctx.page.run_task(pick_statement, ctx),
-                ),
                 month_field,
                 account_field,
                 ft.Switch(
@@ -115,6 +133,26 @@ def transactions_page(ctx: AppContext) -> list[ft.Control]:
 
     if not rows:
         controls.append(note("No transactions here."))
+    if rows and not categories:
+        controls.append(
+            ft.Row(
+                [
+                    ft.Icon(ft.Icons.INFO_OUTLINE, size=18, color=TEXT_SECONDARY),
+                    ft.Text(
+                        "No categories yet, so there is nothing to pick. Set up the default "
+                        "categories (they also sort the card's transactions by merchant type) "
+                        "or add your own.",
+                        size=13,
+                        width=560,
+                    ),
+                    ft.FilledButton(
+                        content="Set up the default categories",
+                        on_click=lambda _: setup_categories(ctx),
+                    ),
+                ],
+                spacing=8,
+            )
+        )
     category_options = [
         (c.id, f"{c.name} ({'in' if c.kind == 'income' else 'out'})") for c in categories
     ]
@@ -261,17 +299,13 @@ def transfer_dialog(ctx: AppContext, t: TransactionRow, accounts: list[AccountRe
 
 
 async def pick_statement(ctx: AppContext) -> None:
-    picker = ft.FilePicker()
-    ctx.page.services.append(picker)
-    try:
-        files = await picker.pick_files(
-            dialog_title="Statement to import",
-            allowed_extensions=["csv", "xlsx"],
-        )
-    finally:
-        ctx.page.services.remove(picker)
-    if files and files[0].path:
-        statement_dialog(ctx, Path(files[0].path))
+    await import_files(
+        ctx,
+        "Statement to import",
+        ["csv", "xlsx"],
+        lambda paths: statement_dialog(ctx, paths[0]),
+        start_in=STATEMENTS,
+    )
 
 
 def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) -> None:
@@ -308,8 +342,7 @@ def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) ->
         )
 
         def reread(e: Any) -> None:
-            ctx.close(opened[0])
-            statement_dialog(ctx, path, e.control.value)
+            ctx.reopen(opened[0], lambda: statement_dialog(ctx, path, e.control.value))
 
         product_field.on_select = reread
         lines.append(product_field)
@@ -319,7 +352,7 @@ def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) ->
             ft.Text(
                 f"{issue.severity}: {issue.message}",
                 size=12,
-                color="#b3261e" if issue.severity == "error" else TEXT_SECONDARY,
+                color=FALL if issue.severity == "error" else TEXT_SECONDARY,
             )
         )
 
@@ -332,9 +365,29 @@ def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) ->
             lambda r: r.commit_statement(chosen, statement),
             lambda res: (
                 f"{res.inserted} new, {res.duplicates} already there, "
-                f"{res.categorized} categorized, {res.linked} linked to transfers."
+                f"{res.categorized} categorized, {res.linked} linked to transfers, "
+                f"{res.ignored} card credit(s) ignored (not income)"
+                + (f", {res.top_ups} Revolut top-up(s) counted as trips." if res.top_ups else ".")
             ),
         )
         return result is not None
 
     opened.append(ctx.form("Import a statement", lines, save))
+
+
+def setup_categories(ctx: AppContext) -> None:
+    """Create the default card categories and sort the card's transactions into them."""
+    ctx.confirm(
+        "Set up the default categories?",
+        "Creates " + ", ".join(CATEGORY_NAMES) + ", then sorts the card's purchases into them "
+        "by merchant type (restaurants, department stores, petrol stations...). Change any "
+        "transaction's category afterwards. A backup is made first.",
+        lambda: ctx.change(
+            lambda r: r.setup_default_categories(),
+            lambda result: (
+                f"{result[0]} categories created, {result[1]} merchant types learned, "
+                f"{result[2]} transactions categorized."
+            ),
+        ),
+        "Set up",
+    )

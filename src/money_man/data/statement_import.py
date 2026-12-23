@@ -4,10 +4,17 @@ Supported layouts, detected from the header row:
 
 - ``swisscard``: Swisscard CSV (comma, UTF-8). ``Debit/Credit`` gives the direction.
 - ``ubs_card``: UBS credit-card CSV (``sep=;`` first line, Windows-1252). One of ``Débit`` or
-  ``Crédit`` is filled. The trailing total row is skipped. Only the French export has been
-  checked against a real file; the English and German headers are mapped by name.
+  ``Crédit`` is filled; a purchase not booked yet has neither, and is skipped (reported) until
+  a later export books it. The trailing total row is skipped. The French and English exports
+  have been checked against real files; the German headers are mapped by name.
 - ``revolut``: Revolut account statement (XLSX or CSV). Signed amounts; a fee becomes its own
   row. Only completed rows of one product (``Current`` by default) are read.
+- ``ubs_account``: UBS current account CSV (``Account number:`` and the period on the first
+  lines, then ``Trade date;...``). Only the money sent to Wise and the money back from Revolut
+  are kept, set aside as transfers: the cash flow statement estimates the spending done through
+  Revolut and Wise with them (``services/cash_flow.py``). Everything else on the account is
+  counted elsewhere: the salary from the payslips, bills from the fixed costs, card bills from
+  the card statements, the rest are transfers between the user's accounts.
 
 Everything is CHF (ROADMAP.md section 1): a row in another currency is skipped and reported.
 Personal identifiers in the exports (card and account numbers, cardholder names) are never
@@ -34,7 +41,9 @@ FORMAT_LABELS = {
     "swisscard": "Swisscard",
     "ubs_card": "UBS credit card",
     "revolut": "Revolut",
+    "ubs_account": "UBS current account",
 }
+WISE, REVOLUT = "Wise", "Revolut"  # counterparties of the rows kept from a UBS current account
 
 
 @dataclass(frozen=True)
@@ -67,6 +76,7 @@ class Statement:
     issues: list[StatementIssue] = field(default_factory=list)
     products: tuple[str, ...] = ()  # Revolut only: every product found in the file
     product: str | None = None  # Revolut only: the product read
+    covered: tuple[date, date] | None = None  # the period the file states, when it states one
 
     @property
     def errors(self) -> list[StatementIssue]:
@@ -74,6 +84,8 @@ class Statement:
 
     @property
     def period(self) -> tuple[date, date] | None:
+        if self.covered:
+            return self.covered
         if not self.rows:
             return None
         days = [row.transaction_date for row in self.rows]
@@ -228,6 +240,7 @@ def parse_ubs_card(text: str, source_file: str = "") -> Statement:
     if lines and lines[0].lower().startswith("sep="):
         lines = lines[1:]
     skipped_currency: Counter[str] = Counter()
+    pending = 0
     for number, row in enumerate(csv.DictReader(lines, delimiter=";"), start=3):
         raw_date = _clean(_first_of(row, UBS_COLUMNS["date"]))
         debit = _clean(_first_of(row, UBS_COLUMNS["debit"]))
@@ -236,6 +249,9 @@ def parse_ubs_card(text: str, source_file: str = "") -> Statement:
             continue  # blank line or the closing total row
         if debit and credit:
             continue  # a total row
+        if not debit and not credit:
+            pending += 1  # not booked yet: the next export has it
+            continue
         currency = _clean(_first_of(row, UBS_COLUMNS["currency"])) or "CHF"
         if currency != "CHF":
             skipped_currency[currency] += 1
@@ -252,6 +268,11 @@ def parse_ubs_card(text: str, source_file: str = "") -> Statement:
         # "Coop-2334 Lausanne       Lausanne     CHE": the merchant is the first column block.
         raw_text = str(_first_of(row, UBS_COLUMNS["text"]) or "").strip()
         merchant = re.split(r"\s{2,}", raw_text)[0].strip() if raw_text else ""
+        twint = re.match(r"TWINT\s*\*\s*(.*)", raw_text, re.IGNORECASE)
+        if twint:  # "TWINT  *Digitec Galaxu   ZUrich": the merchant follows the star
+            behind = re.split(r"\s{2,}", twint.group(1))[0].strip()
+            # "Sent to Y.?.": money sent to a person, whose initials are not kept
+            merchant = "TWINT sent" if behind.lower().startswith("sent to") else behind
         statement.rows.append(
             StatementRow(
                 transaction_date=day,
@@ -264,6 +285,81 @@ def parse_ubs_card(text: str, source_file: str = "") -> Statement:
         )
     for currency, count in skipped_currency.items():
         statement.add("warning", f"{count} row(s) in {currency} skipped: only CHF is supported.")
+    if pending:
+        statement.add(
+            "info",
+            f"{pending} purchase(s) not booked yet skipped: a later export will have them.",
+        )
+    return statement
+
+
+# --- UBS current account ---------------------------------------------------------------------
+
+UBS_ACCOUNT_HEADER = "Trade date;Trade time;Booking date"
+
+
+def looks_like_ubs_account(text: str) -> bool:
+    lines = text.lstrip("\ufeff").splitlines()
+    return (
+        bool(lines)
+        and lines[0].startswith("Account number:")
+        and any(line.startswith(UBS_ACCOUNT_HEADER) for line in lines[:20])
+    )
+
+
+def parse_ubs_account(text: str, source_file: str = "") -> Statement:
+    statement = Statement(source_file, "ubs_account")
+    lines = text.lstrip("\ufeff").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(UBS_ACCOUNT_HEADER))
+    stated = {}
+    for line in lines[:start]:
+        cells = line.split(";")
+        if len(cells) > 1 and cells[0] in ("From:", "Until:"):
+            stated[cells[0]] = cells[1].strip()
+    try:
+        statement.covered = (_date(stated["From:"]), _date(stated["Until:"]))
+    except (KeyError, ValueError):
+        statement.add("error", "No 'From:' and 'Until:' period at the top of the file.")
+    left_out = 0
+    for number, row in enumerate(csv.DictReader(lines[start:], delimiter=";"), start=start + 2):
+        debit, credit = _clean(row.get("Debit")), _clean(row.get("Credit"))
+        if not debit and not credit:
+            continue
+        who = _clean(row.get("Description1"))
+        details = _clean(row.get("Description3"))
+        if debit and re.search(r"\b(Transfer)?Wise\b", who, re.IGNORECASE):
+            kind = WISE
+        elif credit and re.search(r"revolut", f"{who} {details}", re.IGNORECASE):
+            kind = REVOLUT
+        else:
+            left_out += 1
+            continue
+        if _clean(row.get("Currency")) not in ("", "CHF"):
+            statement.add("warning", f"Line {number}: not in CHF; skipped.")
+            continue
+        try:
+            day = _date(_clean(row.get("Booking date")) or _clean(row.get("Trade date")))
+            amount = _cents(abs(_amount(debit or credit)))
+        except ValueError as error:
+            statement.add("error", f"Line {number}: {error}.")
+            continue
+        statement.rows.append(
+            StatementRow(
+                transaction_date=day,
+                amount_minor=amount,
+                direction=OUTFLOW if debit else INFLOW,
+                description="Sent to Wise" if kind == WISE else "Back from Revolut",
+                counterparty=kind,
+                excluded=True,
+                key=_clean(row.get("Transaction no.")),
+            )
+        )
+    statement.add(
+        "info",
+        f"Only the {len(statement.rows)} row(s) with Wise and Revolut are kept, as transfers; "
+        f"{left_out} other row(s) are counted elsewhere (payslips, fixed costs, card "
+        "statements) or are transfers between your accounts.",
+    )
     return statement
 
 
@@ -373,6 +469,8 @@ def _records_from_xlsx(path: Path) -> list[dict[str, Any]]:
 def parse_statement_text(text: str, source_file: str = "", product: str | None = None) -> Statement:
     """Detect a CSV statement layout from its header and parse it."""
     text = text.lstrip("\ufeff")
+    if looks_like_ubs_account(text):
+        return parse_ubs_account(text, source_file)
     lines = text.splitlines()
     body = lines[1:] if lines and lines[0].lower().startswith("sep=") else lines
     if not body:
@@ -387,7 +485,7 @@ def parse_statement_text(text: str, source_file: str = "", product: str | None =
         return parse_revolut(csv.DictReader(io.StringIO("\n".join(body))), source_file, product)
     raise UnknownStatementError(
         "Unknown statement layout. Supported: Swisscard CSV, UBS credit-card CSV, "
-        "Revolut statement (XLSX or CSV)."
+        "UBS current account CSV, Revolut statement (XLSX or CSV)."
     )
 
 

@@ -6,7 +6,7 @@ from typing import Any
 import flet as ft
 
 from ..engine.cash_flow import summarize_periods
-from ..services import compute_flows
+from ..services.flows import compute_flows
 from .overview import GRID, TEXT_SECONDARY
 from .overview_model import format_chf
 from .shell import AppContext, dropdown, heading, money_cell, note, subheading

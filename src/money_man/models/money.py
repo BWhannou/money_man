@@ -1,4 +1,14 @@
-"""Conversion between Decimal amounts and integer minor units (centimes)."""
+"""Conversion between francs and integer minor units (centimes).
+
+CHF amounts are stored and passed between modules as integer centimes (``*_minor``). Go
+through these functions instead of dividing or multiplying by 100 by hand, so francs are
+never read as centimes (or the other way round):
+
+- francs to centimes: ``to_minor`` (exact, typed amounts), ``round_to_minor`` (imports);
+- centimes to francs: ``from_minor`` (Decimal, for calculations), ``amount_text`` (text for
+  fields, messages and files), ``chart_value`` (float, for chart axes only);
+- ``round_to_francs``: centimes rounded to whole francs, still in centimes.
+"""
 
 from decimal import ROUND_HALF_EVEN, Decimal
 
@@ -30,3 +40,25 @@ def round_to_minor(amount: int | float | Decimal) -> tuple[int, bool]:
 
 def from_minor(minor: int) -> Decimal:
     return Decimal(minor) / MINOR_UNITS
+
+
+def amount_text(minor: int, grouped: bool = False) -> str:
+    """Centimes as plain francs: -1234.5 CHF is "-1234.50"; ``grouped`` gives "-1'234.50".
+
+    Exact (integer arithmetic, no float). For input fields, messages and exported files;
+    ``format_chf`` adds the "CHF" for display.
+    """
+    sign = "-" if minor < 0 else ""
+    whole, cents = divmod(abs(minor), MINOR_UNITS)
+    francs = f"{whole:,}".replace(",", "'") if grouped else str(whole)
+    return f"{sign}{francs}.{cents:02d}"
+
+
+def chart_value(minor: int) -> float:
+    """Centimes as float francs, for chart axes: never for sums or stored amounts."""
+    return minor / MINOR_UNITS
+
+
+def round_to_francs(minor: int) -> int:
+    """Centimes rounded to whole francs (half to even), still in centimes."""
+    return round(Decimal(minor) / MINOR_UNITS) * MINOR_UNITS

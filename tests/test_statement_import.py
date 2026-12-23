@@ -146,3 +146,75 @@ def test_bad_amount_is_an_error() -> None:
     text = SWISSCARD.replace(",12.5,", ",twelve,")
     statement = parse_statement_text(text)
     assert len(statement.errors) == 1
+
+
+def test_ubs_card_in_english_skips_a_purchase_not_booked_yet() -> None:
+    header = (
+        "Account number;Card number;Account/Cardholder;Purchase date;Booking text;Sector;"
+        "Amount;Original currency;Rate;Currency;Debit;Credit;Booked"
+    )
+    text = "\n".join(
+        [
+            "sep=;",
+            header,
+            "0000 0000 0000;4000 00XX XXXX 0000;JANE SAMPLE;18.12.2026;Shop  Paris  FRA;"
+            "Money orders;3000.0;CHF;;CHF;;;",
+            "0000 0000 0000;4000 00XX XXXX 0000;JANE SAMPLE;13.12.2026;Bakery  Bern  CHE;"
+            "Bakeries;14.95;CHF;;CHF;14.95;;14.12.2026",
+            "0000 0000 0000;4000 00XX XXXX 0000;JANE SAMPLE;30.11.2026;TWINT  *Digitec Galaxu"
+            "   ZUrich       CHE;Department stores;47.9;CHF;;CHF;47.9;;01.12.2026",
+            "0000 0000 0000;4000 00XX XXXX 0000;JANE SAMPLE;10.12.2026;TWINT  *Sent to Y.?."
+            "     079***0000   CHE;Banks;47.5;CHF;;CHF;47.5;;11.12.2026",
+            "0000 0000 0000;;JANE SAMPLE;20.11.2026;YOUR QR PAYMENT;;481.8;CHF;;CHF;;481.8;"
+            "23.11.2026",
+            ";;;;Total card bookings;;;;;CHF;14.95;481.8;466.85",
+        ]
+    )
+    statement = parse_statement_text(text, "transactions.csv")
+    assert statement.source_format == "ubs_card"
+    assert [(r.amount_minor, r.direction) for r in statement.rows] == [
+        (1495, OUTFLOW),
+        (4790, OUTFLOW),
+        (4750, OUTFLOW),
+        (48180, INFLOW),
+    ]
+    assert [r.counterparty for r in statement.rows[1:3]] == ["Digitec Galaxu", "TWINT sent"]
+    assert "079" not in repr(statement.rows[2].counterparty)
+    assert not statement.errors
+    assert [i.message for i in statement.issues] == [
+        "1 purchase(s) not booked yet skipped: a later export will have them."
+    ]
+
+
+UBS_ACCOUNT = "\n".join(
+    [
+        "\ufeffAccount number:;0000 00000000.40;",
+        "IBAN:;CH00 0000 0000 0000 0000 0;",
+        "From:;2026-05-01;",
+        "Until:;2026-06-30;",
+        "Opening balance:;100.00;",
+        "",
+        "Trade date;Trade time;Booking date;Value date;Currency;Debit;Credit;Individual amount;"
+        "Balance;Transaction no.;Description1;Description2;Description3;Footnotes;",
+        "2026-06-20;;2026-06-20;2026-06-20;CHF;-1100.00;;;10.00;T1;TransferWise Ltd;"
+        "Standing order;Reason for payment: P0000;;",
+        "2026-06-19;;2026-06-19;2026-06-19;CHF;;6000.00;;1110.00;T2;Example Employer AG;Salary;;;",
+        "2026-06-12;;2026-06-12;2026-06-12;CHF;;250.00;;-4890.00;T3;Jane Sample;credit;"
+        '"Reason for payment: Sent from Revolut; Costs: Incoming SIC-payment";;',
+        "2026-06-10;;2026-06-10;2026-06-10;CHF;-1500.00;;;-5140.00;T4;Sample Landlord AG;"
+        "Standing order;;;",
+    ]
+)
+
+
+def test_ubs_current_account_keeps_only_wise_and_revolut() -> None:
+    statement = parse_statement_text(UBS_ACCOUNT, "transactions.csv")
+    assert statement.source_format == "ubs_account" and not statement.errors
+    assert statement.period == (date(2026, 5, 1), date(2026, 6, 30))  # the file's, not the rows'
+    assert [(r.counterparty, r.direction, r.amount_minor) for r in statement.rows] == [
+        ("Wise", OUTFLOW, 1100_00),
+        ("Revolut", INFLOW, 250_00),
+    ]
+    assert all(r.excluded for r in statement.rows)  # transfers: never income or spending
+    assert "Sample" not in repr(statement.rows) and "CH00" not in repr(statement)
+    assert "2 other row(s)" in statement.issues[-1].message

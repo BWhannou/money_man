@@ -1,3 +1,5 @@
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import synthetic_workbook as synthetic
@@ -129,12 +131,35 @@ def test_import_equity_preview_and_commit(tmp_path, capsys) -> None:
     path = tmp_path / "PortfolioDetails.csv"
     path.write_text(export_text(), encoding="utf-8")
 
+    from money_man.data.market_prices import Quote
+
+    def yahoo(symbol: str):
+        if symbol == "UBSG.SW":
+            return Quote(symbol, "UBS GROUP N", "CHF", Decimal("31"), date(2026, 12, 15))
+        return None
+
+    # Offline (the tests' default): the portal price is the fallback, and is said so.
     assert import_equity([str(path), "--database", str(db)]) == 0
     out = capsys.readouterr().out
     assert "2023        57           0" in out and "38.4%" in out
     assert "Jane" not in out
-    assert import_equity([str(path), "--database", str(db), "--commit"]) == 0
-    assert "3 purchases, 6 awards" in capsys.readouterr().out
+    assert (
+        "Employer shares on 2026-12-14: 20 shares at CHF 30.00 (Yahoo unreachable: portal "
+        "price) = CHF 600.00 (not on the balance sheet yet)"
+    ) in out
+
+    args = [str(path), "--database", str(db), "--commit"]
+    assert import_equity([*args, "--keep-balance"], fetch=yahoo) == 0
+    out = capsys.readouterr().out
+    assert "3 purchases, 6 awards" in out and "Balance of" not in out
+    assert import_equity(args, fetch=yahoo) == 0
+    assert "Balance of Employer shares on 2026-12-14 set to CHF 620.00" in capsys.readouterr().out
+    with Database(db) as database:
+        repo = Repository(database)
+        assert repo.latest_price("UBSG") == (Decimal("31"), date(2026, 12, 15))
+        assert repo.price_instruments()[0].quote_symbol == "UBSG.SW"
+    assert import_equity([str(path), "--database", str(db)], fetch=yahoo) == 0
+    assert "(the balance sheet already shows it)" in capsys.readouterr().out
 
 
 def test_import_equity_sale_preview_and_commit(tmp_path, capsys, monkeypatch) -> None:
@@ -181,3 +206,50 @@ def test_import_investments_needs_the_sheet(tmp_path, capsys) -> None:
     Workbook().save(path)
     assert import_investments([str(path), "--database", str(tmp_path / "m.sqlite3")]) == 1
     assert "no 'Investments' sheet" in capsys.readouterr().out
+
+
+def test_import_real_estate(tmp_path, capsys) -> None:
+    from datetime import datetime
+
+    from openpyxl import Workbook
+
+    from money_man.cli import import_real_estate
+    from money_man.data.database import Database
+    from money_man.data.repository import Repository
+    from money_man.models.account import AccountSide
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Balance sheet"
+    sheet.append(["Fund", 90250, None, "Fund loan", "=Amortization!B12", "Haircut", 0.95])
+    sheet.append([None, None, None, None, None, "Valeur de retrait", 200])
+    sheet.append([None, None, None, None, None, "Number of shares", 500])
+    amortization = book.create_sheet("Amortization")
+    for line in (
+        ["Loan amount (€)", 100000],
+        ["Annual interest rate", 0.03],
+        ["Total term (months)", 120],
+        ["Deferral period (months)", 6],
+        ["Monthly loan insurance", 10],
+        ["Month", "Date"],
+        [1, datetime(2020, 1, 31)],
+    ):
+        amortization.append(line)
+    path = tmp_path / "wb.xlsx"
+    book.save(path)
+    db = tmp_path / "money.sqlite3"
+    with Database(db) as database:
+        database.migrate()
+        repo = Repository(database)
+        repo.create_account("Fund", AccountSide.ASSET, "real_estate", "X")
+        repo.create_account("Fund loan", AccountSide.LIABILITY, "mortgage", "X")
+
+    assert import_real_estate([str(path), "--database", str(db)]) == 0
+    out = capsys.readouterr().out
+    assert "500 units x EUR 200 less 5.0% haircut = EUR 95'000.00" in out
+    assert "No linked EUR/CHF rate" in out
+    assert import_real_estate([str(path), "--database", str(db), "--commit"]) == 0
+    assert "Written: Fund and Fund loan" in capsys.readouterr().out
+    with Database(db) as database:
+        repo = Repository(database)
+        assert len(repo.real_estate_holdings()) == 1 and len(repo.loans()) == 1

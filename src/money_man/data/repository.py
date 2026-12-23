@@ -12,10 +12,18 @@ from datetime import date
 from pathlib import Path
 
 from ..models.account import AccountSide
+from ..models.money import amount_text
+from ..models.month import month_text
 from .database import Database
 from .errors import RefusedChangeError
+from .flow_store import FlowMixin
+from .forecast_store import ForecastMixin
+from .income_store import IncomeMixin
 from .ledger import LedgerMixin
 from .portfolio_store import PortfolioMixin
+from .project_store import ProjectMixin
+from .real_estate_store import RealEstateMixin
+from .sub_account_store import SubAccountMixin
 from .workbook_import import ImportedAccount, WorkbookImport
 
 # Stable IDs for imported records, so that a re-import updates the same rows.
@@ -111,7 +119,16 @@ CARRIED = "carried"
 MANUAL = "manual"
 
 
-class Repository(LedgerMixin, PortfolioMixin):
+class Repository(
+    LedgerMixin,
+    PortfolioMixin,
+    RealEstateMixin,
+    IncomeMixin,
+    ForecastMixin,
+    FlowMixin,
+    SubAccountMixin,
+    ProjectMixin,
+):
     def __init__(self, database: Database) -> None:
         self.database = database
         self.connection = database.connection
@@ -186,8 +203,11 @@ class Repository(LedgerMixin, PortfolioMixin):
 
             for snapshot in staged.snapshots:
                 day = snapshot.snapshot_date.isoformat()
+                # One snapshot per month: the month's snapshot, whatever its day.
                 existing = conn.execute(
-                    "SELECT id, source FROM balance_snapshots WHERE snapshot_date = ?", (day,)
+                    "SELECT id, source FROM balance_snapshots "
+                    "WHERE substr(snapshot_date, 1, 7) = ?",
+                    (day[:7],),
                 ).fetchone()
                 if existing is not None and not existing[1].startswith("workbook"):
                     skipped.append(snapshot.snapshot_date)
@@ -198,9 +218,9 @@ class Repository(LedgerMixin, PortfolioMixin):
                         "DELETE FROM balance_entries WHERE snapshot_id = ?", (snapshot_id,)
                     )
                     conn.execute(
-                        "UPDATE balance_snapshots SET source = ?, import_batch_id = ?, "
-                        "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                        (snapshot.source, batch_id, snapshot_id),
+                        "UPDATE balance_snapshots SET snapshot_date = ?, source = ?, "
+                        "import_batch_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        (day, snapshot.source, batch_id, snapshot_id),
                     )
                     snapshots_replaced += 1
                 else:
@@ -367,7 +387,7 @@ class Repository(LedgerMixin, PortfolioMixin):
         balance = self.latest_balance_minor(account_id)
         if balance != 0:
             raise RefusedChangeError(
-                f"{account.name!r} still holds {balance / 100:.2f} CHF. Set its balance to 0 "
+                f"{account.name!r} still holds {amount_text(balance)} CHF. Set its balance to 0 "
                 "(or record a transfer out) before archiving it."
             )
         with self.connection:
@@ -413,18 +433,56 @@ class Repository(LedgerMixin, PortfolioMixin):
         ).fetchall()
         return [SnapshotRecord(r[0], date.fromisoformat(r[1]), r[2], r[3]) for r in rows]
 
+    def month_snapshot_day(self, day: date) -> date:
+        """The day of the month's update: the latest snapshot in ``day``'s month, else ``day``.
+
+        Keeping all of a month's balances on one date keeps the net worth of that date whole.
+        """
+        row = self.connection.execute(
+            "SELECT MAX(snapshot_date) FROM balance_snapshots "
+            "WHERE substr(snapshot_date, 1, 7) = ?",
+            (month_text(day),),
+        ).fetchone()
+        return date.fromisoformat(row[0]) if row and row[0] else day
+
     def ensure_snapshot(self, day: date) -> str:
         """Return the snapshot on ``day``, creating it if needed.
 
-        A new snapshot starts as a copy of the latest earlier one, restricted to active
-        accounts, with every entry marked 'carried' until it is updated. Net worth on the new
-        date is therefore complete from the start.
+        One snapshot per month (schema 023): when the month already has one on another day,
+        the database is backed up and that snapshot moves to ``day``, with its balances, so
+        it replaces the old date. Otherwise a new snapshot starts as a copy of the latest
+        earlier one, restricted to active accounts, with every entry marked 'carried' until
+        it is updated. Net worth on the new date is therefore complete from the start.
         """
         existing = self.connection.execute(
             "SELECT id FROM balance_snapshots WHERE snapshot_date = ?", (day.isoformat(),)
         ).fetchone()
         if existing:
             return existing[0]
+        same_month = self.connection.execute(
+            "SELECT id, snapshot_date FROM balance_snapshots WHERE substr(snapshot_date, 1, 7) = ?",
+            (month_text(day),),
+        ).fetchone()
+        if same_month:
+            self.database.backup(f"pre-replace-snapshot-{same_month[1]}")
+            old, new = same_month[1], day.isoformat()
+            with self.connection:
+                self.connection.execute(
+                    "UPDATE balance_snapshots SET snapshot_date = ?, "
+                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (new, same_month[0]),
+                )
+                # The month's forecast run and the goal plans made from it follow the date.
+                self.connection.execute("DELETE FROM forecast_runs WHERE snapshot_date = ?", (new,))
+                self.connection.execute(
+                    "UPDATE forecast_runs SET snapshot_date = ? WHERE snapshot_date = ?",
+                    (new, old),
+                )
+                self.connection.execute(
+                    "UPDATE goal_plans SET from_snapshot_date = ? WHERE from_snapshot_date = ?",
+                    (new, old),
+                )
+            return same_month[0]
         snapshot_id = str(uuid.uuid4())
         with self.connection:
             self.connection.execute(
@@ -613,7 +671,7 @@ class Repository(LedgerMixin, PortfolioMixin):
                         row.account_name,
                         row.side.value,
                         row.group_name,
-                        f"{row.amount_minor / 100:.2f}",
+                        amount_text(row.amount_minor),
                         row.source,
                     ]
                 )
@@ -629,7 +687,7 @@ class Repository(LedgerMixin, PortfolioMixin):
                         t.transfer_date.isoformat(),
                         accounts[t.from_account_id].name,
                         accounts[t.to_account_id].name,
-                        f"{t.amount_minor / 100:.2f}",
+                        amount_text(t.amount_minor),
                         t.note or "",
                     ]
                 )
@@ -645,7 +703,7 @@ class Repository(LedgerMixin, PortfolioMixin):
                     [
                         t.transaction_date.isoformat(),
                         accounts[t.account_id].name,
-                        f"{t.signed_minor / 100:.2f}",
+                        amount_text(t.signed_minor),
                         t.description,
                         categories.get(t.category_id or "", ""),
                         t.bucket,

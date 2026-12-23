@@ -14,16 +14,23 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from ..engine.budget import RuleSpec, TransactionRow, match_category
+from ..engine.card_categories import CATEGORY_NAMES, default_category
+from ..models.month import Month
 from .budget_import import BudgetImport
 from .database import Database
 from .errors import RefusedChangeError
-from .statement_import import INFLOW, OUTFLOW, Statement, StatementRow
+from .statement_import import INFLOW, OUTFLOW, REVOLUT, WISE, Statement, StatementRow
 
 # An imported transaction is matched to a transfer of the same amount and account up to this
 # many days apart (bank booking dates lag).
 TRANSFER_MATCH_DAYS = 4
 DESCRIPTION = "description"
 SOURCE_CATEGORY = "source_category"
+# A card payment into Revolut (transactions ``t``).
+_TO_REVOLUT = (
+    "(lower(coalesce(t.description, '')) LIKE '%revolut%' "
+    "OR lower(coalesce(t.counterparty, '')) LIKE '%revolut%')"
+)
 
 
 @dataclass(frozen=True)
@@ -68,6 +75,8 @@ class StatementResult:
     duplicates: int
     categorized: int
     linked: int
+    ignored: int = 0  # money into a credit card, marked as neither income nor expense
+    top_ups: int = 0  # card payments into Revolut, set aside for the trips
 
 
 @dataclass(frozen=True)
@@ -99,10 +108,9 @@ def fingerprint(account_id: str, row: StatementRow, occurrence: int) -> str:
 
 def _month_ok(month: str) -> str:
     try:
-        date.fromisoformat(f"{month}-01")
-    except ValueError:
-        raise RefusedChangeError(f"{month!r} is not a month (use YYYY-MM).") from None
-    return month
+        return str(Month.parse(month))
+    except ValueError as error:
+        raise RefusedChangeError(str(error)) from None
 
 
 class LedgerMixin:
@@ -158,11 +166,50 @@ class LedgerMixin:
             )
         ]
 
-    def list_import_batches(self) -> list[BatchRecord]:
+    def revolut_and_wise(self) -> list[tuple[date, str, int]]:
+        """The money through Revolut and Wise, as (day, kind, CHF centimes): ``top_up`` (a card
+        paying into Revolut, set aside as a transfer), ``wise`` (sent to Wise) and
+        ``back`` (back from Revolut), the last two from UBS current account statements."""
+        rows = self.connection.execute(
+            "SELECT t.transaction_date, 'top_up', t.amount_minor FROM transactions t "
+            "JOIN accounts a ON a.id = t.account_id WHERE a.account_type = 'credit_card' "
+            f"AND t.direction = ? AND t.excluded = 1 AND {_TO_REVOLUT} "
+            "UNION ALL SELECT t.transaction_date, CASE t.counterparty WHEN ? THEN 'wise' "
+            "ELSE 'back' END, t.amount_minor FROM transactions t "
+            "JOIN import_batches b ON b.id = t.import_batch_id "
+            "WHERE b.source_format = 'ubs_account' AND ((t.counterparty = ? AND t.direction = ?) "
+            "OR (t.counterparty = ? AND t.direction = ?))",
+            (OUTFLOW, WISE, WISE, OUTFLOW, REVOLUT, INFLOW),
+        ).fetchall()
+        return [(date.fromisoformat(r[0]), r[1], r[2]) for r in rows]
+
+    def top_up_cards(self) -> set[str]:
+        """The credit cards that pay into Revolut."""
+        rows = self.connection.execute(
+            "SELECT DISTINCT t.account_id FROM transactions t "
+            "JOIN accounts a ON a.id = t.account_id WHERE a.account_type = 'credit_card' "
+            f"AND t.direction = ? AND t.excluded = 1 AND {_TO_REVOLUT}",
+            (OUTFLOW,),
+        ).fetchall()
+        return {r[0] for r in rows}
+
+    def ubs_account_periods(self) -> list[tuple[date, date]]:
+        """The periods covered by the UBS current account statements imported."""
+        rows = self.connection.execute(
+            "SELECT period_start, period_end FROM import_batches WHERE source_format = "
+            "'ubs_account' AND status = 'committed' AND period_start IS NOT NULL "
+            "AND period_end IS NOT NULL"
+        ).fetchall()
+        return [(date.fromisoformat(r[0]), date.fromisoformat(r[1])) for r in rows]
+
+    def list_import_batches(self, cash_account: bool = False) -> list[BatchRecord]:
+        """The statements imported, the latest first. The UBS cash account's only on demand:
+        just its Wise and Revolut rows are kept, so it does not cover the account's flows."""
+        formats = "'swisscard', 'ubs_card', 'revolut'" + (", 'ubs_account'" * cash_account)
         rows = self.connection.execute(
             "SELECT id, account_id, source_file, source_format, period_start, period_end, "
             "row_count, imported_at FROM import_batches WHERE source_kind = 'csv' "
-            "AND source_format IN ('swisscard', 'ubs_card', 'revolut') "
+            f"AND source_format IN ({formats}) "
             "ORDER BY imported_at DESC, id"
         ).fetchall()
         return [
@@ -177,6 +224,17 @@ class LedgerMixin:
                 r[7],
             )
             for r in rows
+        ]
+
+    def import_days(self, source_format: str) -> list[date]:
+        """The days (UTC) on which files of this format were imported, newest first."""
+        return [
+            date.fromisoformat(r[0])
+            for r in self.connection.execute(
+                "SELECT DISTINCT substr(imported_at, 1, 10) FROM import_batches "
+                "WHERE source_format = ? ORDER BY 1 DESC",
+                (source_format,),
+            )
         ]
 
     def statement_coverage(self) -> dict[str, list[tuple[date, date]]]:
@@ -226,6 +284,9 @@ class LedgerMixin:
             else:
                 new_rows.append((print_, row))
 
+        self.learn_bank_categories(
+            {r.source_category for r in statement.rows if r.direction == OUTFLOW}
+        )
         rules = self._rule_specs()
         batch_id = str(uuid.uuid4())
         period = statement.period
@@ -274,15 +335,58 @@ class LedgerMixin:
                     ),
                 )
         linked = sum(self._link_existing_transfer(t) for t in inserted_ids)
+        ignored = self._ignore_card_inflows(account_id, inserted_ids)
+        top_ups = self._set_aside_top_ups(account_id, inserted_ids)
         return StatementResult(
-            batch_id, backup_path, len(new_rows), duplicates, categorized, linked
+            batch_id, backup_path, len(new_rows), duplicates, categorized, linked, ignored, top_ups
         )
+
+    def _set_aside_top_ups(self, account_id: str, transaction_ids: list[str]) -> int:
+        """A card payment into Revolut is a transfer, not spending: the trips
+        (services/trips.py) count what is spent from there. Only when Revolut is one of the
+        accounts, else the money would count nowhere. Undo one on the Transactions screen."""
+        if not self.connection.execute(
+            "SELECT 1 FROM accounts WHERE id = ? AND account_type = 'credit_card' "
+            "AND EXISTS (SELECT 1 FROM accounts WHERE lower(name) LIKE '%revolut%')",
+            (account_id,),
+        ).fetchone():
+            return 0
+        with self.connection:
+            return sum(
+                self.connection.execute(
+                    "UPDATE transactions AS t SET excluded = 1, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE t.id = ? AND t.direction = ? AND t.transfer_id IS NULL "
+                    f"AND t.excluded = 0 AND {_TO_REVOLUT}",
+                    (transaction_id, OUTFLOW),
+                ).rowcount
+                for transaction_id in transaction_ids
+            )
+
+    def _ignore_card_inflows(self, account_id: str, transaction_ids: list[str]) -> int:
+        """Money into a credit card is a repayment, not income: mark it as neither income
+        nor expense. Kept: credits linked to a transfer, and refunds that a rule put in an
+        expense category. Undo one on the Transactions screen."""
+        card = self.connection.execute(
+            "SELECT 1 FROM accounts WHERE id = ? AND account_type = 'credit_card'", (account_id,)
+        ).fetchone()
+        if not card or not transaction_ids:
+            return 0
+        marks = ",".join("?" * len(transaction_ids))
+        with self.connection:
+            cursor = self.connection.execute(
+                f"UPDATE transactions SET excluded = 1, updated_at = CURRENT_TIMESTAMP "
+                f"WHERE id IN ({marks}) AND direction = 'inflow' AND transfer_id IS NULL "
+                "AND excluded = 0 AND (category_id IS NULL OR category_id IN "
+                "(SELECT id FROM categories WHERE kind = 'income'))",
+                transaction_ids,
+            )
+        return cursor.rowcount
 
     def delete_import_batch(self, batch_id: str) -> Path:
         """Undo a statement import: its transactions go; transfers recorded stay."""
         if not self.connection.execute(
             "SELECT 1 FROM import_batches WHERE id = ? AND source_kind = 'csv' "
-            "AND source_format IN ('swisscard', 'ubs_card', 'revolut')",
+            "AND source_format IN ('swisscard', 'ubs_card', 'revolut', 'ubs_account')",
             (batch_id,),
         ).fetchone():
             raise RefusedChangeError("Unknown statement import.")
@@ -562,6 +666,64 @@ class LedgerMixin:
                     )
                     changed += 1
         return changed
+
+    # --- Default card categories ---------------------------------------------------------
+
+    def learn_bank_categories(self, extra: set[str | None] | None = None) -> int:
+        """Add a bank-category rule for each card merchant type of a purchase that has none,
+        to its default category (engine.card_categories), if that category exists. Merchant
+        types are learned from purchases only, so a repayment ("Payment") never gets one.
+        Returns the number of rules added."""
+        names = {c.name.lower(): c.id for c in self.list_categories() if c.kind == "expense"}
+        if not names:
+            return 0
+        known = {r.pattern for r in self.list_rules() if r.match_field == SOURCE_CATEGORY}
+        types = {
+            r[0]
+            for r in self.connection.execute(
+                "SELECT DISTINCT source_category FROM transactions WHERE direction = 'outflow' "
+                "AND source_category IS NOT NULL"
+            )
+        } | {t for t in (extra or set()) if t}
+        added = 0
+        for merchant_type in sorted(types):
+            target = default_category(merchant_type)
+            if merchant_type.strip().lower() in known or target is None:
+                continue
+            if target.lower() in names:
+                self.add_rule(SOURCE_CATEGORY, merchant_type, names[target.lower()])
+                known.add(merchant_type.strip().lower())
+                added += 1
+        return added
+
+    def setup_default_categories(self) -> tuple[int, int, int, Path]:
+        """Create the default card categories that do not exist yet, a rule for each merchant
+        type of the card's purchases, and categorize the transactions without a category.
+        A merchant refund ignored as "money into the card" counts again, in its category.
+        Returns (categories created, rules added, transactions categorized, backup)."""
+        backup = self.database.backup("pre-default-categories")
+        existing = {c.name.lower() for c in self.list_categories()}
+        created = 0
+        for name in CATEGORY_NAMES:
+            if name.lower() not in existing:
+                self.create_category(name, "expense")
+                created += 1
+        rules = self.learn_bank_categories()
+        learned = {r.pattern for r in self.list_rules() if r.match_field == SOURCE_CATEGORY}
+        with self.connection:
+            for t in self.list_transactions():
+                if (
+                    t.excluded
+                    and t.direction == INFLOW
+                    and not t.transfer_id
+                    and (t.source_category or "").strip().lower() in learned
+                ):
+                    self.connection.execute(
+                        "UPDATE transactions SET excluded = 0, updated_at = CURRENT_TIMESTAMP "
+                        "WHERE id = ?",
+                        (t.id,),
+                    )
+        return created, rules, self.apply_rules(), backup
 
     # --- Budgets -------------------------------------------------------------------------
 
