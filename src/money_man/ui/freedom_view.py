@@ -17,6 +17,7 @@ from ..services.freedom import (
 from ..services.freedom_budget import BudgetFreedom, budget_freedom
 from .charts import line_chart
 from .forms import parse_amount, parse_date
+from .freedom_stress_view import stress_test
 from .overview import SERIES, tile
 from .shell import AppContext, note, other_action, subheading, text_field
 from .table_style import header_row, line_row, text_cell
@@ -322,8 +323,8 @@ def parameters(view: FreedomView) -> list[ft.Control]:
         f"Forecast's inflation) to {francs(base.spending_at_retirement_minor)} in "
         f"{i.retirement.year}.",
         f"AVS pension: {avs}.",
-        f"Withdrawal rate: {s.withdrawal_rate:.1%} (an assumption; the methodology department "
-        f"will refine it). Need at 65: {francs(base.need_minor)}, "
+        f"Withdrawal rate: {s.withdrawal_rate:.1%} (an assumption, for about 30 years)"
+        f". Need at 65: {francs(base.need_minor)}, "
         f"{francs(base.need_today_minor)} in today's francs.",
         f"Pension contributions after Freedom: {mandatory}.",
         f"Accounts: {', '.join(s.groups)}. Today's pace, the money in over "
@@ -441,6 +442,8 @@ def freedom_section(ctx: AppContext) -> list[ft.Control]:
         *(budget_table(view, budget) if budget else []),
         ft.Container(height=6),
         *scenario_table(view),
+        ft.Container(height=6),
+        stress_test(ctx, view, budget),
         ft.Container(height=6),
         *parameters(view),
     ]

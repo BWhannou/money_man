@@ -33,7 +33,7 @@ class FreedomSettings:
     spending_minor: int | None = None  # None: the last 12 months'
     avs_monthly_minor: int | None = None  # the AVS estimate (today's francs); None: none
     avs_13th: bool = False  # the 13th AVS pension, paid once a year since December 2026
-    withdrawal_rate: float = 0.04
+    withdrawal_rate: float = 0.035
     count_mandatory: bool = True
     groups: tuple[str, ...] = field(default=GROUPS)
 

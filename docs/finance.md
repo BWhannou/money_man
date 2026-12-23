@@ -50,7 +50,7 @@ living and to safety; only the mandatory pension contributions of the payslip go
 repository): the birth date (nothing is computed without it), the retirement age (65), the
 target year (7 years ahead), the yearly spending in retirement (empty: the last 12 months),
 the AVS pension a month in today's francs (empty: none, the cautious case) and whether the
-13th pension counts, the withdrawal rate (4 %), whether the pension contributions after
+13th pension counts, the withdrawal rate (3.5 %, reviewed below), whether the pension contributions after
 Freedom count, and the balance sheet groups counted ("Retirement Accounts", "Family
 Accounts").
 
@@ -92,6 +92,41 @@ has its own "needed": it depends on how the accounts are filled.
 The returns are each account's Forecast method and rate in each scenario (Pessimistic,
 Baseline, Optimistic); inflation and salary growth are the scenario's too. They are fixed
 assumptions until the methodology department (ROADMAP Phase 6b) models them.
+
+**The withdrawal rate** (reviewed 2026-12-23, ROADMAP Phase 6b; confidence: medium). 3.5 % by
+default, 4 % before: that rule comes from US history. For 30 years, rising with inflation:
+
+| Source | Rate |
+|---|---|
+| Pfau 2010 (1900-2008), Switzerland: worst case, best mix in hindsight, no fees | 3.59 %; 4 % failed in 5.0 % of the periods |
+| The same, US / France | 4.02 % / 1.25 % |
+| Morningstar, US, 90 % chance of success | 3.9 % for 2026, 4.1 % for 2027 |
+| Anarkulova, Cederburg, O'Doherty, Sias 2025, 38 developed countries, 5 % risk of ruin | 2.31 % |
+
+A simulation with the Baseline (20'000 lives of 30 years; 60 % equities at 4 % and 40 % bonds at
+0.3 % after inflation, swings of 17 % and 5 % a year, correlation 0.1, independent years; no fees
+or tax) runs out of money in about 26 % of the cases at 4 %, 14 % at 3.5 % and 6 % at 3 %. With
+the Pessimistic returns (1.5 % and -0.3 %): 56, 39 and 21 %. The AVS is paid for life and the
+spending can adapt, which it does not count: hence 3.5 % rather than 3 %.
+
+**Stress test** (`engine/freedom_stress.py`, folded in the tab; ROADMAP Phase 6b step 1): in
+the Baseline, for today's pace or the year's budget, each assumption moved alone and the value
+from which the target date is missed (bisection on the gap at that date):
+
+| Assumption | Moved by |
+|---|---|
+| Inflation | +1 point (it raises the budget's spending, the need and the AVS) |
+| Returns, all accounts | -1 point |
+| Withdrawal rate | -0.5 point |
+| Spending in retirement | +20 % |
+| Salary growth | -2 points (the money in and the pension contributions) |
+| Pension contributions | they stop at Freedom |
+| AVS | -20 % |
+| Account values today | -30 % |
+
+"Several together" takes typed values. The budget's money in is computed again each time.
+Nothing is stored, and nothing says how likely a case is. Returns stay the same when inflation
+moves, which is harsh: they often follow it in part.
 
 **Action:** when the Baseline is behind at the target date, "Invest CHF ... more a year to
 reach Financial Freedom by ..." joins the actions. It never says what to invest in.

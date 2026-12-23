@@ -676,7 +676,7 @@ stay as they are. Returns are the Forecast scenarios' fixed returns per asset cl
     retirement; a typed amount replaces it;
   - the pensions expected then (AVS, from its estimate), which reduce what the capital
     must cover;
-  - the withdrawal rate: 4 % by default (decided 2026-12-21), an assumption the
+  - the withdrawal rate: 3.5 % by default (2026-12-23; 4 % before), an assumption the
     methodology department (Phase 6b) will refine; the returns from the
     Forecast scenarios, applied to each counted account's mix, after costs, on the same
     basis as the spending (nominal: both include inflation).
@@ -802,11 +802,11 @@ The user decides which figures replace today's.
 
 **Steps**
 
-- [ ] 1. Stress test in the Freedom tab, for today's pace and the year's budget: each
+- [x] 1. (2026-12-23) Stress test in the Freedom tab, for today's pace and the year's budget: each
   assumption moved alone, its break-even (how wrong it can be before the target year is
   missed), and several moved together. No new data; it tells where precision matters.
-- [ ] 2. Returns after inflation, by what each account holds, after fees (topics 1 and 3).
-- [ ] 3. The withdrawal rate in CHF, with the order of good and bad years (topics 2 and 13).
+- [x] 2. (2026-12-23, docs/forecast.md) Returns after inflation, by what each account holds, after fees (topics 1 and 3).
+- [x] 3. (2026-12-23, 3.5 %, docs/finance.md) The withdrawal rate in CHF, with the order of good and bad years (topics 2 and 13).
 - [ ] 4. Swiss pension rules and tax in retirement (topics 5, 6, 9 and 10).
 - [ ] 5. The mix that changes with age, then volatility and probabilities with Phase 6
   (topics 4, 7 and 13).
@@ -821,7 +821,7 @@ What Financial Freedom needs from it, most important first (listed 2026-12-21; t
    the gap between them. Inflation (the Forecast's "Spending growth") also raises the
    spending in retirement and the AVS pension.
 2. **The withdrawal rate** for this case: in CHF, for a retirement of about 30 years, with
-   the mix held then. 4 % by default until then (decided 2026-12-21); that rule comes from
+   the mix held then. It was 4 % until 2026-12-23, now 3.5 %; the 4 % rule comes from
    US history.
 3. **Returns by what each account holds**, after fees: a 100 % equity 3a is not a mixed 3a,
    and a single stock (UBS) is not a market.

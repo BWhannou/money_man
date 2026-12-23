@@ -1247,6 +1247,28 @@ def test_finance_screen_shows_financial_freedom_once_the_birth_date_is_set(app) 
     assert "Counted accounts today" in shown and "Needed today (Baseline)" in shown
     assert any(t.startswith("Target: 31.12.") for t in shown)
 
+    # The stress test is folded and computed only once opened.
+    assert "Stress test" in shown and "Salary growth" not in shown
+    controls = finance_page.finance_page(context)
+    head = next(
+        c
+        for top in controls
+        for c in walk(top)
+        if isinstance(c, ft.Container)
+        and c.on_click
+        and any(isinstance(t, ft.Text) and t.value == "Stress test" for t in walk(c))
+    )
+    head.on_click(None)  # type: ignore[misc, call-arg]
+    inside = [c for top in controls for c in walk(top)]
+    assert "Salary growth" in [t.value for t in inside if isinstance(t, ft.Text)]
+    rate = next(
+        c for c in inside if isinstance(c, ft.TextField) and c.label == "Withdrawal rate, %"
+    )
+    before = context.read(lambda r: r.get_setting("freedom.settings"))
+    rate.value = "3"
+    rate.on_submit(None)  # type: ignore[misc, call-arg]
+    assert context.read(lambda r: r.get_setting("freedom.settings")) == before  # only a trial
+
 
 def test_finance_screen_shows_the_budget_and_saves_a_typed_amount(app, monkeypatch) -> None:
     from money_man.data.statement_import import OUTFLOW, Statement, StatementRow
