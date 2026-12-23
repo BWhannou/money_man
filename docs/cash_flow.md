@@ -24,7 +24,8 @@ only the safety part; "saving and investment" together is what is not spent.
 
 - **Where the money goes decides its role.** An account of type `cash` or `savings` is
   saving; every other type (investment, brokerage, retirement, employee equity, real estate,
-  other) is investment. A standing order (a fixed cost of type Saving) follows the account
+  private equity, other) is investment. Unlisted shares have no bank list and no trades: the
+  transfers recorded into a private equity account, less those out, are what was invested. A standing order (a fixed cost of type Saving) follows the account
   it is paid into; without one, it counts as investment. A trade counts as investment unless
   it is in a cash or savings account.
 - **Saving is what remains:** cash income after the ordinary tax, the spending, and every

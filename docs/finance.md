@@ -218,8 +218,8 @@ What could go wrong and what it would cost, from the latest balance sheet.
   accounts and pillar 3a, at their balance) at the worst 12 months of MSCI World in CHF. In
   2008 both fell together, which the employer's cases alone do not show. In brackets, the
   share of net worth; matches, bonus and pay are not in net worth.
-- **Euro:** the real estate and loans in euros and the cash and savings accounts ticked under
-  "Settings" (setting `risk.euro_accounts`; by default the account paying a euro loan), less
+- **Euro:** the real estate and loans in euros and the cash, savings, private equity and "Other"
+  accounts ticked under "Settings" (setting `risk.euro_accounts`; by default the account paying a euro loan), less
   what is owed. A 10 % fall changes the net by a tenth of it.
 - **Other currencies:** the positions listed in another currency, a proxy for not hedged: a
   world fund also holds Swiss shares, and a fund listed in CHF may not be fully hedged.

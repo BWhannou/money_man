@@ -29,7 +29,7 @@ Every active account of the latest balance sheet takes part, with one valuation 
 | Pillar 3a | retirement with "3a" in the name | scenario (baseline 4 %) |
 | Property | real estate | scenario (baseline 0 %) |
 | Loan | mortgage, loan | follows the loan's schedule |
-| Unchanged | anything else (credit cards) | stays flat |
+| Unchanged | anything else (credit cards, private equity) | stays flat |
 
 The method and an own rate can be set per account (table `account_valuation`); an own rate
 replaces the scenario's rate in every scenario. The monthly valuation change is

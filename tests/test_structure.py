@@ -139,3 +139,19 @@ def test_allocation_itemises_pension_accounts_with_units() -> None:
     assert lines["Cash in funds"].family == "Cash and savings"
     assert lines["Cash in funds"].pension_minor == 500_00
     assert sum(line.amount_minor for line in lines.values()) == 91_000_00
+
+
+def test_private_equity_is_illiquid_flat_and_a_line_of_its_own() -> None:
+    from money_man.engine.forecast import default_method
+
+    day = date(2026, 12, 23)
+    rows = [row(day, "bank", A, "cash", 1_000), row(day, "pe", A, "private_equity", 3_000)]
+    latest = composition_history(rows)[-1]
+    assert latest.assets == {"cash": 1_000_00, "private_equity": 3_000_00}
+    found = {b.key: b for b in liquidity(latest, [])}
+    assert found["illiquid"].amount_minor == 3_000_00 and found["days"].amount_minor == 0
+    assert "private equity" in found["illiquid"].detail
+    types = {"bank": (A, "cash"), "pe": (A, "private_equity")}
+    lines = allocation(types, {"bank": 1_000_00, "pe": 3_000_00}, {})
+    assert [(x.label, x.family) for x in lines][0] == ("Private equity", "Private equity")
+    assert default_method("private_equity", "Shares") == "flat"

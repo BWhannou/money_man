@@ -194,6 +194,12 @@ def month_inputs(repository: Repository, month: Month) -> PeriodInputs:
         )
         - sum(s.net_minor for s in repository.equity_sales() if s.sale_date in month)
     )
+    # Unlisted shares have no bank list and no trades: the transfers recorded say what went in.
+    unlisted = {a.id for a in repository.list_accounts() if a.account_type == "private_equity"}
+    for t in repository.list_transfers():
+        if t.transfer_date in month:
+            into, out_of = t.to_account_id in unlisted, t.from_account_id in unlisted
+            buys += (into - out_of) * t.amount_minor
     trips = sum(p.trips_minor for p in trip_periods(repository, month))
     due = [c for c in repository.fixed_costs() if c.due(month)]
     into_saving = [c for c in due if c.kind == SAVING and c.target_account_id in saving_ids]

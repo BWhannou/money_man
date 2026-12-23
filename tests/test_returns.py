@@ -215,3 +215,7 @@ def test_a_portfolio_that_was_under_another_account(repo) -> None:
     assert by_name(repo, 2024)["Home"].result_minor == 20_00
     # Travel: 60 - 100 + 100 switched out - 50 bought = 10.
     assert found["Travel"].result_minor == 10_00
+
+
+def test_money_put_in_on_the_last_day_has_no_return_yet() -> None:
+    assert money_weighted_return(START, END, 0, 1000_00, [(END, 1000_00)]) is None

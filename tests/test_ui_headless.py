@@ -1350,6 +1350,36 @@ def test_finance_screen_shows_the_returns_and_saves_the_pension_interest(app) ->
     assert "2.5 %" in show() and "interest rate typed" in show()
 
 
+def test_unlisted_shares_can_be_ticked_as_euros(app) -> None:
+    from money_man.models.account import AccountSide
+    from money_man.services.risk import euro_accounts
+    from money_man.ui import risk_view as screen
+
+    context, page, _ = app
+    day = date(2026, 12, 20)
+
+    def add(r):
+        shares = r.create_account("Unlisted shares", AccountSide.ASSET, "private_equity", "X")
+        fund = r.create_account("Some fund", AccountSide.ASSET, "investment", "X")
+        r.set_balance(day, shares, 1000_00)
+        r.set_balance(day, fund, 1000_00)
+        return shares
+
+    shares = context.change(add)
+    names = [name for _, name in context.read(screen._euro_candidates)]
+    assert "Unlisted shares" in names and "Some fund" not in names
+    press(find(screen.risk_section(context)[0], ft.OutlinedButton, "Settings"))
+    dialog = page.open_alert
+    (box,) = [
+        c for c in walk(dialog) if isinstance(c, ft.Checkbox) and c.label == "Unlisted shares"
+    ]
+    box.value = True
+    press(find(dialog, ft.FilledButton, "Save"))
+    assert shares in context.read(euro_accounts)
+    view = context.read(screen.risk_view)
+    assert view is not None and 1000_00 in [x.amount_minor for x in view.euro]
+
+
 def test_finance_screen_shows_the_risk_and_saves_a_limit(app) -> None:
     from money_man.services.risk import Limits, risk_limits
     from money_man.ui import risk_view as screen

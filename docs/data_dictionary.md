@@ -25,7 +25,7 @@ All amounts are in CHF (single-currency assumption). Python code uses `Decimal`;
 | `id` | Stable identifier |
 | `name` | Display name |
 | `side` | `asset` or `liability` |
-| `account_type` | cash, savings, investment, retirement, real_estate, employee_equity, credit_card, mortgage, loan, other |
+| `account_type` | cash, savings, investment, retirement, real_estate, private_equity (unlisted shares, at cost), employee_equity, credit_card, mortgage, loan, other |
 | `currency` | Always `CHF` (kept for future multi-currency support) |
 | `active` | 1 if shown in current views |
 | `institution` | Optional |

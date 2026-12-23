@@ -8,7 +8,7 @@ import flet as ft
 from ..data.repository import Repository
 from ..engine.risk import CurrencyLine
 from ..services.risk import (
-    CASH_TYPES,
+    EURO_TYPES,
     Limits,
     RiskView,
     euro_accounts,
@@ -137,11 +137,11 @@ def currency_table(view: RiskView) -> list[ft.Control]:
     return found
 
 
-def _cash_accounts(repository: Repository) -> list[tuple[str, str]]:
+def _euro_candidates(repository: Repository) -> list[tuple[str, str]]:
     return [
         (a.id, a.name)
         for a in repository.list_accounts(include_archived=False)
-        if a.account_type in CASH_TYPES
+        if a.account_type in EURO_TYPES
     ]
 
 
@@ -171,7 +171,7 @@ def settings_form(ctx: AppContext, view: RiskView) -> None:
     chosen = ctx.read(euro_accounts)
     boxes = {
         account_id: ft.Checkbox(label=name, value=account_id in chosen)
-        for account_id, name in ctx.read(_cash_accounts)
+        for account_id, name in ctx.read(_euro_candidates)
     }
 
     def save() -> bool:

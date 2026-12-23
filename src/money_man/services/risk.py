@@ -14,8 +14,10 @@ from .cash_projection import LOAN_ACCOUNT_KEY, monthly_outflows
 from .employer_risk import ETF_SERIES, FX_SERIES, WORLD_SERIES, employer_risk
 
 LIMITS_KEY = "risk.limits"  # JSON {"employer_share": 0.1, "months": 6}, each optional
-EURO_KEY = "risk.euro_accounts"  # JSON list of the cash and savings accounts held in euros
+EURO_KEY = "risk.euro_accounts"  # JSON list of the accounts held in euros
 CASH_TYPES = ("cash", "savings")
+# Accounts the user can tick as euros. Not the investments: their funds have a listing currency.
+EURO_TYPES = (*CASH_TYPES, "private_equity", "other")
 
 
 @dataclass(frozen=True)
@@ -76,7 +78,7 @@ def risk_limits(repository: Repository) -> Limits:
 
 
 def euro_accounts(repository: Repository) -> set[str]:
-    """The cash and savings accounts in euros: as chosen, else the one paying a euro loan."""
+    """The accounts held in euros (``EURO_TYPES``): as chosen, else the one paying a euro loan."""
     stored = repository.get_setting(EURO_KEY)
     if stored is not None:
         return set(json.loads(stored))

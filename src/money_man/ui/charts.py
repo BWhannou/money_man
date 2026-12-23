@@ -34,6 +34,7 @@ CATEGORY_COLORS: dict[str, str] = {
     "employee_equity": CATEGORICAL[3],
     "retirement": CATEGORICAL[4],
     "real_estate": CATEGORICAL[5],
+    "private_equity": "#8a5a3c",  # brown: the eight slots are taken
     "other_asset": NEUTRAL,
     "credit_card": CATEGORICAL[6],
     "loans": CATEGORICAL[7],

@@ -160,3 +160,15 @@ def test_without_a_revolut_account_the_payment_stays_spending(tmp_path: Path) ->
         row = StatementRow(date(2026, 9, 5), 80_00, OUTFLOW, "REVOLUT**0000*, PARIS")
         assert repository.commit_statement(card, _statement(row)).top_ups == 0
         assert not repository.list_transactions()[0].excluded
+
+
+def test_a_transfer_to_private_equity_is_invested_not_saved(tmp_path: Path) -> None:
+    with Database(tmp_path / "pe.sqlite3") as database:
+        database.migrate()
+        repo = Repository(database)
+        bank = repo.create_account("Bank", AccountSide.ASSET, "cash", "X")
+        shares = repo.create_account("Unlisted", AccountSide.ASSET, "private_equity", "X")
+        repo.add_transfer(date(2026, 12, 23), bank, shares, 1000_00)
+        repo.add_transfer(date(2026, 12, 28), shares, bank, 300_00)
+        repo.add_transfer(date(2026, 11, 23), bank, shares, 50_00)
+        assert month_inputs(repo, Month(2026, 12)).net_buys_minor == 700_00

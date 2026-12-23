@@ -29,6 +29,7 @@ DOCUMENTS = {
     "investment": "The bank's tax report",
     "brokerage": "The bank's tax report",
     "employee_equity": "Plan's wealth tax statement",
+    "private_equity": "Purchase deed and share certificate",
     "credit_card": "December statement",
 }
 TO_CONFIRM = "Treatment to confirm"

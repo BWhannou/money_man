@@ -192,6 +192,7 @@ def returns_view(repository: Repository, year: int) -> ReturnsView | None:
                 found.append(unknown("no transaction list"))
             continue
         lost = checked.loss and checked.end_minor == 0
+        at_cost = row.account_type == "private_equity"  # not a market value: not compared
         if checked.source == NOTHING_RECORDED and account_id not in holdings and not lost:
             found.append(unknown("flows not recorded"))
             continue
@@ -212,10 +213,12 @@ def returns_view(repository: Repository, year: int) -> ReturnsView | None:
                 fee_rate,
                 round(average * fee_rate) if fee_rate is not None else None,
                 sale_fees if account_id == equity else 0,
-                "loss" if lost else "",
-                not lost,
+                "loss" if lost else "at cost" if at_cost else "",
+                not lost and not at_cost,
                 row.account_type in ("investment", "brokerage"),
-                None if lost else world.same_money(start, end, checked.start_minor, flows),
+                None
+                if lost or at_cost
+                else world.same_money(start, end, checked.start_minor, flows),
             )
         )
     names = {r.account_id: r.account_name for r in rows}

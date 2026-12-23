@@ -30,6 +30,7 @@ ASSET_CATEGORIES: tuple[tuple[str, str], ...] = (
     ("employee_equity", "Employer shares"),
     ("retirement", "Pension"),
     ("real_estate", "Real estate"),
+    ("private_equity", "Private equity"),
     ("other_asset", "Other assets"),
 )
 LIABILITY_CATEGORIES: tuple[tuple[str, str], ...] = (
@@ -46,6 +47,7 @@ _ASSET_TYPES = {
     "employee_equity": "employee_equity",
     "retirement": "retirement",
     "real_estate": "real_estate",
+    "private_equity": "private_equity",
 }
 _LIABILITY_TYPES = {"mortgage": "loans", "loan": "loans", "credit_card": "credit_card"}
 _RATIO = Decimal("0.0001")
@@ -182,7 +184,8 @@ def liquidity(
     locked_total = employer - remaining
     now = a.get("cash", 0) + a.get("savings", 0)
     days = a.get("investment", 0) + remaining
-    illiquid = a.get("real_estate", 0) + a.get("other_asset", 0)
+    private = a.get("private_equity", 0)
+    illiquid = a.get("real_estate", 0) + private + a.get("other_asset", 0)
     buckets = [
         Bucket("now", "Available now", now, "cash and savings accounts"),
         Bucket(
@@ -199,15 +202,22 @@ def liquidity(
             tuple(locked),
         ),
         Bucket("pension", "Pension", a.get("retirement", 0), "locked until retirement"),
-        Bucket("illiquid", "Illiquid", illiquid, "real estate: selling takes months"),
+        Bucket(
+            "illiquid",
+            "Illiquid",
+            illiquid,
+            "real estate: selling takes months"
+            + ("; private equity: no market until an exit" if private else ""),
+        ),
     ]
     return buckets
 
 
 # Families of the allocation, each line belongs to one (the Overview groups by them).
-STOCKS, REAL_ESTATE, PENSION, CASH, BONDS, OTHER = (
+STOCKS, REAL_ESTATE, PRIVATE_EQUITY, PENSION, CASH, BONDS, OTHER = (
     "Stocks",
     "Real estate",
+    "Private equity",
     "Pension, mix not known",
     "Cash and savings",
     "Bonds",
@@ -307,6 +317,8 @@ def allocation(
                 add(name, amount, "holdings not known", PENSION)
         elif key == "real_estate":
             add("Real estate (direct)", amount, "SCPI and crowdfunding", REAL_ESTATE)
+        elif key == "private_equity":
+            add("Private equity", amount, "unlisted shares, at cost", PRIVATE_EQUITY)
         else:
             add("Other assets", amount)
     return sorted(

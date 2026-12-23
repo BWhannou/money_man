@@ -33,6 +33,7 @@ ACCOUNT_TYPES = [
     ("investment", "Investment"),
     ("retirement", "Retirement (pillar 2 / 3a)"),
     ("real_estate", "Real estate"),
+    ("private_equity", "Private equity (unlisted)"),
     ("employee_equity", "Employee equity"),
     ("credit_card", "Credit card"),
     ("mortgage", "Mortgage"),

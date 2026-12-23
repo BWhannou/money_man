@@ -12,6 +12,7 @@ from ..engine.structure import (
     LIABILITY_CATEGORIES,
     OTHER,
     PENSION,
+    PRIVATE_EQUITY,
     REAL_ESTATE,
     STOCKS,
     AllocationLine,
@@ -45,6 +46,7 @@ INDENT = 22
 FAMILY_COLORS = {
     STOCKS: CATEGORY_COLORS["investment"],
     REAL_ESTATE: CATEGORY_COLORS["real_estate"],
+    PRIVATE_EQUITY: CATEGORY_COLORS["private_equity"],
     PENSION: CATEGORY_COLORS["retirement"],
     CASH: CATEGORY_COLORS["cash"],
     BONDS: CATEGORY_COLORS["savings"],

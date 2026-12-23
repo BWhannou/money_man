@@ -27,10 +27,13 @@ MIN_RISES = 6  # monthly rises needed to know a usual month
 def money_weighted_return(
     start: date, end: date, first_minor: int, last_minor: int, flows: Sequence[tuple[date, int]]
 ) -> float | None:
-    """The period's return; None when nothing was invested or no single rate fits."""
+    """The period's return; None when nothing was invested before the last day (money put in
+    that day has earned nothing yet) or no single rate fits."""
     days = (end - start).days
     inside = [(day, amount) for day, amount in flows if start < day <= end and amount]
-    if days <= 0 or (first_minor <= 0 and not any(amount > 0 for _, amount in inside)):
+    if days <= 0 or (
+        first_minor <= 0 and not any(amount > 0 and day < end for day, amount in inside)
+    ):
         return None
     if last_minor == 0 and not any(amount < 0 for _, amount in inside):
         return -1.0  # everything is lost

@@ -40,7 +40,15 @@ from ..models.account import AccountSide
 
 # Balance changes of these accounts include market or appraisal moves.
 LOW_CONFIDENCE_TYPES = frozenset(
-    {"investment", "brokerage", "retirement", "real_estate", "employee_equity", "other"}
+    {
+        "investment",
+        "brokerage",
+        "retirement",
+        "real_estate",
+        "private_equity",
+        "employee_equity",
+        "other",
+    }
 )
 
 
