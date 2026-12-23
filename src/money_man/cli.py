@@ -238,7 +238,8 @@ def import_statement(argv: Sequence[str] | None = None) -> int:
     print(
         f"\nImported into {account.name}: {result.inserted} new, {result.duplicates} already "
         f"there, {result.categorized} categorized, {result.linked} linked to transfers, "
-        f"{result.ignored} card credit(s) ignored (not income)."
+        f"{result.ignored} card credit(s) ignored (not income), "
+        f"{result.top_ups} Revolut top-up(s) set aside for the trips."
     )
     if result.backup_path:
         print(f"Backup: {result.backup_path}")

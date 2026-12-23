@@ -52,6 +52,10 @@ transfers, prices, and equity-plan cycles only, plus the expected totals the tes
    rule puts in an expense category (it lowers spending). "Count as income or spending" on
    Transactions undoes it for one row. Migration 013 applied the same rule to the card
    credits imported before.
+7. A card payment into Revolut (its description or merchant says so) is marked excluded too,
+   when the app has a Revolut account: it is a transfer, and the trips count what is spent
+   from there ([cash_flow.md](cash_flow.md)). Only the rows being imported are marked; the
+   same menu undoes it for one row.
 
 A card repayment can also be marked as a transfer from the paying account: an existing
 matching transfer is reused, otherwise one is recorded, and the paying account's line is

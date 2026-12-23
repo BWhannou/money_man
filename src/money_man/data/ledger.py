@@ -26,6 +26,11 @@ from .statement_import import INFLOW, OUTFLOW, REVOLUT, WISE, Statement, Stateme
 TRANSFER_MATCH_DAYS = 4
 DESCRIPTION = "description"
 SOURCE_CATEGORY = "source_category"
+# A card payment into Revolut (transactions ``t``).
+_TO_REVOLUT = (
+    "(lower(coalesce(t.description, '')) LIKE '%revolut%' "
+    "OR lower(coalesce(t.counterparty, '')) LIKE '%revolut%')"
+)
 
 
 @dataclass(frozen=True)
@@ -71,6 +76,7 @@ class StatementResult:
     categorized: int
     linked: int
     ignored: int = 0  # money into a credit card, marked as neither income nor expense
+    top_ups: int = 0  # card payments into Revolut, set aside for the trips
 
 
 @dataclass(frozen=True)
@@ -167,8 +173,7 @@ class LedgerMixin:
         rows = self.connection.execute(
             "SELECT t.transaction_date, 'top_up', t.amount_minor FROM transactions t "
             "JOIN accounts a ON a.id = t.account_id WHERE a.account_type = 'credit_card' "
-            "AND t.direction = ? AND t.excluded = 1 AND (lower(t.description) LIKE '%revolut%' "
-            "OR lower(coalesce(t.counterparty, '')) LIKE '%revolut%') "
+            f"AND t.direction = ? AND t.excluded = 1 AND {_TO_REVOLUT} "
             "UNION ALL SELECT t.transaction_date, CASE t.counterparty WHEN ? THEN 'wise' "
             "ELSE 'back' END, t.amount_minor FROM transactions t "
             "JOIN import_batches b ON b.id = t.import_batch_id "
@@ -183,8 +188,7 @@ class LedgerMixin:
         rows = self.connection.execute(
             "SELECT DISTINCT t.account_id FROM transactions t "
             "JOIN accounts a ON a.id = t.account_id WHERE a.account_type = 'credit_card' "
-            "AND t.direction = ? AND t.excluded = 1 AND (lower(t.description) LIKE '%revolut%' "
-            "OR lower(coalesce(t.counterparty, '')) LIKE '%revolut%')",
+            f"AND t.direction = ? AND t.excluded = 1 AND {_TO_REVOLUT}",
             (OUTFLOW,),
         ).fetchall()
         return {r[0] for r in rows}
@@ -332,9 +336,31 @@ class LedgerMixin:
                 )
         linked = sum(self._link_existing_transfer(t) for t in inserted_ids)
         ignored = self._ignore_card_inflows(account_id, inserted_ids)
+        top_ups = self._set_aside_top_ups(account_id, inserted_ids)
         return StatementResult(
-            batch_id, backup_path, len(new_rows), duplicates, categorized, linked, ignored
+            batch_id, backup_path, len(new_rows), duplicates, categorized, linked, ignored, top_ups
         )
+
+    def _set_aside_top_ups(self, account_id: str, transaction_ids: list[str]) -> int:
+        """A card payment into Revolut is a transfer, not spending: the trips
+        (services/trips.py) count what is spent from there. Only when Revolut is one of the
+        accounts, else the money would count nowhere. Undo one on the Transactions screen."""
+        if not self.connection.execute(
+            "SELECT 1 FROM accounts WHERE id = ? AND account_type = 'credit_card' "
+            "AND EXISTS (SELECT 1 FROM accounts WHERE lower(name) LIKE '%revolut%')",
+            (account_id,),
+        ).fetchone():
+            return 0
+        with self.connection:
+            return sum(
+                self.connection.execute(
+                    "UPDATE transactions AS t SET excluded = 1, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE t.id = ? AND t.direction = ? AND t.transfer_id IS NULL "
+                    f"AND t.excluded = 0 AND {_TO_REVOLUT}",
+                    (transaction_id, OUTFLOW),
+                ).rowcount
+                for transaction_id in transaction_ids
+            )
 
     def _ignore_card_inflows(self, account_id: str, transaction_ids: list[str]) -> int:
         """Money into a credit card is a repayment, not income: mark it as neither income

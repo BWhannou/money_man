@@ -366,7 +366,8 @@ def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) ->
             lambda res: (
                 f"{res.inserted} new, {res.duplicates} already there, "
                 f"{res.categorized} categorized, {res.linked} linked to transfers, "
-                f"{res.ignored} card credit(s) ignored (not income)."
+                f"{res.ignored} card credit(s) ignored (not income)"
+                + (f", {res.top_ups} Revolut top-up(s) counted as trips." if res.top_ups else ".")
             ),
         )
         return result is not None

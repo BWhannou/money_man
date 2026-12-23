@@ -116,3 +116,47 @@ def test_money_from_an_investment_recorded_on_transfers_is_not_a_negative_trip(r
     assert month_inputs(repository, JUNE).trips_minor == 250_00 - 1000_00
     repository.add_transfer(date(2026, 6, 15), ids["Crowdfunding"], ids["Revolut current"], 900_00)
     assert month_inputs(repository, JUNE).trips_minor == 150_00
+
+
+def _statement(*rows: StatementRow) -> Statement:
+    return Statement("card.csv", "swisscard", rows=list(rows))
+
+
+def test_revolut_top_ups_are_set_aside_at_import(repo) -> None:
+    repository = repo[0] if isinstance(repo, tuple) else repo
+    accounts = {a.name: a.id for a in repository.list_accounts()}
+    other = repository.create_account("Second card", AccountSide.LIABILITY, "credit_card", "X")
+    day = date(2026, 9, 5)
+    rows = (
+        StatementRow(day, 80_00, OUTFLOW, "REVOLUT**0000*, PARIS"),
+        StatementRow(day, 30_00, OUTFLOW, "Top-up", counterparty="Revolut**0000*"),
+        StatementRow(day, 12_00, OUTFLOW, "Canteen"),
+        StatementRow(day, 5_00, INFLOW, "Refund Revolut"),
+    )
+    before = sum(a for _, kind, a in repository.revolut_and_wise() if kind == "top_up")
+    result = repository.commit_statement(other, _statement(*rows))
+    assert (result.top_ups, result.ignored) == (2, 1)
+    assert other in repository.top_up_cards()
+    after = sum(a for _, kind, a in repository.revolut_and_wise() if kind == "top_up")
+    assert after - before == 110_00
+    kept = [t for t in repository.list_transactions(account_id=other) if not t.excluded]
+    assert [t.description for t in kept] == ["Canteen"]
+    # Counted again by hand, then the same file imported again: it stays as chosen.
+    top_up = next(
+        t for t in repository.list_transactions(account_id=other) if t.amount_minor == 80_00
+    )
+    repository.set_excluded(top_up.id, False)
+    assert repository.commit_statement(other, _statement(*rows)).top_ups == 0
+    # Not from a bank account: only a card pays into Revolut this way.
+    row = StatementRow(day, 20_00, OUTFLOW, "Revolut")
+    assert repository.commit_statement(accounts["UBS current"], _statement(row)).top_ups == 0
+
+
+def test_without_a_revolut_account_the_payment_stays_spending(tmp_path: Path) -> None:
+    with Database(tmp_path / "m.sqlite3") as database:
+        database.migrate()
+        repository = Repository(database)
+        card = repository.create_account("Card", AccountSide.LIABILITY, "credit_card", "X")
+        row = StatementRow(date(2026, 9, 5), 80_00, OUTFLOW, "REVOLUT**0000*, PARIS")
+        assert repository.commit_statement(card, _statement(row)).top_ups == 0
+        assert not repository.list_transactions()[0].excluded
