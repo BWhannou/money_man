@@ -169,17 +169,37 @@ def _first_of(row: Mapping[str, Any], names: Sequence[str]) -> Any:
 # --- Swisscard -------------------------------------------------------------------------------
 
 SWISSCARD_HEADERS = {"Transaction date", "Description", "Amount", "Debit/Credit"}
+# The export follows the language of the Swisscard site: French names to the English ones.
+SWISSCARD_FRENCH = {
+    "Date transaction": "Transaction date",
+    "Commerçant": "Merchant",
+    "Monnaie": "Currency",
+    "Montant": "Amount",
+    "Débit/Crédit": "Debit/Credit",
+    "Statut": "Status",
+    "Catégorie de commerçant": "Merchant Category",
+    "Catégorie enregistrée": "Registered Category",
+}
+SWISSCARD_DIRECTIONS = {"debit": OUTFLOW, "débit": OUTFLOW, "credit": INFLOW, "crédit": INFLOW}
+SWISSCARD_POSTED = ("posted", "comptabilisée")
+
+
+def _is_swisscard_header(header: Iterable[str]) -> bool:
+    return {SWISSCARD_FRENCH.get(name, name) for name in header} >= SWISSCARD_HEADERS
 
 
 def parse_swisscard(text: str, source_file: str = "") -> Statement:
     statement = Statement(source_file, "swisscard")
     skipped_status: Counter[str] = Counter()
     skipped_currency: Counter[str] = Counter()
-    for number, row in enumerate(csv.DictReader(io.StringIO(text)), start=2):
+    reader = csv.DictReader(io.StringIO(text))
+    names = [_clean(name) for name in reader.fieldnames or ()]
+    reader.fieldnames = [SWISSCARD_FRENCH.get(name, name) for name in names]
+    for number, row in enumerate(reader, start=2):
         if not any((value or "").strip() for value in row.values()):
             continue
         status = _clean(row.get("Status"))
-        if status and status.lower() != "posted":
+        if status and status.lower() not in SWISSCARD_POSTED:
             skipped_status[status] += 1
             continue
         currency = _clean(row.get("Currency")) or "CHF"
@@ -193,7 +213,7 @@ def parse_swisscard(text: str, source_file: str = "") -> Statement:
             statement.add("error", f"Line {number}: {error}.")
             continue
         kind = _clean(row.get("Debit/Credit")).lower()
-        if kind not in ("debit", "credit"):
+        if kind not in SWISSCARD_DIRECTIONS:
             statement.add("error", f"Line {number}: Debit/Credit is {kind!r}.")
             continue
         if amount == 0:
@@ -202,7 +222,7 @@ def parse_swisscard(text: str, source_file: str = "") -> Statement:
             StatementRow(
                 transaction_date=day,
                 amount_minor=amount,
-                direction=OUTFLOW if kind == "debit" else INFLOW,
+                direction=SWISSCARD_DIRECTIONS[kind],
                 description=_fix_mojibake(_clean(row.get("Description"))),
                 counterparty=_fix_mojibake(_clean(row.get("Merchant"))) or None,
                 source_category=_clean(row.get("Registered Category"))
@@ -479,7 +499,7 @@ def parse_statement_text(text: str, source_file: str = "", product: str | None =
     comma = next(csv.reader([body[0]]))
     if _is_ubs_header(_clean(h) for h in semicolon):
         return parse_ubs_card(text, source_file)
-    if SWISSCARD_HEADERS <= {_clean(h) for h in comma}:
+    if _is_swisscard_header(_clean(h) for h in comma):
         return parse_swisscard(text, source_file)
     if REVOLUT_HEADERS <= {_clean(h) for h in comma}:
         return parse_revolut(csv.DictReader(io.StringIO("\n".join(body))), source_file, product)

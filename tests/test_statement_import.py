@@ -84,6 +84,26 @@ def test_swisscard() -> None:
     assert not statement.errors
 
 
+def test_swisscard_in_french_reads_the_same_rows() -> None:
+    header, body = SWISSCARD.split("\n", 1)
+    assert header
+    french = (
+        "Date transaction,Description,Commerçant,Numéro de carte,Monnaie,Montant,"
+        "Monnaie étrangère,Montant étranger,Débit/Crédit,Statut,Catégorie de commerçant,"
+        "Catégorie enregistrée\n"
+        + body.replace(",Debit,", ",Débit,")
+        .replace(",Credit,", ",Crédit,")
+        .replace("Posted", "Comptabilisée")
+        .replace("Pending", "En suspens")
+    )
+
+    statement = parse_statement_text(french, "sc.csv")
+
+    assert statement.source_format == "swisscard"
+    assert statement.rows == parse_statement_text(SWISSCARD, "sc.csv").rows
+    assert [i.severity for i in statement.issues] == ["info"]  # the pending row
+
+
 def test_ubs_card_skips_identity_columns_and_total_row(tmp_path: Path) -> None:
     path = tmp_path / "transactions.csv"
     path.write_bytes(UBS_CARD.encode("cp1252"))

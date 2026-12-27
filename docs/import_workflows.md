@@ -31,7 +31,8 @@ transfers, prices, and equity-plan cycles only, plus the expected totals the tes
 
 ## Statement import (`money-man-import-statement`, Transactions screen)
 
-1. The layout is detected from the header: Swisscard CSV, UBS credit-card CSV (French
+1. The layout is detected from the header: Swisscard CSV (English or
+   French export), UBS credit-card CSV (French
    export checked; English and German headers mapped by name), Revolut statement (XLSX or
    CSV). Other files are refused.
 2. Rows are read into date, positive amount, direction, description, merchant, and bank
