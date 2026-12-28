@@ -6,14 +6,18 @@ from pathlib import Path
 import pytest
 from openpyxl import Workbook
 
+from money_man.data.database import Database
+from money_man.data.repository import Repository
 from money_man.data.statement_import import (
     INFLOW,
     OUTFLOW,
     UnknownStatementError,
     parse_revolut,
     parse_statement_text,
+    parse_ubs_account_pdf,
     read_statement,
 )
+from money_man.models.account import AccountSide
 
 SWISSCARD = (
     "﻿Transaction date,Description,Merchant,Card number,Currency,Amount,"
@@ -225,6 +229,77 @@ UBS_ACCOUNT = "\n".join(
         "Standing order;;;",
     ]
 )
+
+
+UBS_ACCOUNT_PDF = """Madam
+Jane Mary Sample
+Sample street 1
+Compte personnel UBS CHF 1,000.00
+IBAN CH00 0000 0000 0000 0000 0 Current balance
+Created on  02.07.2026
+Account transactions
+Time period: Current year and last 2 years
+Booking date Description Debit Credit Value date Balance
+Closing balance 1,000.00
+26.06.2026 Jane Sample 75.00 26.06.2026 1,000.00
+26.06.2026
+credit
+25.06.2026 Jane Mary Sample 40.00 25.06.2026 925.00
+25.06.2026
+e-banking credit
+22.06.2026 A Landlord With A Long
+Name
+-1,500.00 22.06.2026 885.00
+23.06.2026
+UBS Switzerland AG
+ab
+20.06.2026 TransferWise Ltd -1,100.00 20.06.2026 2,385.00
+20.06.2026
+Standing order
+12.06.2026 JANE SAMPLE 250.00 12.06.2026 3,485.00
+12.06.2026
+credit
+Opening balance 3,235.00
+Turnover -2,600.00 365.00
+(5 transactions 12.06.2026 -
+26.06.2026)
+"""
+
+
+def test_ubs_current_account_pdf() -> None:
+    statement = parse_ubs_account_pdf(UBS_ACCOUNT_PDF, "Transactions.pdf")
+    assert statement.source_format == "ubs_account" and not statement.errors
+    assert statement.period == (date(2026, 6, 12), date(2026, 7, 2))
+    assert [(r.counterparty, r.amount_minor, r.assumed) for r in statement.rows] == [
+        ("Revolut", 75_00, True),
+        ("Wise", 1100_00, False),
+        ("Revolut", 250_00, True),
+    ]
+    assert all(r.excluded for r in statement.rows)
+    assert "Sample" not in repr(statement) and "CH00" not in repr(statement)
+
+
+def test_ubs_current_account_pdf_with_a_missing_row_is_refused() -> None:
+    start = UBS_ACCOUNT_PDF.index("25.06.2026 Jane")
+    end = UBS_ACCOUNT_PDF.index("22.06.2026 A Landlord")
+    cut = parse_ubs_account_pdf(UBS_ACCOUNT_PDF[:start] + UBS_ACCOUNT_PDF[end:])
+    assert cut.errors
+    assert parse_ubs_account_pdf(UBS_ACCOUNT_PDF.replace("balance 3,235.00", "balance 1.00")).errors
+
+
+def test_ubs_current_account_pdf_and_csv_do_not_duplicate(tmp_path: Path) -> None:
+    csv_rows = parse_statement_text(UBS_ACCOUNT, "a.csv")  # May and June
+    pdf = parse_ubs_account_pdf(UBS_ACCOUNT_PDF, "b.pdf")
+    for index, (one, two) in enumerate(((csv_rows, pdf), (pdf, csv_rows))):
+        with Database(tmp_path / f"{index}.sqlite3") as database:
+            database.migrate()
+            repo = Repository(database)
+            cash = repo.create_account("UBS current", AccountSide.ASSET, "cash", "X")
+            first = repo.commit_statement(cash, one)
+            assert first.inserted == len(one.rows)
+            # The 75.00 of 26 June: the CSV covers that day without calling it Revolut.
+            assert repo.commit_statement(cash, two).inserted == 0
+            assert repo.commit_statement(cash, pdf).inserted == 0
 
 
 def test_ubs_current_account_keeps_only_wise_and_revolut() -> None:

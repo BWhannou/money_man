@@ -14,7 +14,9 @@ Supported layouts, detected from the header row:
   are kept, set aside as transfers: the cash flow statement estimates the spending done through
   Revolut and Wise with them (``services/cash_flow.py``). Everything else on the account is
   counted elsewhere: the salary from the payslips, bills from the fixed costs, card bills from
-  the card statements, the rest are transfers between the user's accounts.
+  the card statements, the rest are transfers between the user's accounts. The PDF export
+  ("Account transactions") is read too, but it never names Revolut: a plain credit from the
+  account holder's own name is assumed to come from there, and marked ``assumed``.
 
 Everything is CHF (ROADMAP.md section 1): a row in another currency is skipped and reported.
 Personal identifiers in the exports (card and account numbers, cardholder names) are never
@@ -24,10 +26,11 @@ read into the result.
 import csv
 import io
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -56,6 +59,7 @@ class StatementRow:
     source_category: str | None = None
     excluded: bool = False  # neither income nor expense (currency exchange)
     key: str = ""  # extra identity for the fingerprint, e.g. a timestamp
+    assumed: bool = False  # what the row is was guessed: the user confirms it
 
     @property
     def signed_minor(self) -> int:
@@ -383,6 +387,138 @@ def parse_ubs_account(text: str, source_file: str = "") -> Statement:
     return statement
 
 
+# The PDF export. A row reads "trade date, name, amount, value date, balance", then the booking
+# date, then details; a long name wraps before the amount.
+_PDF_AMOUNT = r"-?[\d,']+\.\d\d"
+_PDF_DATE = r"\d\d\.\d\d\.\d{4}"
+_PDF_ROW = re.compile(
+    rf"({_PDF_DATE}) (.*?)\s({_PDF_AMOUNT}) {_PDF_DATE} ({_PDF_AMOUNT})\s*\n({_PDF_DATE})[ ]*"
+    r"(?:\n(.*?))?(?:\n|$)",
+    re.DOTALL,
+)
+_PDF_LIMIT = 500  # the export stops there: older transactions are missing
+
+
+def looks_like_ubs_account_pdf(text: str) -> bool:
+    return all(words in text for words in ("Account transactions", "Closing balance", "UBS"))
+
+
+def _name_words(text: str) -> set[str]:
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return set(re.findall(r"[a-z]+", plain.lower()))
+
+
+def parse_ubs_account_pdf(text: str, source_file: str = "") -> Statement:
+    """The text of the "Account transactions" PDF. Every balance is checked against the next
+    one, so a line misread or missing (a filtered export) is an error, never a silent gap."""
+    statement = Statement(source_file, "ubs_account")
+    head, *parts = re.split(rf"(?m)^(?={_PDF_DATE} )", text)
+    created = re.search(rf"Created on\s+({_PDF_DATE})", head)
+    closing = re.search(rf"Closing balance\s+({_PDF_AMOUNT})", head)
+    opening = re.search(rf"Opening balance\s+({_PDF_AMOUNT})", text)
+    currency = re.search(rf"(?m)\b([A-Z]{{3}})\s+{_PDF_AMOUNT}\s*$", head)
+    if not (created and closing and opening and parts):
+        statement.add("error", "The dates, balances or transactions of the PDF are not readable.")
+        return statement
+    if not currency or currency.group(1) != "CHF":
+        statement.add("error", "The account is not in CHF.")
+        return statement
+
+    def cents(value: str) -> int:
+        return _cents(_amount(value.replace(",", "")))
+
+    holder = [_name_words(line) for line in head[: head.index("Created on")].splitlines()]
+    expected = cents(closing.group(1))
+    days: list[date] = []
+    left_out = 0
+    for part in parts:
+        match = _PDF_ROW.match(part)
+        if not match:
+            statement.add("error", f"The transaction of {part[:10]} is not readable.")
+            return statement
+        traded, who, raw_amount, balance, booked, details = match.groups()
+        amount = cents(raw_amount)
+        if cents(balance) != expected:
+            statement.add(
+                "error",
+                f"The balances do not follow each other at {traded}: transactions are missing. "
+                "Export the list without a filter on the amount.",
+            )
+            return statement
+        expected -= amount
+        days.append(_date(traded))
+        words = _name_words(who)
+        to_wise = amount < 0 and re.search(r"\b(Transfer)?Wise\b", who, re.IGNORECASE)
+        named = amount > 0 and re.search(r"revolut", f"{who} {details}", re.IGNORECASE)
+        own = (
+            amount > 0
+            and _clean(details).lower() == "credit"
+            and len(words) > 1
+            and any(words <= line for line in holder)
+        )
+        if not (to_wise or named or own):
+            left_out += amount != 0
+            continue
+        statement.rows.append(
+            StatementRow(
+                transaction_date=_date(booked),
+                amount_minor=abs(amount),
+                direction=OUTFLOW if to_wise else INFLOW,
+                description="Sent to Wise" if to_wise else "Back from Revolut",
+                counterparty=WISE if to_wise else REVOLUT,
+                excluded=True,
+                assumed=not (to_wise or named),
+            )
+        )
+    stated = re.search(r"\((\d+) transactions", text)
+    if cents(opening.group(1)) != expected or (stated and int(stated.group(1)) != len(parts)):
+        statement.add("error", "Transactions are missing: the opening balance does not match.")
+        return statement
+
+    first, last = min(days), _date(created.group(1))
+    period = re.search(r"Time period:[ ]*(.*)", head)
+    dates = re.findall(_PDF_DATE, period.group(1)) if period else []
+    if len(parts) >= _PDF_LIMIT:
+        first += timedelta(days=1)  # the first day may be cut
+        statement.add(
+            "info", f"The PDF stops at {_PDF_LIMIT} transactions: it is complete from {first}."
+        )
+    elif len(dates) == 2:
+        first = _date(dates[0])
+    if len(dates) == 2:
+        last = min(last, _date(dates[1]))
+    statement.covered = (first, last)
+    statement.add(
+        "info",
+        f"Only the {len(statement.rows)} row(s) with Wise and Revolut are kept, as transfers; "
+        f"{left_out} other row(s) are counted elsewhere (payslips, fixed costs, card "
+        "statements) or are transfers between your accounts.",
+    )
+    if any(row.assumed for row in statement.rows):
+        statement.add(
+            "info",
+            "The PDF does not name Revolut: the credits from your own name are taken as money "
+            "back from Revolut. Where a statement was already imported, that one is kept.",
+        )
+    return statement
+
+
+def _read_pdf(path: Path) -> Statement:
+    from pypdf import PdfReader
+    from pypdf.errors import PyPdfError
+
+    try:
+        text = "\n".join(page.extract_text() for page in PdfReader(path).pages)
+    except PyPdfError as error:
+        raise UnknownStatementError(f"This PDF cannot be read: {error}") from error
+    if not looks_like_ubs_account_pdf(text):
+        raise UnknownStatementError(
+            'Unknown PDF. Only the UBS current account\'s "Account transactions" PDF, in '
+            "English, is supported."
+        )
+    return parse_ubs_account_pdf(text, path.name)
+
+
 # --- Revolut ---------------------------------------------------------------------------------
 
 REVOLUT_HEADERS = {"Type", "Product", "Started Date", "Description", "Amount", "Currency", "State"}
@@ -505,11 +641,13 @@ def parse_statement_text(text: str, source_file: str = "", product: str | None =
         return parse_revolut(csv.DictReader(io.StringIO("\n".join(body))), source_file, product)
     raise UnknownStatementError(
         "Unknown statement layout. Supported: Swisscard CSV, UBS credit-card CSV, "
-        "UBS current account CSV, Revolut statement (XLSX or CSV)."
+        "UBS current account CSV or PDF, Revolut statement (XLSX or CSV)."
     )
 
 
 def read_statement(path: Path, product: str | None = None) -> Statement:
+    if path.suffix.lower() == ".pdf":
+        return _read_pdf(path)
     if path.suffix.lower() in (".xlsx", ".xlsm"):
         records = _records_from_xlsx(path)
         if records and REVOLUT_HEADERS <= set(records[0]):

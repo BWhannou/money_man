@@ -264,6 +264,7 @@ class LedgerMixin:
         backup_path = str(self.database.backup("pre-statement-import")) if has_data else None
 
         seen: Counter[tuple] = Counter()
+        known: Counter[tuple] = Counter()  # rows of the file found by their fingerprint
         new_rows: list[tuple[str, StatementRow]] = []
         duplicates = 0
         for row in statement.rows:
@@ -281,8 +282,13 @@ class LedgerMixin:
                 "SELECT 1 FROM transactions WHERE fingerprint = ?", (print_,)
             ).fetchone():
                 duplicates += 1
+                known[identity[:4]] += 1
             else:
                 new_rows.append((print_, row))
+        if statement.source_format == "ubs_account":
+            kept = self._new_account_rows(account_id, new_rows, known)
+            duplicates += len(new_rows) - len(kept)
+            new_rows = kept
 
         self.learn_bank_categories(
             {r.source_category for r in statement.rows if r.direction == OUTFLOW}
@@ -340,6 +346,35 @@ class LedgerMixin:
         return StatementResult(
             batch_id, backup_path, len(new_rows), duplicates, categorized, linked, ignored, top_ups
         )
+
+    def account_day_covered(self, day: date) -> bool:
+        """A UBS current account statement imported has this whole day (its last day may have
+        been cut by the download)."""
+        return any(start <= day < end for start, end in self.ubs_account_periods())
+
+    def _new_account_rows(
+        self, account_id: str, rows: list[tuple[str, StatementRow]], known: Counter[tuple]
+    ) -> list[tuple[str, StatementRow]]:
+        """The rows not there yet. The CSV has a transaction number and the PDF none, so their
+        fingerprints differ: compare day, direction, amount and text, as many times as each
+        occurs. An assumed row of a day already covered is dropped: the CSV knew better."""
+        spare: dict[tuple, int] = {}
+        kept = []
+        for print_, row in rows:
+            same = (row.transaction_date, row.direction, row.amount_minor, row.description)
+            if same not in spare:
+                stored = self.connection.execute(
+                    "SELECT COUNT(*) FROM transactions WHERE account_id = ? "
+                    "AND transaction_date = ? AND direction = ? AND amount_minor = ? "
+                    "AND description = ?",
+                    (account_id, same[0].isoformat(), *same[1:]),
+                ).fetchone()[0]
+                spare[same] = stored - known[same]
+            if spare[same] > 0:
+                spare[same] -= 1
+            elif not (row.assumed and self.account_day_covered(row.transaction_date)):
+                kept.append((print_, row))
+        return kept
 
     def _set_aside_top_ups(self, account_id: str, transaction_ids: list[str]) -> int:
         """A card payment into Revolut is a transfer, not spending: the trips

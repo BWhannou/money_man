@@ -35,6 +35,12 @@ transfers, prices, and equity-plan cycles only, plus the expected totals the tes
    French export), UBS credit-card CSV (French
    export checked; English and German headers mapped by name), Revolut statement (XLSX or
    CSV). Other files are refused.
+   The UBS current account is read from its CSV or its English "Account transactions" PDF.
+   The PDF checks every balance against the next (a gap is an error) and holds at most 500
+   transactions. It never names Revolut: a plain "credit" from the account holder's own name
+   is assumed to come from there. Those of days no earlier statement covers are listed in the
+   preview, to untick; on days already covered the earlier import is kept. The CSV names
+   Revolut, so prefer it.
 2. Rows are read into date, positive amount, direction, description, merchant, and bank
    category. Not read: card and account numbers, cardholder names.
 3. Skipped and reported: rows that are not final (pending, declined), rows in a currency

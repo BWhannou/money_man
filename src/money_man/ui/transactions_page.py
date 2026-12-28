@@ -106,8 +106,8 @@ def transactions_page(ctx: AppContext) -> list[ft.Control]:
         ),
         note(
             "Imported from bank and card statements (Swisscard, UBS card, UBS cash "
-            "account: only its Wise and Revolut rows). Amounts in CHF; other currencies are "
-            "skipped. Re-importing a file never creates duplicates."
+            "account, CSV or PDF: only its Wise and Revolut rows). Amounts in CHF; other "
+            "currencies are skipped. Re-importing a file never creates duplicates."
         ),
         ft.Row(
             [
@@ -302,7 +302,7 @@ async def pick_statement(ctx: AppContext) -> None:
     await import_files(
         ctx,
         "Statement to import",
-        ["csv", "xlsx"],
+        ["csv", "xlsx", "pdf"],
         lambda paths: statement_dialog(ctx, paths[0]),
         start_in=STATEMENTS,
     )
@@ -356,10 +356,29 @@ def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) ->
             )
         )
 
+    guessed = [row for row in statement.rows if row.assumed]
+    ticks = [
+        (
+            row,
+            ft.Checkbox(
+                label=f"{row.transaction_date}  {format_chf(row.amount_minor)}", value=True
+            ),
+        )
+        for row in ctx.read(
+            lambda r: [row for row in guessed if not r.account_day_covered(row.transaction_date)]
+        )
+    ]
+    if ticks:
+        lines.append(note("Untick the credits that did not come from Revolut:"))
+        lines.extend(tick for _, tick in ticks)
+
     def save() -> bool:
         if statement.errors:
             raise ValueError("The statement has errors; nothing can be imported.")
         chosen = account.value or ""
+        for row, tick in ticks:
+            if not tick.value and row in statement.rows:
+                statement.rows.remove(row)
 
         result = ctx.change(
             lambda r: r.commit_statement(chosen, statement),

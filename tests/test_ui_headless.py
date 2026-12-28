@@ -240,6 +240,27 @@ def test_navigation_event(app) -> None:
     assert rail.selected_index == 1
 
 
+def test_account_pdf_asks_which_credits_are_from_revolut(app, monkeypatch) -> None:
+    from test_statement_import import UBS_ACCOUNT_PDF
+
+    from money_man.data.statement_import import parse_ubs_account_pdf
+    from money_man.ui import transactions_page
+
+    context, page, _ = app
+    context.read(lambda r: r.create_account("UBS current", AccountSide.ASSET, "cash", "Cash"))
+    monkeypatch.setattr(
+        transactions_page,
+        "read_statement",
+        lambda path, product: parse_ubs_account_pdf(UBS_ACCOUNT_PDF, path.name),
+    )
+    transactions_page.statement_dialog(context, Path("Transactions.pdf"))
+    ticks = [c for c in walk(page.open_alert) if isinstance(c, ft.Checkbox)]
+    assert [t.value for t in ticks] == [True, True]  # the Wise row is certain: not asked
+    ticks[0].value = False
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message.startswith("2 new, 0 already there")
+
+
 def test_statement_import_dialog_then_categorize(app, tmp_path: Path) -> None:
     from test_statement_import import SWISSCARD
 

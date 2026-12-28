@@ -67,7 +67,7 @@ transfer or top-up.
    import; a credit that a rule puts in an expense category (a refund) still lowers spending.
    For the trips (docs/cash_flow.md), import two more files on Transactions, downloaded a few
    days after the balance sheet so that both reach its date: the **UBS card statement** (the
-   Revolut top-ups) and the **UBS cash account statement** (Wise, the money back from
+   Revolut top-ups) and the **UBS cash account statement** (CSV, or PDF: Wise, the money back from
    Revolut). A date is reached when the file has a purchase on or after it.
 9. **Fixed costs.** Only when one changes: on Cash flow, under "Fixed costs", add a new one,
    give one a new amount from a month, or end it (its ⋮ menu). Each is entered once with how often it is
