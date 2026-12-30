@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from ..models.money import amount_text
-from .budget_plan import BudgetLine
+from .budget_plan import BudgetLine, total_is_over
 
 SMALL_3A_ROOM = 100_00  # less room than this in the pillar 3a is not worth an action
 URGENT_DAYS = 7  # an action due within a week is urgent
@@ -54,19 +54,44 @@ def freedom_action(
     )
 
 
-def over_budget_action(over: Sequence[BudgetLine], year: int) -> Action | None:
-    """Categories of the budget well over their amount to date, the largest first."""
-    if not over:
+def over_budget_action(
+    over: Sequence[BudgetLine], year: int, everyday: BudgetLine | None = None
+) -> Action | None:
+    """Categories of the budget well over their amount to date, the largest first; and the
+    everyday spending as a whole, over even when no category stands out. One action."""
+    whole = everyday if everyday and total_is_over(everyday) else None
+    if not over and whole is None:
         return None
-    months = over[0].months_known
+    months = (whole or over[0]).months_known
     names = ", ".join(f"{x.name} +{_chf(x.over_minor)}" for x in over)
     rest = 12 - months
     room = "; ".join(
-        f"{x.name}: {_chf(x.left_minor // rest)} a month left"
+        f"{x.name}: {_chf(x.over_minor)} too much, the trips planned included"
+        if x.by_trip
+        else f"{x.name}: {_chf(x.left_minor // rest)} a month left"
         if rest and x.left_minor > 0
         else f"{x.name}: the year's budget is used"
         for x in over
     )
+    if whole is not None:
+        travel = sum(x.over_minor for x in over if x.by_trip)
+        reason = (
+            f"To the end of {calendar.month_name[months]}: {_chf(whole.spent_minor)} spent, "
+            f"{_chf(whole.to_date_minor)} budgeted."
+        )
+        if rest:
+            reason += (
+                f" To end the year on budget: {_chf(whole.left_a_month_minor or 0)} a month "
+                f"instead of {_chf(whole.budget_minor // 12)}."
+            )
+        return Action(
+            "budget",
+            f"Slow down: the everyday spending is {_chf(whole.over_minor)} over the {year} budget",
+            f"{reason} {room}." if room else reason,
+            "Transactions",
+            date(year, 12, 31),
+            whole.over_minor + travel,
+        )
     return Action(
         "budget",
         f"Slow down or change the {year} budget: {names}",

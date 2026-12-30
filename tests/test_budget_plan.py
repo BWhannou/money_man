@@ -18,6 +18,8 @@ from money_man.engine.budget_plan import (
     Leaves,
     default_budget,
     even_share,
+    total_is_over,
+    travel_to_date,
 )
 from money_man.engine.fixed_costs import SPENDING
 from money_man.models.account import AccountSide
@@ -73,6 +75,37 @@ def test_the_action_names_what_is_left_a_month() -> None:
     used = over_budget_action([line(800_00, 200_00, 900_00)], 2027)
     assert used is not None and "the year's budget is used" in used.reason
     assert over_budget_action([], 2027) is None
+
+
+def test_what_each_month_left_can_take() -> None:
+    assert line(2730_00, 682_50, 800_00).left_a_month_minor == 214_44  # 1'930 over 9 months
+    assert line(800_00, 200_00, 900_00).left_a_month_minor == 0  # used up
+    assert replace(line(800_00, 800_00, 700_00), months_known=12).left_a_month_minor is None
+
+
+def test_the_travels_are_over_only_with_the_trips_planned() -> None:
+    # 3'800 a year: 1'500 booked in January is no overrun, with 2'000 kept for trips.
+    assert travel_to_date(3800_00, 1500_00, 2000_00, 1) == 1500_00
+    assert travel_to_date(3800_00, 1500_00, 2500_00, 1) == 1300_00  # 200 too much
+    assert travel_to_date(3800_00, 1500_00, 0, 12) == 3800_00
+    trip = replace(line(3800_00, 1300_00, 1500_00), by_trip=True, kept_minor=2500_00)
+    assert trip.is_over and trip.free_minor == -200_00 and trip.landing_minor == 4000_00
+    action = over_budget_action([trip], 2027)
+    assert action is not None and "CHF 200.00 too much, the trips planned" in action.reason
+
+
+def test_the_everyday_total_warns_when_no_category_stands_out() -> None:
+    assert not total_is_over(line(24000_00, 6000_00, 6299_00))  # below 300
+    assert not total_is_over(line(24000_00, 6000_00, 6300_00))  # 300, but exactly 5 %
+    whole = line(24000_00, 6000_00, 6600_00)
+    action = over_budget_action([], 2027, whole)
+    assert action is not None and action.amount_minor == 600_00
+    assert "everyday spending is CHF 600.00 over the 2027 budget" in action.title
+    assert "CHF 1'933.33 a month instead of CHF 2'000.00" in action.reason
+    # A category well over is named in the same action.
+    both = over_budget_action([line(2400_00, 600_00, 900_00)], 2027, whole)
+    assert both is not None and both.amount_minor == 600_00 and "Shopping: CHF" in both.reason
+    assert over_budget_action([], 2027, line(24000_00, 6000_00, 6100_00)) is None
 
 
 @pytest.fixture
@@ -193,6 +226,27 @@ def test_a_month_counts_once_its_card_statement_is_in(repo) -> None:
     assert everything.landing_minor - everything.budget_minor == sum(
         x.over_minor for x in view.lines
     )
+
+
+def test_the_trips_planned_are_kept_from_the_travel_budget(repo) -> None:
+    repository, card, ids = repo
+    travel = repository.expense_category("Travel")
+    save_amounts(repository, 2027, {travel: 3800_00, ids["Shopping"]: 1200_00})
+    trip = repository.add_trip("Hills", date(2027, 8, 1), date(2027, 8, 14), 2500_00)
+    repository.add_trip("Later", date(2028, 1, 2), date(2028, 1, 9), 900_00)
+    assert by_name(budget_view(repository, DECEMBER))["Travel"].free_minor == 1300_00
+    # 1'000 of the trip booked in February, 620 in April (not a complete month): 1'500 kept.
+    rows = [(date(2027, 2, 3), 1000_00, "FLIGHT"), (date(2027, 4, 5), 620_00, "ROOM")]
+    spend(repository, card, "q1.csv", rows, date(2027, 4, 12))
+    for t in repository.list_transactions():
+        if t.description in ("FLIGHT", "ROOM"):
+            repository.set_trip(t.id, trip)
+    view = budget_view(repository, MAY)
+    assert view is not None and view.months_known == 3
+    found = by_name(view)["Travel"]
+    assert (found.spent_minor, found.kept_minor, found.free_minor) == (1000_00, 1500_00, 1300_00)
+    assert found.over_minor == 0 and found.landing_minor == 3800_00  # an even share: 950
+    assert view.everyday.budget_minor == total(view.of(ADJUSTABLE)).budget_minor - 3800_00
 
 
 def test_the_year_before_can_be_chosen_and_closes_on_what_was_spent(repo) -> None:

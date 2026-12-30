@@ -154,13 +154,20 @@ December 2027, for 2027).
 - **Budget to date:** fixed and one-off amounts in the month they are due, adjustable ones
   spread evenly.
 - **Landing** = spent + the budget of the months left. **Left** = budget - spent.
+- **Left a month** = left / the months of the year not counted yet, for each adjustable
+  category and, in the group's line, for the everyday spending (the adjustable categories
+  without Travel).
+- **Travel goes by trip**, not by month: *free* = left - what the trips of the year still have
+  to spend of their budgets (a trip over keeps nothing). A trip booked early is no overrun:
+  Travel is over when its spending and the trips planned exceed the year's budget.
 - **What this budget leaves** = the after-tax income expected (the cash flow statement for the
   months with a payslip, the Baseline forecast for the others, less the income tax in the
   fixed costs) - the budget (the landing once months count). Against the year's net worth
   goal, the rest would have to come from the markets.
 
-**Action:** an adjustable category more than 10 % and at least CHF 200 over its budget to
-date.
+**Action** (one, even for several reasons): the everyday spending more than 5 % and at least
+CHF 300 over its budget to date, or an adjustable category more than 10 % and at least CHF 200
+over (Travel: by its own rule above).
 
 **Limits:** the app does not see the fixed and one-off payments themselves; it counts them as
 paid when due, so a fixed cost that changes moves the budget with it. A planned payment made

@@ -30,7 +30,7 @@ GROUPS = (
 )
 YEAR_KEY = "budget_year"
 PLAN_COLUMNS = (256, 110, 110, 100, 208)
-TRACK_COLUMNS = (216, 92, 92, 92, 92, 92, 92)
+TRACK_COLUMNS = (214, 78, 78, 78, 78, 78, 78, 78)
 
 
 def month_name(number: int) -> str:
@@ -98,9 +98,25 @@ def tiles(view: BudgetView) -> ft.Control:
     return ft.Row(boxes, spacing=12, wrap=True)
 
 
+def _a_month(line: BudgetLine, width: int, bold: bool) -> ft.Control:
+    """What can be spent in each month left; for the travels, what no trip has taken yet."""
+    if line.by_trip:
+        color = FALL if line.free_minor < 0 else None
+        text = f"free {francs(line.free_minor)}" if line.months_known < 12 else "–"
+        return text_cell(text, width, right=True, bold=bold, color=color)
+    left = line.left_a_month_minor
+    return text_cell("–" if left is None else francs(left), width, right=True, bold=bold)
+
+
 def _cells(
-    view: BudgetView, line: BudgetLine, columns: tuple[int, ...], bold: bool = False
+    view: BudgetView,
+    line: BudgetLine,
+    columns: tuple[int, ...],
+    bold: bool = False,
+    everyday: BudgetLine | None = None,
 ) -> list[ft.Control]:
+    """``everyday``: what the monthly amount of a group is read from, when not from it all."""
+
     def money(value: int | None, width: int, color: str | None = None) -> ft.Control:
         text = "–" if value is None else francs(value)
         return text_cell(text, width, right=True, bold=bold, color=color)
@@ -109,24 +125,41 @@ def _cells(
         return [
             money(line.base_minor, columns[1]),
             money(line.budget_minor, columns[2]),
-            money(round(line.budget_minor / 12), columns[3]),
+            _a_month(everyday, columns[3], bold)
+            if everyday
+            else _a_month(line, columns[3], bold)
+            if line.by_trip
+            else money(round(line.budget_minor / 12), columns[3]),
         ]
     over = line.over_minor
     colour = FALL if line.is_over else None
+    monthly = everyday or (line if line.kind == ADJUSTABLE else None)
     return [
         money(line.budget_minor, columns[1]),
-        money(line.to_date_minor, columns[2]),
+        text_cell("by trip", columns[2], right=True, muted=True)
+        if line.by_trip
+        else money(line.to_date_minor, columns[2]),
         money(line.spent_minor, columns[3]),
         text_cell(signed(over) if over else "0", columns[4], right=True, bold=bold, color=colour),
         money(line.left_minor, columns[5]),
-        money(line.landing_minor, columns[6]),
+        _a_month(monthly, columns[6], bold) if monthly else money(None, columns[6]),
+        money(line.landing_minor, columns[7]),
     ]
 
 
 def table(view: BudgetView) -> list[ft.Control]:
     if view.months_known:
         columns = TRACK_COLUMNS
-        titles = ("", "Budget", "To date", "Spent", "Over / under", "Left", "Landing")
+        titles = (
+            "",
+            "Budget",
+            "To date",
+            "Spent",
+            "Over / under",
+            "Left",
+            "Left a month",
+            "Landing",
+        )
     else:
         columns = PLAN_COLUMNS
         titles = ("", "Last 12 months", f"Budget {view.year}", "A month", "Origin")
@@ -151,7 +184,9 @@ def table(view: BudgetView) -> list[ft.Control]:
             spacing=6,
             width=columns[0],
         )
-        rows.append(group_row([head, *_cells(view, total(lines), columns, bold=True)], WIDTH))
+        everyday = view.everyday if kind == ADJUSTABLE else None
+        cells = _cells(view, total(lines), columns, bold=True, everyday=everyday)
+        rows.append(group_row([head, *cells], WIDTH))
         for line in lines:
             cells = [text_cell(line.name, columns[0] - 14), *_cells(view, line, columns)]
             if not view.months_known:
@@ -211,6 +246,13 @@ def notes(view: BudgetView) -> list[ft.Control]:
         )
     else:
         lines.append("No month to compare yet: a month counts once its card statements are in.")
+    if any(x.by_trip for x in view.lines) and view.months_known < 12:
+        column = "Left a month" if view.months_known else "A month"
+        lines.append(
+            f"{column}: what each month left can take, updated at every import. Travel goes by "
+            "trip: free is what is left after the budgets of the trips planned, and it is not "
+            "in the monthly amount of the adjustable spending."
+        )
     lines.append(
         f"Last 12 months: {view.base_first} to {view.base_last}, raised by the Forecast's "
         "inflation. Taxes, saving and investing are not in the budget."

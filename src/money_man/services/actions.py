@@ -53,7 +53,7 @@ def open_actions(
             found.append(action)
     budget = views.budget if views else budget_view(repository, today)
     if budget is not None:
-        action = over_budget_action(budget.over, budget.year)
+        action = over_budget_action(budget.over, budget.year, budget.everyday)
         if action is not None:
             found.append(action)
     risk = None

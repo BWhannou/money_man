@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from ..data.repository import Repository
+from ..data.trip_store import TRAVEL
 from ..engine.budget_plan import (
     ADJUSTABLE,
     FIXED,
@@ -16,6 +17,7 @@ from ..engine.budget_plan import (
     default_budget,
     even_share,
     in_months,
+    travel_to_date,
 )
 from ..engine.cash_flow_statement import PeriodInputs, add, statement
 from ..engine.cash_projection import PlannedFlow
@@ -44,6 +46,11 @@ class BudgetView:
 
     def of(self, kind: str) -> list[BudgetLine]:
         return [line for line in self.lines if line.kind == kind]
+
+    @property
+    def everyday(self) -> BudgetLine:
+        """The adjustable categories together, without the travels."""
+        return total([x for x in self.of(ADJUSTABLE) if not x.by_trip], "Everyday spending")
 
     @property
     def over(self) -> list[BudgetLine]:
@@ -151,6 +158,21 @@ def _one_off(repository: Repository, months: list[Month]) -> dict[str, tuple[lis
             _, paid = found.setdefault(names[t.project_id or ""], ([0] * 12, [0] * 12))
             paid[months.index(day)] -= t.signed_minor
     return found
+
+
+def _kept_for_trips(repository: Repository, year: int, counted_to: date) -> int:
+    """What the trips of the year still have to spend of their budgets, the payments before
+    ``counted_to`` deducted. A trip over by then keeps nothing."""
+    trips = {
+        t.id: t.budget_minor
+        for t in repository.list_trips()
+        if t.budget_minor and t.start.year == year and t.end >= counted_to
+    }
+    for t in repository.list_transactions() if trips else ():
+        if t.trip_id in trips and t.transaction_date < counted_to:
+            if not t.excluded and not t.transfer_id:
+                trips[t.trip_id] += t.signed_minor
+    return sum(max(0, left) for left in trips.values())
 
 
 def _interest(repository: Repository, months: list[Month]) -> list[int]:
@@ -271,6 +293,11 @@ def budget_view(
     for key in {**card_base, **card_actual, **{k: 0 for k in typed if k in names}}:
         start = card_base.get(key, 0)
         budget = typed.get(key, default_budget(start, inflation))
+        spent = card_actual.get(key, 0)
+        by_trip = names.get(key, "").lower() == TRAVEL.lower()
+        kept = 0
+        if by_trip and known < 12:
+            kept = _kept_for_trips(repository, year, months[known].first_day)
         lines.append(
             BudgetLine(
                 key,
@@ -280,8 +307,12 @@ def budget_view(
                 budget,
                 key in typed,
                 known,
-                even_share(budget, known),
-                card_actual.get(key, 0),
+                travel_to_date(budget, spent, kept, known)
+                if by_trip
+                else even_share(budget, known),
+                spent,
+                by_trip=by_trip,
+                kept_minor=kept,
             )
         )
     for label, (planned, paid) in _one_off(repository, months).items():
