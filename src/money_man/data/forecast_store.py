@@ -222,15 +222,6 @@ class ForecastMixin:
             )
         return goal_id
 
-    def commit_goals(self, goals: list[Goal]) -> str:
-        """Save imported goals (the same goal imported again is updated); returns the backup."""
-        if not goals:
-            raise RefusedChangeError("No goal to import.")
-        backup = str(self.database.backup("pre-goals-import"))
-        for goal in goals:
-            self.save_goal(goal)
-        return backup
-
     def delete_goal(self, goal_id: str) -> None:
         """Delete a goal and its plans."""
         with self.connection:

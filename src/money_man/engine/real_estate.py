@@ -81,10 +81,6 @@ class Operation:
         return to_chf_minor(self.holding.value, self.rate, self.holding.currency)
 
     @property
-    def gross_value_chf_minor(self) -> int | None:
-        return to_chf_minor(self.holding.gross_value, self.rate, self.holding.currency)
-
-    @property
     def loan_balance(self) -> Decimal | None:
         return self.loan_status.balance if self.loan_status else None
 

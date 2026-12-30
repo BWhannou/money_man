@@ -140,20 +140,6 @@ class YearChange:
         relative, new = self.relative, self.new_money
         return None if relative is None or new is None else relative - new
 
-    @property
-    def checked_market(self) -> float | None:
-        """The market part from the imported flows, once every account is checked."""
-        if not self.check.complete or self.start_minor <= 0:
-            return None
-        return self.check.market_minor / self.start_minor
-
-    @property
-    def checked_loss(self) -> float | None:
-        """The accounts marked as a loss, once every account is checked."""
-        if not self.check.complete or self.start_minor <= 0:
-            return None
-        return self.check.loss_minor / self.start_minor
-
 
 def split_of(change: "YearChange") -> Split:
     start, relative = change.start_minor, change.relative

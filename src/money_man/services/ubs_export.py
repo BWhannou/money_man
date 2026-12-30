@@ -27,10 +27,6 @@ class HoldingMatch:
     before: PositionRow | None  # the account's position before the import
     asset_class: str
 
-    @property
-    def units_change(self) -> Decimal:
-        return self.holding.units - (self.before.quantity if self.before else Decimal(0))
-
 
 @dataclass
 class PortfolioPreview:

@@ -793,10 +793,6 @@ class LedgerMixin:
                 (str(uuid.uuid4()), match_field, pattern, category_id),
             )
 
-    def delete_rule(self, rule_id: str) -> None:
-        with self.connection:
-            self.connection.execute("DELETE FROM category_rules WHERE id = ?", (rule_id,))
-
     def apply_rules(self) -> int:
         """Categorize uncategorized, non-transfer transactions with the rules."""
         rules = self.rule_specs()

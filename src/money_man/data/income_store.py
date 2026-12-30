@@ -91,10 +91,6 @@ class IncomeMixin:
             )
         return len(slips), backup
 
-    def delete_payslip(self, month: str) -> None:
-        with self.connection:
-            self.connection.execute("DELETE FROM payslips WHERE pay_month = ?", (month,))
-
     def income_receipts(self, kind: str | None = None) -> list[IncomeReceipt]:
         rows = self.connection.execute(
             "SELECT id, kind, receipt_date, amount, currency, chf_minor, fx_rate, source "

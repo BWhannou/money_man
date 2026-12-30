@@ -31,13 +31,6 @@ class RealEstateView:
             return None
         return value - self.asset_balance[0]
 
-    @property
-    def loan_difference_minor(self) -> int | None:
-        loan = self.operation.loan_chf_minor
-        if loan is None or self.loan_balance is None:
-            return None
-        return loan - self.loan_balance[0]
-
 
 def real_estate_summary(repository: Repository, on: date | None = None) -> list[RealEstateView]:
     day = on or date.today()

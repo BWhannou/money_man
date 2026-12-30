@@ -13,7 +13,7 @@ Sources:
   reconcile the import.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -468,8 +468,3 @@ def _reconcile(workbook_net_worth: dict[date, int], result: WorkbookImport) -> N
             "missing_snapshot",
             f"{missing}: in the workbook's net-worth table but not in {HISTORY_SHEET!r}.",
         )
-
-
-def iter_issue_lines(result: WorkbookImport) -> Iterable[str]:
-    for issue in result.issues:
-        yield f"[{issue.severity}] {issue.message}"

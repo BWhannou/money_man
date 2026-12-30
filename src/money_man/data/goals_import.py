@@ -15,11 +15,9 @@ import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from ..engine.goals import Goal, yearly_goal
 
-_SHEET = re.compile(r"^(\d{4}) Objectives$")
 _GENERIC = {"investment", "account", "current", "saving", "savings", "credit", "card", "for"}
 _NAMESPACE = uuid.UUID("6f1d0c4e-1f6b-4c55-9d64-7a3f0c2b9e10")
 
@@ -75,22 +73,3 @@ def read_goals(
             )
         )
     return GoalsImport(year, goals, skipped)
-
-
-def read_workbook_goals(path: Path, accounts: Sequence[tuple[str, str]]) -> GoalsImport | None:
-    """The latest 'YYYY Objectives' sheet of the workbook; None when it has none."""
-    import openpyxl
-
-    book = openpyxl.load_workbook(path, data_only=True, read_only=True)
-    try:
-        sheets = [(int(m.group(1)), s) for s in book.sheetnames if (m := _SHEET.match(s))]
-        if not sheets:
-            return None
-        year, sheet = max(sheets)
-        rows = [
-            (r[1], r[2], r[3])
-            for r in book[sheet].iter_rows(max_row=30, max_col=4, values_only=True)
-        ]
-    finally:
-        book.close()
-    return read_goals(rows, year, accounts)

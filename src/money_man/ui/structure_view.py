@@ -9,7 +9,6 @@ import flet_charts as fc
 from ..engine.structure import (
     BONDS,
     CASH,
-    LIABILITY_CATEGORIES,
     OTHER,
     PENSION,
     PRIVATE_EQUITY,
@@ -36,8 +35,6 @@ from .charts import (
 from .overview import tile
 from .overview_model import format_chf, percent_ticks
 from .table_style import dot, group_row, header_row, line_row, text_cell
-
-_LIABILITIES = {key for key, _ in LIABILITY_CATEGORIES}
 
 # Tables of the Overview: a label column, then amounts.
 LABEL_W, AMOUNT_W, SHARE_W, BAR_W = 330, 130, 80, 240
