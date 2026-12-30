@@ -251,7 +251,7 @@ def test_account_pdf_asks_which_credits_are_from_revolut(app, monkeypatch) -> No
     monkeypatch.setattr(
         transactions_page,
         "read_statement",
-        lambda path, product: parse_ubs_account_pdf(UBS_ACCOUNT_PDF, path.name),
+        lambda path, product, references: parse_ubs_account_pdf(UBS_ACCOUNT_PDF, path.name),
     )
     transactions_page.statement_dialog(context, Path("Transactions.pdf"))
     ticks = [c for c in walk(page.open_alert) if isinstance(c, ft.Checkbox)]
@@ -811,6 +811,34 @@ def test_investments_tabs_follow_the_way_money_is_invested(app, tmp_path: Path) 
     find(context.body, ft.TextButton, "Buy")
     with pytest.raises(AssertionError):
         find(context.body, ft.FilledButton, "Invest by the rule")
+
+
+def test_an_account_with_overdrawn_cash_is_shown(app) -> None:
+    from decimal import Decimal
+
+    from money_man.data.portfolio_store import CASH_ID
+    from money_man.ui.investments_page import TAB_KEY
+
+    context, _, ids = app
+    fund = ids["fund"]
+
+    def setup(r) -> None:
+        r.upsert_instrument("AAA", "Fund A", "Fund", "CHF", Decimal("0.01"))
+        r.set_price("AAA", date.today(), Decimal(100))
+        r.save_position(fund, "AAA", Decimal(10), 900_00, "Stocks")
+        r.save_position(fund, CASH_ID, Decimal(1), 1_00, "Cash")
+        with r.connection:
+            r.connection.execute(
+                "UPDATE positions SET quantity = '-19.02', cost_basis_minor = -1902 "
+                "WHERE instrument_id = ?",
+                (CASH_ID,),
+            )
+
+    context.change(setup)
+    context.state.extra[TAB_KEY] = fund
+    context.show(view("Investments"))
+    bars = [c for c in walk(context.body) if isinstance(c, ft.ProgressBar)]
+    assert sorted(b.value for b in bars) == [0.0, 1.0]  # -2 % and 102 % of the account
 
 
 def test_investments_by_fund_across_accounts(app) -> None:

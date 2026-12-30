@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -14,6 +14,7 @@ from money_man.data.ubs_transactions_import import (
     OTHER,
     parse_ubs_transactions,
 )
+from money_man.engine.trade_check import BankTrade, RecordedTrade, check_trades
 from money_man.engine.year_on_year import AccountYear, YearCheck, check_year
 from money_man.models.account import AccountSide
 from money_man.services.year_check import year_check
@@ -144,6 +145,33 @@ def test_flows_are_stored_and_check_the_split(repo: Repository) -> None:
     assert account.market_minor == 200_00 - (81_09 + 113_91 - 20_00) and check.complete
 
 
+def test_a_trade_too_recent_for_the_list_still_counts(repo: Repository) -> None:
+    from money_man.models.month import Month
+    from money_man.services.cash_flow import month_inputs
+
+    fund = repo.create_account("Fund", AccountSide.ASSET, "investment", "Investment Accounts")
+    export = parse_ubs_transactions(EXPORT)
+    assert export.period is not None
+    repo.commit_ubs_transactions("t.csv", [FlowImport(fund, export.portfolios[0], export.period)])
+    end = export.period[1]
+    month = Month.of(end)
+    before = month_inputs(repo, month).net_buys_minor
+
+    def sell(day: date, minor: int) -> None:
+        with repo.connection:
+            repo.connection.execute("INSERT OR IGNORE INTO instruments(id, name) VALUES ('X', 'X')")
+            repo.connection.execute(
+                "INSERT INTO investment_trades(id, account_id, instrument_id, trade_date, units, "
+                "cash_minor, cost_basis_change_minor) VALUES (?, ?, 'X', ?, '-1', ?, 0)",
+                (str(day), fund, day.isoformat(), -minor),
+            )
+
+    sell(end, 400_00)  # sold the day the list was downloaded: not in it yet
+    assert month_inputs(repo, month).net_buys_minor == before - 400_00
+    sell(end - timedelta(days=6), 70_00)  # the list would have it: the bank is right
+    assert month_inputs(repo, month).net_buys_minor == before - 400_00
+
+
 def test_the_app_trades_are_corrected_to_the_bank(repo: Repository) -> None:
     from money_man.engine.trade_check import check_trades
     from money_man.services.ubs_transactions import trade_check
@@ -188,6 +216,30 @@ def test_the_app_trades_are_corrected_to_the_bank(repo: Repository) -> None:
         k: v[0] for k, v in held.items()
     }
     assert check_trades([], []).bank_minor == 0
+
+
+def test_a_sale_typed_at_another_price_is_corrected_not_doubled(repo: Repository) -> None:
+    fund = repo.create_account("Fund", AccountSide.ASSET, "investment", "Investment Accounts")
+    cash = repo.create_account("Current", AccountSide.ASSET, "cash", "Cash")
+    repo.save_position(fund, "F", Decimal("100"), 1000_00, "Stocks", name="Fund")
+    held = repo.list_positions(fund)[0]
+    repo.sell_units(held.id, Decimal("32"), 400_00, date(2026, 12, 18), cash)
+    [typed] = repo.list_trades(fund)
+    bank = BankTrade(date(2026, 12, 18), "F", -415_00, Decimal("-32"), "sale")
+    recorded = RecordedTrade(typed.id, typed.trade_date, "F", typed.cash_minor, typed.units)
+    check = check_trades([bank], [recorded], date(2026, 12, 18))
+    assert not check.missing and not check.pending and len(check.differing) == 1
+
+    export = parse_ubs_transactions(EXPORT)
+    assert export.period is not None
+    item = FlowImport(fund, export.portfolios[0], export.period, fix=[(typed.id, bank)])
+    repo.commit_ubs_transactions("t.csv", [item])
+    assert [t.cash_minor for t in repo.list_trades(fund)] == [-415_00]
+    assert [t.amount_minor for t in repo.list_transfers()] == [415_00]
+    assert repo.list_positions(fund)[0].quantity == Decimal("68")
+    repo.undo_trade(typed.id)
+    after = repo.list_positions(fund)[0]
+    assert (after.quantity, after.cost_basis_minor) == (Decimal("100"), 1000_00)
 
 
 def test_a_fund_sold_before_the_positions_export_is_added(repo: Repository) -> None:

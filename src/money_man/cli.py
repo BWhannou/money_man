@@ -209,8 +209,14 @@ def import_statement(argv: Sequence[str] | None = None) -> int:
     if not args.statement.is_file():
         print(f"File not found: {args.statement}", file=sys.stderr)
         return 2
+    path = args.database or database_path()
+    references: frozenset[str] = frozenset()
+    if path.is_file():
+        with Database(path) as database:
+            database.migrate()
+            references = Repository(database).wise_references()
     try:
-        statement = read_statement(args.statement, args.product)
+        statement = read_statement(args.statement, args.product, references)
     except UnknownStatementError as error:
         print(error, file=sys.stderr)
         return 2
@@ -222,7 +228,6 @@ def import_statement(argv: Sequence[str] | None = None) -> int:
         print("\nPreview only. Run again with --account NAME --commit to write it.")
         return 0
 
-    path = args.database or database_path()
     with Database(path) as database:
         database.migrate()
         repository = Repository(database)

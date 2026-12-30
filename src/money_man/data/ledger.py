@@ -27,6 +27,7 @@ TRANSFER_MATCH_DAYS = 4
 DESCRIPTION = "description"
 SOURCE_CATEGORY = "source_category"
 # A card payment into Revolut (transactions ``t``).
+WISE_REFERENCES_KEY = "trips.wise_references"
 _TO_REVOLUT = (
     "(lower(coalesce(t.description, '')) LIKE '%revolut%' "
     "OR lower(coalesce(t.counterparty, '')) LIKE '%revolut%')"
@@ -296,9 +297,16 @@ class LedgerMixin:
         rules = self._rule_specs()
         batch_id = str(uuid.uuid4())
         period = statement.period
+        references = self.wise_references() | statement.wise_references
         inserted_ids: list[str] = []
         categorized = 0
         with self.connection:
+            if references:
+                self.connection.execute(
+                    "INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE "
+                    "SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+                    (WISE_REFERENCES_KEY, " ".join(sorted(references))),
+                )
             self.connection.execute(
                 "INSERT INTO import_batches(id, source_file, source_kind, row_count, status, "
                 "account_id, source_format, period_start, period_end) "
@@ -346,6 +354,13 @@ class LedgerMixin:
         return StatementResult(
             batch_id, backup_path, len(new_rows), duplicates, categorized, linked, ignored, top_ups
         )
+
+    def wise_references(self) -> frozenset[str]:
+        """The payment references that go to Wise, learned from the statements imported."""
+        row = self.connection.execute(
+            "SELECT value FROM settings WHERE key = ?", (WISE_REFERENCES_KEY,)
+        ).fetchone()
+        return frozenset(row[0].split()) if row else frozenset()
 
     def account_day_covered(self, day: date) -> bool:
         """A UBS current account statement imported has this whole day (its last day may have

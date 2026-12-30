@@ -40,7 +40,9 @@ transfers, prices, and equity-plan cycles only, plus the expected totals the tes
    transactions. It never names Revolut: a plain "credit" from the account holder's own name
    is assumed to come from there. Those of days no earlier statement covers are listed in the
    preview, to untick; on days already covered the earlier import is kept. The CSV names
-   Revolut, so prefer it.
+   Revolut, so prefer it. The CSV also has the payment references, by which a payment to Wise
+   under the holder's own name is known (setting `trips.wise_references`, learned from the
+   payments that name Wise); the PDF has none and misses it.
 2. Rows are read into date, positive amount, direction, description, merchant, and bank
    category. Not read: card and account numbers, cardholder names.
 3. Skipped and reported: rows that are not final (pending, declined), rows in a currency
@@ -178,7 +180,7 @@ same period again replaces the account's flows of that period.
 
 The list also checks the trades recorded in the app during the year (Investments screen,
 "Invest" or a purchase by hand): a bank trade matches a recorded one of the same fund and
-direction within 7 days and CHF 1. The preview lists the bank's trades not recorded, the
+direction within 7 days, and within CHF 1 or for the same number of units. The preview lists the bank's trades not recorded, the
 amounts that differ and the app's trades the bank does not have. "Correct the app's trades
 to the bank's" records the missing ones, sets the differing ones to the bank's amount and
 units, and removes the others (with their transfer), so the cash flow statement's

@@ -47,7 +47,7 @@ def trade_check(
 ) -> TradeCheck:
     start, end = period
     recorded = [
-        RecordedTrade(t.id, t.trade_date, t.instrument_id, t.cash_minor)
+        RecordedTrade(t.id, t.trade_date, t.instrument_id, t.cash_minor, t.units)
         for t in repository.list_trades(account_id)
         if start <= t.trade_date <= end
     ]

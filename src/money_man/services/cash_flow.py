@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from ..data.equity_import import INSTRUMENT_ID
@@ -44,6 +44,9 @@ def _by_name(pairs: Iterable[tuple[str, int]]) -> tuple[tuple[str, int], ...]:
     for name, amount in pairs:
         totals[name] = totals.get(name, 0) + amount
     return tuple(totals.items())
+
+
+LIST_LAG = timedelta(days=5)  # a trade appears in the bank's transaction list once booked
 
 
 def saving_accounts(repository: Repository) -> set[str]:
@@ -174,8 +177,14 @@ def month_inputs(repository: Repository, month: Month) -> PeriodInputs:
     # shares came in as contributions and vesting).
     periods = repository.flow_periods()
 
+    flows = repository.account_flows()
+    known = {(f.account_id, f.trade_date) for f in flows if f.kind in (MONEY_IN, MONEY_OUT)}
+
     def listed(account_id: str, day: date) -> bool:
-        return any(p.account_id == account_id and p.start <= day <= p.end for p in periods)
+        """The list has the day's trades. In its last days a trade recorded in the app may
+        not be in it yet: it is, if the list has a trade of that day."""
+        ends = [p.end for p in periods if p.account_id == account_id and p.start <= day <= p.end]
+        return bool(ends) and (day <= max(ends) - LIST_LAG or (account_id, day) in known)
 
     buys = (
         sum(
@@ -187,7 +196,7 @@ def month_inputs(repository: Repository, month: Month) -> PeriodInputs:
         )
         + sum(
             f.amount_minor
-            for f in repository.account_flows()
+            for f in flows
             if f.flow_date in month
             and f.kind in (MONEY_IN, MONEY_OUT)
             and f.account_id not in saving_ids

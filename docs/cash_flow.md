@@ -27,7 +27,9 @@ only the safety part; "saving and investment" together is what is not spent.
   private equity, other) is investment. Unlisted shares have no bank list and no trades: the
   transfers recorded into a private equity account, less those out, are what was invested. A standing order (a fixed cost of type Saving) follows the account
   it is paid into; without one, it counts as investment. A trade counts as investment unless
-  it is in a cash or savings account.
+  it is in a cash or savings account. Where a UBS transaction list covers
+  the day, the list decides; but a trade recorded in the app in the list's last 5 days, on a day
+  the list has no trade, still counts: it was not booked yet when the list was downloaded.
 - **Saving is what remains:** cash income after the ordinary tax, the spending, and every
   outflow to investments. Buying investments with cash held from before makes a month's
   saving negative: money moving from safety to freedom.
@@ -111,7 +113,9 @@ No Revolut statement is imported. The trips are what is missing between two bala
   in. A month without a balance sheet has none; the next period covers both.
 - **Accounts:** the one paying the SCPI loan (Cash projection) and those named Revolut or
   Boursorama. A balance sheet where one of them was only carried over is skipped.
-- **Sources:** top-ups from the card statements (set aside at import, whichever card), Wise and the money back from the UBS cash
+- **Sources:** top-ups from the card statements (set aside at import, whichever card), Wise (by its
+  name or its payment reference, learned from the payments that name it: the bank may show your
+  own name instead) and the money back from the UBS cash
   account statement, both needed up to the balance sheet, the loan from its
   schedule, the distributions as recorded.
 - **Other money in:** a transfer from an investment (such as a crowdfunding repayment) must

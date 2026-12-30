@@ -422,7 +422,8 @@ def _portfolio(
                     money_cell(_pct(line.weight, 0), 80),
                     money_cell(_pct(line.target, 0), 80, muted=True),
                     ft.ProgressBar(
-                        value=float(line.weight or 0),
+                        # Overdrawn cash: a share below 0, and the others together above 1.
+                        value=min(1.0, max(0.0, float(line.weight or 0))),
                         color=SERIES,
                         bgcolor=GRID,
                         width=200,

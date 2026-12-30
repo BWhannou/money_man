@@ -175,8 +175,10 @@ class FlowMixin:
                     recorded += 1
                 for trade_id, trade in item.fix:
                     self.connection.execute(
+                        # One recorded by hand changed its position: what "Undo" gives back.
                         "UPDATE investment_trades SET units = ?, cash_minor = ?, "
-                        "cost_basis_change_minor = ? WHERE id = ? AND account_id = ?",
+                        "cost_basis_change_minor = CASE WHEN import_batch_id IS NULL "
+                        "THEN cost_basis_change_minor ELSE ? END WHERE id = ? AND account_id = ?",
                         (
                             str(trade.units),
                             trade.cash_minor,
@@ -184,6 +186,11 @@ class FlowMixin:
                             trade_id,
                             account_id,
                         ),
+                    )
+                    self.connection.execute(
+                        "UPDATE transfers SET amount_minor = ? WHERE id = "
+                        "(SELECT transfer_id FROM investment_trades WHERE id = ?)",
+                        (abs(trade.cash_minor), trade_id),
                     )
                     recorded += 1
                 for trade_id in item.remove:

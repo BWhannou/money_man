@@ -14,7 +14,9 @@ Supported layouts, detected from the header row:
   are kept, set aside as transfers: the cash flow statement estimates the spending done through
   Revolut and Wise with them (``services/cash_flow.py``). Everything else on the account is
   counted elsewhere: the salary from the payslips, bills from the fixed costs, card bills from
-  the card statements, the rest are transfers between the user's accounts. The PDF export
+  the card statements, the rest are transfers between the user's accounts. A payment to
+  Wise is known by its name or by its payment reference: the reference stays the same when the
+  bank shows the user's own name instead. The PDF export
   ("Account transactions") is read too, but it never names Revolut: a plain credit from the
   account holder's own name is assumed to come from there, and marked ``assumed``.
 
@@ -81,6 +83,7 @@ class Statement:
     products: tuple[str, ...] = ()  # Revolut only: every product found in the file
     product: str | None = None  # Revolut only: the product read
     covered: tuple[date, date] | None = None  # the period the file states, when it states one
+    wise_references: frozenset[str] = field(default=frozenset(), repr=False)  # learned here
 
     @property
     def errors(self) -> list[StatementIssue]:
@@ -331,7 +334,19 @@ def looks_like_ubs_account(text: str) -> bool:
     )
 
 
-def parse_ubs_account(text: str, source_file: str = "") -> Statement:
+_NAMES_WISE = re.compile(r"\b(Transfer)?Wise\b", re.IGNORECASE)
+_WISE_REFERENCE = re.compile(r"Reason for payment:\s*(P\d{4,})\b")
+
+
+def _wise_reference(details: str) -> str | None:
+    match = _WISE_REFERENCE.search(details)
+    return match.group(1) if match else None
+
+
+def parse_ubs_account(
+    text: str, source_file: str = "", wise_references: Iterable[str] = ()
+) -> Statement:
+    """``wise_references``: the ones earlier statements taught; this file's are added."""
     statement = Statement(source_file, "ubs_account")
     lines = text.lstrip("\ufeff").splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith(UBS_ACCOUNT_HEADER))
@@ -345,13 +360,21 @@ def parse_ubs_account(text: str, source_file: str = "") -> Statement:
     except (KeyError, ValueError):
         statement.add("error", "No 'From:' and 'Until:' period at the top of the file.")
     left_out = 0
-    for number, row in enumerate(csv.DictReader(lines[start:], delimiter=";"), start=start + 2):
+    rows = list(csv.DictReader(lines[start:], delimiter=";"))
+    learned = {
+        _wise_reference(_clean(row.get("Description3")))
+        for row in rows
+        if _clean(row.get("Debit")) and _NAMES_WISE.search(_clean(row.get("Description1")))
+    }
+    statement.wise_references = frozenset(r for r in learned if r)
+    references = statement.wise_references | set(wise_references)
+    for number, row in enumerate(rows, start=start + 2):
         debit, credit = _clean(row.get("Debit")), _clean(row.get("Credit"))
         if not debit and not credit:
             continue
         who = _clean(row.get("Description1"))
         details = _clean(row.get("Description3"))
-        if debit and re.search(r"\b(Transfer)?Wise\b", who, re.IGNORECASE):
+        if debit and (_NAMES_WISE.search(who) or _wise_reference(details) in references):
             kind = WISE
         elif credit and re.search(r"revolut", f"{who} {details}", re.IGNORECASE):
             kind = REVOLUT
@@ -448,7 +471,7 @@ def parse_ubs_account_pdf(text: str, source_file: str = "") -> Statement:
         expected -= amount
         days.append(_date(traded))
         words = _name_words(who)
-        to_wise = amount < 0 and re.search(r"\b(Transfer)?Wise\b", who, re.IGNORECASE)
+        to_wise = amount < 0 and _NAMES_WISE.search(who)
         named = amount > 0 and re.search(r"revolut", f"{who} {details}", re.IGNORECASE)
         own = (
             amount > 0
@@ -493,6 +516,11 @@ def parse_ubs_account_pdf(text: str, source_file: str = "") -> Statement:
         f"Only the {len(statement.rows)} row(s) with Wise and Revolut are kept, as transfers; "
         f"{left_out} other row(s) are counted elsewhere (payslips, fixed costs, card "
         "statements) or are transfers between your accounts.",
+    )
+    statement.add(
+        "warning",
+        "The PDF has no payment references: a payment to Wise under your own name is missed. "
+        "The CSV has them.",
     )
     if any(row.assumed for row in statement.rows):
         statement.add(
@@ -622,11 +650,16 @@ def _records_from_xlsx(path: Path) -> list[dict[str, Any]]:
     return [dict(zip(header, row, strict=False)) for row in rows[1:]]
 
 
-def parse_statement_text(text: str, source_file: str = "", product: str | None = None) -> Statement:
+def parse_statement_text(
+    text: str,
+    source_file: str = "",
+    product: str | None = None,
+    wise_references: Iterable[str] = (),
+) -> Statement:
     """Detect a CSV statement layout from its header and parse it."""
     text = text.lstrip("\ufeff")
     if looks_like_ubs_account(text):
-        return parse_ubs_account(text, source_file)
+        return parse_ubs_account(text, source_file, wise_references)
     lines = text.splitlines()
     body = lines[1:] if lines and lines[0].lower().startswith("sep=") else lines
     if not body:
@@ -645,7 +678,9 @@ def parse_statement_text(text: str, source_file: str = "", product: str | None =
     )
 
 
-def read_statement(path: Path, product: str | None = None) -> Statement:
+def read_statement(
+    path: Path, product: str | None = None, wise_references: Iterable[str] = ()
+) -> Statement:
     if path.suffix.lower() == ".pdf":
         return _read_pdf(path)
     if path.suffix.lower() in (".xlsx", ".xlsm"):
@@ -655,4 +690,4 @@ def read_statement(path: Path, product: str | None = None) -> Statement:
         raise UnknownStatementError(
             "Unknown spreadsheet layout. Only the Revolut account statement is supported."
         )
-    return parse_statement_text(_decode(path.read_bytes()), path.name, product)
+    return parse_statement_text(_decode(path.read_bytes()), path.name, product, wise_references)

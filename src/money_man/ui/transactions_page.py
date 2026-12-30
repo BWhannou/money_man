@@ -311,7 +311,7 @@ async def pick_statement(ctx: AppContext) -> None:
 def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) -> None:
     """Preview a statement and import it into the chosen account."""
     try:
-        statement = read_statement(path, product)
+        statement = read_statement(path, product, ctx.read(lambda r: r.wise_references()))
     except (UnknownStatementError, OSError, ValueError) as error:
         ctx.notify(str(error), error=True)
         return

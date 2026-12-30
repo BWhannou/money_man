@@ -1,8 +1,9 @@
 """The bank's trades against the trades recorded in the app, once a year.
 
 A bank trade matches a recorded trade of the same account and instrument, in the same
-direction, within ``DAYS`` days and ``AMOUNT_MINOR`` of the amount (the bank's units x
-price against what was typed). Each recorded trade matches one bank trade at most, the
+direction, within ``DAYS`` days, and either ``AMOUNT_MINOR`` of the amount (the bank's units
+x price against what was typed) or the same number of units (typed before the price was
+known). Each recorded trade matches one bank trade at most, the
 nearest in date first. A recorded trade of the list's last ``DAYS`` days that the bank does
 not have is pending (the bank books a few days later), not extra: it is never removed.
 """
@@ -33,6 +34,7 @@ class RecordedTrade:
     trade_date: date
     instrument_id: str
     cash_minor: int
+    units: Decimal | None = None
 
 
 @dataclass
@@ -74,12 +76,19 @@ def check_trades(
             if r.instrument_id == b.instrument_id
             and (r.cash_minor > 0) == (b.cash_minor > 0)
             and abs((r.trade_date - b.trade_date).days) <= DAYS
-            and abs(r.cash_minor - b.cash_minor) <= AMOUNT_MINOR
+            and (abs(r.cash_minor - b.cash_minor) <= AMOUNT_MINOR or r.units == b.units)
         ]
         if not candidates:
             check.missing.append(b)
             continue
-        best = min(candidates, key=lambda r: (abs((r.trade_date - b.trade_date).days), r.id))
+        best = min(
+            candidates,
+            key=lambda r: (
+                abs((r.trade_date - b.trade_date).days),
+                abs(r.cash_minor - b.cash_minor),
+                r.id,
+            ),
+        )
         left.remove(best)
         check.matched.append((b, best))
     left.sort(key=lambda r: r.trade_date)

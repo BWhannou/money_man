@@ -231,6 +231,35 @@ UBS_ACCOUNT = "\n".join(
 )
 
 
+def test_wise_is_known_by_its_payment_reference(tmp_path: Path) -> None:
+    named = UBS_ACCOUNT  # "TransferWise Ltd", reference P0000
+    own = named.replace("TransferWise Ltd", "Sample Jane").replace(";T1;", ";T9;")
+    other = own.replace("P0000", "P1111")
+    path = tmp_path / "own.csv"
+    path.write_text(own, encoding="utf-8")
+
+    def wise(statement) -> list[int]:
+        return [r.amount_minor for r in statement.rows if r.counterparty == "Wise"]
+
+    assert wise(read_statement(path)) == []  # nothing has taught the reference yet
+    with Database(tmp_path / "m.sqlite3") as database:
+        database.migrate()
+        repo = Repository(database)
+        cash = repo.create_account("UBS current", AccountSide.ASSET, "cash", "X")
+        repo.commit_statement(cash, parse_statement_text(named, "a.csv"))
+        assert repo.wise_references() == {"P0000"}
+        later = read_statement(path, None, repo.wise_references())
+        assert wise(later) == [1100_00]
+        repo.commit_statement(cash, later)
+        assert repo.wise_references() == {"P0000"}  # kept by a file that teaches nothing
+    assert wise(parse_statement_text(other, "b.csv", None, {"P0000"})) == []
+    # In one file: the payments that name Wise teach the reference to the others.
+    row = next(line for line in own.splitlines() if "Sample Jane" in line)
+    both = parse_statement_text(named + "\n" + row, "c.csv")
+    assert wise(both) == [1100_00, 1100_00]
+    assert "P0000" not in repr(both)
+
+
 UBS_ACCOUNT_PDF = """Madam
 Jane Mary Sample
 Sample street 1
