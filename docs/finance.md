@@ -144,7 +144,7 @@ December 2027, for 2027).
 |---|---|---|
 | Fixed | fixed costs of type spending, SCPI loan interest and insurance | the amounts due in the year (fixed costs list, loan schedule) |
 | Adjustable | the categories of the cards and Revolut | the last 12 months raised by the Forecast's Baseline inflation, or the amount typed under "Edit amounts" |
-| One-off | planned payments of the year (Cash projection), tax bills left out | their amounts |
+| One-off | planned payments of the year (Cash projection), tax bills left out | their amounts; a bank line linked to a project counts instead of its planned payment |
 
 - **Last 12 months:** December to November before the year, so that the default does not move
   once the year has started. Uncategorized spending joins "Other".
@@ -309,6 +309,31 @@ Each payment is stored once, as a planned flow with its `project_id` (schema 028
 projection shows a project's payments and does not change them; its menu "Make it a project"
 moves a plan there with the same dates and amounts (past payments are ticked).
 
+**Each payment counts once** (schema 030). A ticked payment asks how it was paid:
+
+- *by bank transfer*: UBS transfers are not imported, so the tick counts the planned amount;
+- *by card or Revolut*: the payment is also on a statement. Its line takes the place of the
+  planned payment (date and real amount) and leaves its category for "Projects". The lines
+  offered are within 31 days and 25 % of the planned amount; any other can be linked from
+  Transactions ("Trip or project");
+- *line not imported yet*: the payment waits, counted at its planned amount.
+
+A line linked to the project without a planned payment adds to its cost ("not planned"). In the
+budget, the one-off line compares what was planned with what was paid, and the lines of the
+projects leave the adjustable categories, the 12 months before included. In the Cash
+projection a payment with its line is left out (it is in the card bill), and the project's
+lines do not raise the average of the bills to come. Unlinking unticks the payment and gives
+the line its usual category back.
+
+Two checks in This month: the lines of the last 12 months without a category, and the payments
+waiting for their card line. They do not see a payment ticked "by bank transfer" by mistake
+that is also on a card.
+
+**Trips** are shown here too (docs/cash_flow.md): those to come, with an optional budget, and
+those made, by year, each opening on its lines, with the Travel spending that has no trip. A
+trip stays in the Travel category: its budget is a share of the Travel budget, never added to
+it. A project is decided, under way (something paid) or done (everything paid).
+
 **Home purchase.** Only considered for now. All the figures are typed and can be changed:
 
 - own money needed = price x (down payment + purchase costs); 20 % and 5 % to start with;
@@ -328,4 +353,4 @@ the notary and the land register are added; a pension fund withdrawal is at leas
 once every 5 years, for the main home (bsv.admin.ch).
 
 Code: `engine/projects.py`, `data/project_store.py`, `services/projects.py`,
-`ui/projects_view.py`.
+`services/trips.py`, `ui/projects_view.py`, `ui/trips_view.py`, `ui/link_field.py`.

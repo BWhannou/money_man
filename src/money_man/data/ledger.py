@@ -130,6 +130,8 @@ class LedgerMixin:
     if TYPE_CHECKING:  # from TripMixin
 
         def sort_trips(self) -> int: ...
+        def _release(self, t: TransactionRow) -> None: ...
+        def _off_project(self, t: TransactionRow) -> None: ...
 
     # --- Reads ---------------------------------------------------------------------------
 
@@ -147,7 +149,7 @@ class LedgerMixin:
             "SELECT t.id, t.account_id, t.transaction_date, t.amount_minor, t.direction, "
             "COALESCE(t.description, ''), t.counterparty, t.source_category, t.category_id, "
             "c.kind, t.transfer_id, t.excluded, t.import_batch_id, t.note, "
-            "t.trip_id, t.trip_by_hand, t.original_amount "
+            "t.trip_id, t.trip_by_hand, t.original_amount, t.project_id, t.payment_id "
             "FROM transactions t LEFT JOIN categories c ON c.id = t.category_id "
             + ("WHERE " + " AND ".join(where) + " " if where else "")
             + "ORDER BY t.transaction_date DESC, t.created_at DESC, t.id",
@@ -172,6 +174,8 @@ class LedgerMixin:
                 trip_id=r[14],
                 trip_by_hand=bool(r[15]),
                 original=r[16],
+                project_id=r[17],
+                payment_id=r[18],
             )
             for r in rows
         ]
@@ -572,6 +576,8 @@ class LedgerMixin:
             "SELECT 1 FROM accounts WHERE id = ?", (other_account_id,)
         ).fetchone():
             raise RefusedChangeError("Choose the other account of the transfer.")
+        with self.connection:
+            self._release(t)
         if not self._link_existing_transfer(transaction_id):
             source, target = (
                 (t.account_id, other_account_id)
@@ -640,6 +646,8 @@ class LedgerMixin:
         if t.transfer_id and excluded:
             raise RefusedChangeError("A transfer is already left out of income and expenses.")
         with self.connection:
+            if excluded and t.project_id:
+                self._off_project(t)
             self.connection.execute(
                 "UPDATE transactions SET excluded = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (int(excluded), transaction_id),
@@ -734,8 +742,10 @@ class LedgerMixin:
             self._category(category_id)
         with self.connection:
             # A line settled by hand stays: the trips' dates no longer move it. Another
-            # category than its trip's takes it off the trip.
+            # category than its trip's or its project's takes it off.
             same = category_id == t.category_id
+            if not same:
+                self._release(t)
             stays = t.trip_id if same else None
             settled = t.trip_by_hand if same else category_id is not None
             self.connection.execute(

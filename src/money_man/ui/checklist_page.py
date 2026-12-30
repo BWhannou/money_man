@@ -119,11 +119,17 @@ def _row(ctx: AppContext, month: str, number: int, step: Step) -> ft.Control:
     labels = [p[0] for p in ctx.pages]
     if step.screen in labels:
         screen, tab = step.screen, step.tab
+
+        def show(_: Any) -> None:
+            if step.key == "categories" and step.status != DONE:  # every month at once
+                ctx.state.extra.update(tx_month="all", tx_account="all", tx_uncategorized=True)
+            go_to(ctx, screen, tab)
+
         actions.append(
             ft.TextButton(
                 content=f"Open {step.screen}",
                 icon=ft.Icons.ARROW_FORWARD,
-                on_click=lambda _: go_to(ctx, screen, tab),
+                on_click=show,
             )
         )
     return ft.Container(

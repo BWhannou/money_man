@@ -22,7 +22,7 @@ from .engine.goals import MONTHLY_METRICS
 from .goal_board import invest_hint
 from .models.month import Month
 from .services.cash_projection import cash_projection, projection_account
-from .services.projects import payments_to_confirm
+from .services.projects import lines_for, payments_to_confirm, waiting_for_card
 from .ui.overview_model import format_chf
 
 DONE, TODO, WAITING, CHECK, SUGGESTED = "done", "todo", "waiting", "check", "suggested"
@@ -420,6 +420,54 @@ def _projects(repository: Repository, today: date) -> Step | None:
     )
 
 
+def _project_lines(repository: Repository) -> Step | None:
+    """The project payments made by card whose line is not linked: counted as planned until
+    then. No step without one."""
+    waiting = waiting_for_card(repository)
+    if not waiting:
+        return None
+    ready = sum(1 for _, p in waiting if lines_for(repository, p))
+    total = format_chf(sum(p.amount_minor for _, p in waiting))
+    return Step(
+        "project_lines",
+        "Projects: link the payments made by card",
+        TODO if ready else WAITING,
+        f"{len(waiting)} payment(s) waiting for their card line, {total}. "
+        + (f"{ready} can be linked now." if ready else "Their line is not imported yet."),
+        "Finance",
+        tab="Projects",
+    )
+
+
+def _categories(repository: Repository, month: Month) -> Step | None:
+    """The lines of the last 12 months without a category, which hide a payment counted twice
+    and leave the budget incomplete."""
+    first = (month - 11).first_day
+    lines = [t for t in repository.list_transactions() if t.transaction_date <= month.last_day]
+    if not lines:
+        return None
+    title = "Give every card and Revolut line a category"
+    found = [
+        t
+        for t in lines
+        if t.transaction_date >= first and t.bucket in ("income", "expense") and not t.category_id
+    ]
+    if not found:
+        return Step("categories", title, DONE, "None left over the last 12 months.", "Transactions")
+    months = sorted({str(Month.of(t.transaction_date)) for t in found}, reverse=True)
+    out = sum(t.amount_minor for t in found if t.direction == "outflow")
+    into = sum(t.amount_minor for t in found if t.direction == "inflow")
+    amounts = [f"{format_chf(m)} {w}" for m, w in ((out, "paid"), (into, "received")) if m]
+    return Step(
+        "categories",
+        title,
+        TODO,
+        f"{len(found)} line(s) without a category, {' and '.join(amounts)}: {_names(months)}. "
+        "Link a project's payment to its project there.",
+        "Transactions",
+    )
+
+
 def _plan_next_year(repository: Repository, month: Month) -> Step | None:
     """December: next year's goals entered and planned before 1 January."""
     if month.number != 12:
@@ -473,6 +521,7 @@ def month_checklist(repository: Repository, month: Month, today: date | None = N
         _scpi(repository, month),
         _card(repository, month),
         _revolut(repository, month),
+        _categories(repository, month),
         _fixed_costs(repository, month),
         Step(
             "review",
@@ -483,6 +532,7 @@ def month_checklist(repository: Repository, month: Month, today: date | None = N
             "Cash flow",
         ),
         _projects(repository, day),
+        _project_lines(repository),
         _cash(repository, month, day),
         Step(
             "goals",

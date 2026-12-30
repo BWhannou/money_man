@@ -1626,11 +1626,13 @@ def test_revolut_import_and_trips(app, tmp_path: Path) -> None:
     rows = context.read(lambda r: r.list_transactions(month="2026-05"))
     trip = context.read(lambda r: r.list_trips())[0]
     fields = [
-        c for c in walk(context.body.content) if isinstance(c, ft.Dropdown) and c.label == "Trip"
+        c
+        for c in walk(context.body.content)
+        if isinstance(c, ft.Dropdown) and c.label == "Trip or project"
     ]
     spending = [t for t in rows if not t.excluded]
     field = fields[[t.description for t in spending].index("motorhire.com")]
-    field.value = trip.id
+    field.value = f"trip:{trip.id}"
 
     class Chosen:
         control = field

@@ -24,6 +24,7 @@ class Trip:
     name: str
     start: date
     end: date
+    budget_minor: int | None = None  # a share of the Travel budget, not added to it
 
 
 @dataclass(frozen=True)
@@ -57,43 +58,53 @@ class TripMixin:
         def _transaction(self, transaction_id: str) -> TransactionRow: ...
         def expense_category(self, name: str) -> str: ...
         def usual_category(self, t: TransactionRow) -> str | None: ...
+        def _release(self, t: TransactionRow) -> None: ...
 
     def list_trips(self) -> list[Trip]:
         rows = self.connection.execute(
-            "SELECT id, name, start_date, end_date FROM trips ORDER BY start_date"
+            "SELECT id, name, start_date, end_date, budget_minor FROM trips ORDER BY start_date"
         ).fetchall()
-        return [Trip(r[0], r[1], date.fromisoformat(r[2]), date.fromisoformat(r[3])) for r in rows]
+        return [
+            Trip(r[0], r[1], date.fromisoformat(r[2]), date.fromisoformat(r[3]), r[4]) for r in rows
+        ]
 
-    def _trip_checked(self, name: str, start: date, end: date, trip_id: str | None) -> str:
+    def _trip_checked(
+        self, name: str, start: date, end: date, budget: int | None, trip_id: str | None
+    ) -> str:
         name = name.strip()
         if not name:
             raise RefusedChangeError("A trip needs a name.")
         if end < start:
             raise RefusedChangeError("The trip ends before it starts.")
+        if budget is not None and budget <= 0:
+            raise RefusedChangeError("The budget must be above 0, or empty.")
         for t in self.list_trips():
             if t.id != trip_id and start <= t.end and end >= t.start:
                 raise RefusedChangeError(f"These dates overlap {t.name} ({t.start} to {t.end}).")
         return name
 
-    def add_trip(self, name: str, start: date, end: date) -> str:
-        name = self._trip_checked(name, start, end, None)
+    def add_trip(self, name: str, start: date, end: date, budget: int | None = None) -> str:
+        name = self._trip_checked(name, start, end, budget, None)
         trip_id = str(uuid.uuid4())
         with self.connection:
             self.connection.execute(
-                "INSERT INTO trips(id, name, start_date, end_date) VALUES (?, ?, ?, ?)",
-                (trip_id, name, start.isoformat(), end.isoformat()),
+                "INSERT INTO trips(id, name, start_date, end_date, budget_minor) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (trip_id, name, start.isoformat(), end.isoformat(), budget),
             )
         self.sort_trips()
         return trip_id
 
-    def update_trip(self, trip_id: str, name: str, start: date, end: date) -> None:
+    def update_trip(
+        self, trip_id: str, name: str, start: date, end: date, budget: int | None = None
+    ) -> None:
         self._trip(trip_id)
-        name = self._trip_checked(name, start, end, trip_id)
+        name = self._trip_checked(name, start, end, budget, trip_id)
         with self.connection:
             self.connection.execute(
                 "UPDATE trips SET name = ?, start_date = ?, end_date = ?, "
-                "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (name, start.isoformat(), end.isoformat(), trip_id),
+                "budget_minor = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (name, start.isoformat(), end.isoformat(), budget, trip_id),
             )
         self.sort_trips()
 
@@ -127,9 +138,10 @@ class TripMixin:
             raise RefusedChangeError("Only income or spending can be part of a trip.")
         if trip_id:
             self._trip(trip_id)
-        elif not t.trip_id:
+        elif not (t.trip_id or t.project_id):
             return
         with self.connection:
+            self._release(t)
             self._put_on_trip(t, trip_id, by_hand=True)
 
     def sort_trips(self) -> int:

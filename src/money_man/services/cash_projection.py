@@ -21,12 +21,14 @@ PROJECTION_ACCOUNT_KEY = "cash_projection.account_id"
 LOAN_ACCOUNT_KEY = "cash_projection.loan_account_id"  # the account paying the SCPI loan
 
 
-def card_spending_by_month(repository: Repository) -> dict[Month, int]:
+def card_spending_by_month(repository: Repository, projects_only: bool = False) -> dict[Month, int]:
     """The credit cards' spending per month: purchases less refunds; repayments, transfers
-    and other excluded rows left out."""
+    and other excluded rows left out. ``projects_only``: the part linked to a project."""
     cards = {a.id for a in repository.list_accounts() if a.account_type == "credit_card"}
     totals: dict[Month, int] = {}
     for t in repository.list_transactions():
+        if projects_only and not t.project_id:
+            continue
         if t.account_id in cards and t.bucket == "expense":
             month = Month.of(t.transaction_date)
             totals[month] = totals.get(month, 0) - t.signed_minor
@@ -94,6 +96,8 @@ def cash_projection(
         Pay(Month.of(s.month), s.pay_date, s.net_pay_minor, s.tax_minor)
         for s in repository.payslips()
     ]
+    # A planned payment whose card line is in is part of the card's bill.
+    flows = repository.planned_flows() if planned is None else planned
     return project(
         start[0],
         start[1],
@@ -101,8 +105,9 @@ def cash_projection(
         pays,
         repository.fixed_costs(),
         card_spending_by_month(repository),
-        repository.planned_flows() if planned is None else planned,
+        [f for f in flows if not f.on_statement],
         loan=loan,
+        card_one_off=card_spending_by_month(repository, projects_only=True),
     )
 
 

@@ -316,7 +316,8 @@ class IncomeMixin:
         already paid for a dropped one. ``considered``: a project to count as decided."""
         rows = self.connection.execute(
             "SELECT f.id, f.flow_date, f.label, f.amount_minor, f.direction, "
-            "COALESCE(f.plan_id, f.id), f.estimated, f.project_id, f.paid "
+            "COALESCE(f.plan_id, f.id), f.estimated, f.project_id, f.paid, "
+            "EXISTS (SELECT 1 FROM transactions t WHERE t.payment_id = f.id) "
             "FROM planned_flows f LEFT JOIN projects p ON p.id = f.project_id "
             "WHERE f.project_id IS NULL OR p.status = 'decided' OR p.id = ? "
             "OR (p.status = 'dropped' AND f.paid = 1) "
@@ -343,6 +344,7 @@ class IncomeMixin:
                 *place[r[0]],
                 r[7],
                 bool(r[8]),
+                bool(r[9]),
             )
             for r in rows
         ]

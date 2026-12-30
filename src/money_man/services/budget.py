@@ -115,13 +115,41 @@ def save_amounts(repository: Repository, year: int, amounts: Mapping[str, int]) 
     )
 
 
-def _card_spending(repository: Repository, period: PeriodInputs | None) -> dict[str, int]:
-    """The card's spending by category id."""
+def _card_spending(
+    repository: Repository, period: PeriodInputs | None, months: list[Month]
+) -> dict[str, int]:
+    """The spending of the cards and Revolut by category id over ``months``, the lines of the
+    projects left out: they are one-off."""
     ids = {c.name: c.id for c in repository.list_categories() if c.kind == "expense"}
     found: dict[str, int] = {}
     for name, amount in period.spending if period else ():
         key = ids.get(name) or ids.get(OTHER) or UNCATEGORIZED
         found[key] = found.get(key, 0) + amount
+    if period:
+        for t in repository.project_lines():
+            if Month.of(t.transaction_date) in months:
+                key = t.category_id or UNCATEGORIZED
+                found[key] = found.get(key, 0) + t.signed_minor
+    return {k: v for k, v in found.items() if v}
+
+
+def _one_off(repository: Repository, months: list[Month]) -> dict[str, tuple[list[int], list[int]]]:
+    """By name, what is planned and what was paid in each month. A payment counts as planned
+    when it is due, unless its card or Revolut line is in: then the line counts, once."""
+    found: dict[str, tuple[list[int], list[int]]] = {}
+    for flow in repository.planned_flows():
+        day = Month.of(flow.flow_date)
+        if is_one_off(flow) and day in months:
+            planned, paid = found.setdefault(flow.label, ([0] * 12, [0] * 12))
+            planned[months.index(day)] += flow.amount_minor
+            if not flow.on_statement:
+                paid[months.index(day)] += flow.amount_minor
+    names = {p.id: p.name for p in repository.projects()}
+    for t in repository.project_lines():
+        day = Month.of(t.transaction_date)
+        if day in months:
+            _, paid = found.setdefault(names[t.project_id or ""], ([0] * 12, [0] * 12))
+            paid[months.index(day)] -= t.signed_minor
     return found
 
 
@@ -237,7 +265,8 @@ def budget_view(
         _interest(repository, months),
     )
 
-    card_base, card_actual = _card_spending(repository, base), _card_spending(repository, actual)
+    card_base = _card_spending(repository, base, base_months)
+    card_actual = _card_spending(repository, actual, months[:known])
     names = {c.id: c.name for c in repository.list_categories()}
     for key in {**card_base, **card_actual, **{k: 0 for k in typed if k in names}}:
         start = card_base.get(key, 0)
@@ -255,13 +284,21 @@ def budget_view(
                 card_actual.get(key, 0),
             )
         )
-    plans: dict[str, list[int]] = {}
-    for flow in repository.planned_flows():
-        if is_one_off(flow) and flow.flow_date.year == year:
-            by_month = plans.setdefault(flow.label, [0] * 12)
-            by_month[flow.flow_date.month - 1] += flow.amount_minor
-    for label, by_month in plans.items():
-        own_months(f"plan:{label}", label, ONE_OFF, None, by_month)
+    for label, (planned, paid) in _one_off(repository, months).items():
+        lines.append(
+            BudgetLine(
+                f"plan:{label}",
+                label,
+                ONE_OFF,
+                None,
+                sum(planned),
+                False,
+                known,
+                in_months(planned, known),
+                in_months(paid, known),
+                watched=False,
+            )
+        )
 
     lines.sort(key=lambda x: ((FIXED, ADJUSTABLE, ONE_OFF).index(x.kind), -x.budget_minor, x.name))
     income = _income(repository, months, today, dict(zip(months, done, strict=False)))

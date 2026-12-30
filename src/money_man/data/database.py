@@ -1038,6 +1038,22 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         CREATE INDEX idx_transactions_trip ON transactions(trip_id);
         """,
     ),
+    (
+        "030_project_lines",
+        """
+        -- A bank line can belong to a project, and take the place of one of its planned
+        -- payments: it is then counted once (docs/finance.md). ``method``: how a ticked
+        -- payment was made; 'card' without a line waits for its statement.
+        ALTER TABLE transactions ADD COLUMN project_id TEXT REFERENCES projects(id);
+        ALTER TABLE transactions ADD COLUMN payment_id TEXT REFERENCES planned_flows(id);
+        CREATE INDEX idx_transactions_project ON transactions(project_id);
+        CREATE UNIQUE INDEX idx_transactions_payment ON transactions(payment_id)
+            WHERE payment_id IS NOT NULL;
+        ALTER TABLE planned_flows ADD COLUMN method TEXT NOT NULL DEFAULT ''
+            CHECK (method IN ('', 'transfer', 'card'));
+        ALTER TABLE trips ADD COLUMN budget_minor INTEGER CHECK (budget_minor > 0);
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

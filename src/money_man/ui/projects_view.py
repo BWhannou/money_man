@@ -8,12 +8,15 @@ from typing import Any
 
 import flet as ft
 
+from ..engine.budget import TransactionRow
 from ..engine.projects import (
+    CARD,
     CONSIDERING,
     DECIDED,
     DROPPED,
     HOME,
     SPENDING,
+    TRANSFER,
     HomePlan,
     Payment,
     Project,
@@ -24,21 +27,26 @@ from ..engine.projects import (
 from ..models.money import amount_text
 from ..services.projects import (
     ProjectView,
+    lines_for,
     own_money_accounts,
     project_views,
     yearly_rent,
 )
+from ..services.trips import trips_view
 from .forms import parse_amount, parse_date
 from .freedom_view import WIDTH, chf, francs, reached_text, signed
+from .link_field import load_links
 from .overview import tile
+from .revolut_dialog import trips_dialog
 from .shell import AppContext, dropdown, note, other_action, subheading, text_field
 from .table_style import badge, header_row, line_row, text_cell
 from .theme import FALL, GRID, OK, TEXT_SECONDARY
+from .trips_view import trips_ahead, trips_done
 
 OPEN_KEY = "projects_open"  # the projects whose payments are all shown
 STATUS = {CONSIDERING: "Being considered", DECIDED: "Decided", DROPPED: "Dropped"}
 SHOWN = 3  # the payments to come shown before "Show all"
-PAYMENT_COLUMNS = (90, 120, 110, 330, 40)
+PAYMENT_COLUMNS = (50, 95, 95, 95, 417, 40)  # paid, date, planned, actual, words, edit
 EFFECT_COLUMNS = (330, 170, 170)
 SOURCE_COLUMNS = (330, 170, 170, 90)
 EVERY = {"1": "Monthly", "3": "Quarterly", "12": "Yearly"}
@@ -86,7 +94,6 @@ def payment_form(ctx: AppContext, view: ProjectView, payment: Payment) -> None:
     day = text_field("Date (YYYY-MM-DD)", payment.day.isoformat(), 200)
     amount = text_field("Amount (CHF)", amount_text(payment.amount_minor), 200)
     words = text_field("Note", payment.note, 412)
-    paid = ft.Checkbox(label="Paid", value=payment.paid)
 
     def save() -> bool:
         new = replace(
@@ -94,7 +101,6 @@ def payment_form(ctx: AppContext, view: ProjectView, payment: Payment) -> None:
             day=parse_date(day.value or ""),
             amount_minor=parse_amount(amount.value or "", allow_negative=False),
             note=(words.value or "").strip(),
-            paid=bool(paid.value),
         )
         lines = [new if p.id == payment.id else p for p in view.payments]
         return _save(ctx, view.project, lines, "Payment saved.")
@@ -109,7 +115,7 @@ def payment_form(ctx: AppContext, view: ProjectView, payment: Payment) -> None:
     extra: list[ft.Control] = [
         ft.TextButton(content="Delete this payment", icon=ft.Icons.DELETE, on_click=delete)
     ]
-    fields = [ft.Row([day, amount], spacing=12), words, paid]
+    fields: list[ft.Control] = [ft.Row([day, amount], spacing=12), words]
     opened.append(ctx.form(view.project.name, fields, save, extra))
 
 
@@ -179,19 +185,124 @@ def several_form(ctx: AppContext, view: ProjectView) -> None:
     )
 
 
+def paid_form(ctx: AppContext, view: ProjectView, payment: Payment) -> None:
+    """How a payment was made: by transfer, or by a card or Revolut line that takes its place,
+    so that it is counted once."""
+    lines, names = ctx.read(
+        lambda r: (lines_for(r, payment), {a.id: a.name for a in r.list_accounts()})
+    )
+    choices = [
+        ft.Radio(
+            value=t.id,
+            label=f"{t.transaction_date:%d.%m.%Y}  {names.get(t.account_id, '?')}  "
+            f"{t.description[:40]}  {amount_text(t.amount_minor)}",
+        )
+        for t in lines
+    ]
+    start = payment.method or None
+    group = ft.RadioGroup(
+        content=ft.Column(
+            [
+                ft.Radio(value=TRANSFER, label="By bank transfer"),
+                *([note("By card or Revolut, with this line:")] if choices else []),
+                *choices,
+                ft.Radio(
+                    value=CARD,
+                    label="By card or Revolut: the line is "
+                    + ("not in this list" if choices else "not imported yet"),
+                ),
+            ],
+            tight=True,
+            spacing=2,
+        ),
+        value=start,
+    )
+
+    def save() -> bool:
+        how = group.value
+        if not how:
+            raise ValueError("Choose how it was paid.")
+        if how in (TRANSFER, CARD):
+            done = ctx.change(
+                lambda r: r.tick_payment(view.project.id, payment.id, how) or True,
+                "Payment ticked."
+                if how == TRANSFER
+                else "Payment ticked: waiting for its card line.",
+            )
+        else:
+            done = ctx.change(
+                lambda r: r.set_project(how, view.project.id, payment.id) or True,
+                "The line takes the place of the planned payment: counted once.",
+            )
+        return done is not None
+
+    dialog = ctx.form(
+        f"{view.project.name}: how did you pay?",
+        [
+            ft.Text(
+                f"{payment.day:%d.%m.%Y}, {chf(payment.amount_minor)}"
+                + (f", {payment.note}" if payment.note else "")
+            ),
+            group,
+            note(
+                "Your UBS transfers are not imported, so the tick counts them. A card or Revolut "
+                "payment is on a statement: its line then counts instead of the planned amount."
+            ),
+        ],
+        save,
+    )
+    if isinstance(dialog.content, ft.Column):
+        dialog.content.width = 600
+        ctx.page.update()
+
+
+def _extra_row(t: TransactionRow) -> ft.Control:
+    """A bank line of the project that was not planned."""
+    words = f"not planned · {t.description}"
+    return line_row(
+        [
+            text_cell("", PAYMENT_COLUMNS[0]),
+            text_cell(f"{t.transaction_date:%d.%m.%Y}", PAYMENT_COLUMNS[1], muted=True),
+            text_cell("–", PAYMENT_COLUMNS[2], right=True, muted=True),
+            text_cell(francs(-t.signed_minor), PAYMENT_COLUMNS[3], right=True, muted=True),
+            ft.Container(
+                text_cell(words, PAYMENT_COLUMNS[4] - 16, size=12),
+                padding=ft.Padding.only(left=16),
+                width=PAYMENT_COLUMNS[4],
+            ),
+            text_cell("", PAYMENT_COLUMNS[5]),
+        ],
+        WIDTH,
+    )
+
+
 def _payment_row(ctx: AppContext, view: ProjectView, p: Payment) -> ft.Control:
     late = p.to_confirm(view.today) and view.project.status == DECIDED
 
     def tick(e: Any) -> None:
-        lines = [
-            replace(x, paid=bool(e.control.value)) if x.id == p.id else x for x in view.payments
-        ]
-        if not _save(
-            ctx, view.project, lines, "Payment ticked." if e.control.value else "Unticked."
-        ):
-            ctx.render()  # refused: show the tick as it is stored
+        if not e.control.value:
+            ctx.change(lambda r: r.tick_payment(view.project.id, p.id, None), "Unticked.")
+            return
+        e.control.value = False  # as stored, until the answer is saved
+        ctx.page.update()
+        if p.day > view.today:
+            ctx.notify(
+                "This payment is in the future: change its date to the day it was paid, then "
+                "tick it.",
+                error=True,
+            )
+            return
+        paid_form(ctx, view, p)
 
-    words = " · ".join(t for t in ("to confirm: paid?" if late else "", p.note) if t)
+    said = "to confirm: paid?" if late else "waiting for the card line" if p.waiting else ""
+    if p.line_id:
+        said = p.line_text
+    elif p.paid and p.method == TRANSFER:
+        said = "transfer"
+    words = " · ".join(t for t in (said, p.note) if t)
+    cell = text_cell(
+        words, PAYMENT_COLUMNS[4] - 16, size=12, color=FALL if late or p.waiting else None
+    )
     return line_row(
         [
             ft.Container(
@@ -207,10 +318,18 @@ def _payment_row(ctx: AppContext, view: ProjectView, p: Payment) -> ft.Control:
             ),
             text_cell(f"{p.day:%d.%m.%Y}", PAYMENT_COLUMNS[1], muted=p.paid),
             text_cell(francs(p.amount_minor), PAYMENT_COLUMNS[2], right=True, muted=p.paid),
+            text_cell(
+                francs(p.cost_minor) if p.paid and not p.waiting else "–",
+                PAYMENT_COLUMNS[3],
+                right=True,
+                muted=True,
+            ),
             ft.Container(
-                text_cell(words, PAYMENT_COLUMNS[3] - 16, size=12, color=FALL if late else None),
+                cell,
                 padding=ft.Padding.only(left=16),
-                width=PAYMENT_COLUMNS[3],
+                width=PAYMENT_COLUMNS[4],
+                tooltip="Choose its line" if p.waiting else words or None,
+                on_click=(lambda _: paid_form(ctx, view, p)) if p.waiting else None,
             ),
             ft.Container(
                 ft.IconButton(
@@ -222,7 +341,7 @@ def _payment_row(ctx: AppContext, view: ProjectView, p: Payment) -> ft.Control:
                     tooltip="Change this payment",
                     on_click=lambda _: payment_form(ctx, view, p),
                 ),
-                width=PAYMENT_COLUMNS[4],
+                width=PAYMENT_COLUMNS[5],
                 height=24,
             ),
         ],
@@ -234,23 +353,29 @@ def payments_table(ctx: AppContext, view: ProjectView) -> list[ft.Control]:
     opened: set[str] = ctx.state.extra.setdefault(OPEN_KEY, set())
     everything = view.project.id in opened
     ahead = [p for p in view.payments if not p.paid and p not in view.to_confirm]
-    shown = list(view.payments) if everything else [*view.to_confirm, *ahead[:SHOWN]]
+    shown = list(view.payments) if everything else [*view.waiting, *view.to_confirm, *ahead[:SHOWN]]
+    extra = view.extra if everything else ()
     found: list[ft.Control] = []
-    if shown:
+    if shown or extra:
         cells = [
-            text_cell(t, w, muted=True, size=12, right=t == "CHF")
-            for t, w in zip(("Paid", "Date", "CHF"), PAYMENT_COLUMNS, strict=False)
+            text_cell(t, w, muted=True, size=12, right=i > 1)
+            for i, (t, w) in enumerate(
+                zip(("Paid", "Date", "Planned", "Actual"), PAYMENT_COLUMNS, strict=False)
+            )
         ]
         found.append(header_row(cells, WIDTH))
-        found += [_payment_row(ctx, view, p) for p in shown]
+        rows = [(p.day, _payment_row(ctx, view, p)) for p in shown]
+        rows += [(t.transaction_date, _extra_row(t)) for t in extra]
+        found += [row for _, row in sorted(rows, key=lambda x: x[0])]
 
     def toggle(_: Any) -> None:
         opened.symmetric_difference_update({view.project.id})
         ctx.render()
 
     buttons: list[ft.Control] = []
-    if everything or len(shown) < len(view.payments):
-        text = "Show less" if everything else f"Show all {len(view.payments)} payments"
+    count = len(view.payments) + len(view.extra)
+    if everything or len(shown) < count:
+        text = "Show less" if everything else f"Show all ({count})"
         buttons.append(ft.TextButton(content=text, on_click=toggle))
     buttons.append(
         ft.TextButton(
@@ -290,18 +415,31 @@ def spending_controls(ctx: AppContext, view: ProjectView) -> list[ft.Control]:
         budget = f"{francs(abs(gap))} {'over' if gap > 0 else 'under'} the budget"
         border = FALL if gap > 0 else OK
     year = view.next.day.year if view.next else view.today.year
-    in_year = sum(p.amount_minor for p in view.payments if p.day.year == year)
+    in_year = sum(p.cost_minor for p in view.payments if p.day.year == year)
+    in_year -= sum(t.signed_minor for t in view.extra if t.transaction_date.year == year)
     late = sum(p.amount_minor for p in view.to_confirm) if project.status == DECIDED else 0
     last = max((p.day for p in view.payments), default=None)
     boxes = [
-        ("Total", chf(total), budget, border),
+        (
+            "Total",
+            chf(total),
+            f"{budget}; planned {francs(view.planned_minor)}"
+            if total != view.planned_minor
+            else budget,
+            border,
+        ),
         (
             "Paid so far",
             chf(view.paid_minor),
             f"{francs(late)} to confirm" if late else f"{francs(total - view.paid_minor)} left",
             FALL if late else None,
         ),
-        (f"In {year}", chf(in_year), f"{len(view.payments)} payments in all", None),
+        (
+            f"In {year}",
+            chf(in_year),
+            f"{len(view.payments) + len(view.extra)} payments in all",
+            None,
+        ),
         (
             "Last payment",
             f"{last:%m.%Y}" if last else "–",
@@ -436,8 +574,9 @@ def _menu(ctx: AppContext, view: ProjectView) -> ft.Control:
             icon=ft.Icons.DELETE_OUTLINE,
             on_click=lambda _: ctx.confirm(
                 f"Delete {project.name}?",
-                f"Its {len(view.payments)} payment(s) go too, those already paid included. To keep "
-                "a record, mark it as dropped instead.",
+                f"Its {len(view.payments)} payment(s) go too, those already paid included; its "
+                "bank lines go back to their usual category. To keep a record, mark it as "
+                "dropped instead.",
                 lambda: ctx.change(lambda r: r.delete_project(project.id) or True, "Deleted."),
                 "Delete",
             ),
@@ -446,12 +585,14 @@ def _menu(ctx: AppContext, view: ProjectView) -> ft.Control:
     return ft.PopupMenuButton(items=items, icon=ft.Icons.MORE_VERT, tooltip="Change the project")
 
 
-def _status_badge(status: str) -> ft.Control:
+def _status_badge(view: ProjectView) -> ft.Control:
+    status = view.project.status
     if status == CONSIDERING:
         return badge(STATUS[status], "Counted nowhere until it is decided")
     colour = OK if status == DECIDED else TEXT_SECONDARY
+    text = "Done" if view.done else "Under way" if view.under_way else STATUS[status]
     return ft.Container(
-        ft.Text(STATUS[status], size=11, color=colour),
+        ft.Text(text, size=11, color=colour),
         border=ft.Border.all(1, colour),
         border_radius=4,
         padding=ft.Padding.symmetric(horizontal=6, vertical=1),
@@ -462,7 +603,7 @@ def project_controls(ctx: AppContext, view: ProjectView) -> list[ft.Control]:
     head = ft.Row(
         [
             subheading(view.project.name),
-            _status_badge(view.project.status),
+            _status_badge(view),
             ft.Container(expand=True),
             _menu(ctx, view),
         ],
@@ -612,12 +753,20 @@ def home_form(ctx: AppContext, project: Project | None = None) -> None:
 
 
 def projects_section(ctx: AppContext) -> list[ft.Control]:
-    views = ctx.read(lambda r: project_views(r))
+    views, trips, links, names = ctx.read(
+        lambda r: (
+            project_views(r),
+            trips_view(r),
+            load_links(r),
+            {a.id: a.name for a in r.list_accounts()},
+        )
+    )
     controls: list[ft.Control] = [
         ft.Row(
             [
                 subheading("Projects"),
                 ft.Text("The big spending you choose", size=12, color=TEXT_SECONDARY, expand=True),
+                other_action("Trips", ft.Icons.FLIGHT_TAKEOFF, lambda _: trips_dialog(ctx)),
                 other_action("Home purchase", ft.Icons.HOME, lambda _: home_form(ctx)),
                 other_action("Add a project", ft.Icons.ADD, lambda _: spending_form(ctx)),
             ],
@@ -625,11 +774,18 @@ def projects_section(ctx: AppContext) -> list[ft.Control]:
         ),
         note(
             "A decided project's payments are read by the Cash projection, the budget and the "
-            "Forecast. One being considered counts nowhere: only its effect is shown here."
+            "Forecast. One being considered counts nowhere: only its effect is shown here. Trips "
+            "are part of Travel in the budget."
         ),
     ]
     for view in views:
-        controls += project_controls(ctx, view)
+        if not view.done:
+            controls += project_controls(ctx, view)
+    controls += trips_ahead(ctx, trips, names)
+    done = [c for view in views if view.done for c in project_controls(ctx, view)]
+    done += trips_done(ctx, trips, names, links)
+    if done:
+        controls += [ft.Container(height=14), subheading("Done"), *done]
     if not views:
         controls.append(
             note(

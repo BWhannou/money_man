@@ -41,6 +41,7 @@ class AppContext:
         self.rail: ft.NavigationRail | None = None
         self.last_form: ft.AlertDialog | None = None  # the form opened most recently
         self._on_close: dict[int, Callable[[], None]] = {}  # per dialog: run once closed
+        self._shown: tuple | None = None  # the screen and tabs rendered last
 
     # --- Data ----------------------------------------------------------------------------
 
@@ -174,7 +175,14 @@ class AppContext:
 
     def render(self) -> None:
         builder = self.pages[self.state.view][2]
-        self.body.content = ft.Column(builder(self), scroll=ft.ScrollMode.AUTO, expand=True)
+        controls = builder(self)
+        extra = self.state.extra
+        shown = (self.state.view, extra.get("finance_tab"), extra.get("investments_tab"))
+        if isinstance(self.body.content, ft.Column) and self._shown == shown:
+            self.body.content.controls = controls  # the same list keeps where it was scrolled
+        else:
+            self.body.content = ft.Column(controls, scroll=ft.ScrollMode.AUTO, expand=True)
+        self._shown = shown
         self.page.update()
 
     def layout(self) -> ft.Control:

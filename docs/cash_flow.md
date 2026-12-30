@@ -115,7 +115,7 @@ sent to people as trips.
   other people; money received lowers the expense category it is put in.
 - **Trips:** a name and two dates (Transactions, Trips). The Revolut payments of those days,
   cash included, go to Travel. Any other line, of any account and date, is linked by hand in
-  its Trip field (a booking paid before leaving). It counts in the month it was paid; only
+  its "Trip or project" field (a booking paid before leaving). It counts in the month it was paid; only
   the trip's total brings everything together.
 - **The hand has the last word:** a line whose trip or category was chosen by hand is no longer
   moved by the dates. Linking a line never makes a rule for its merchant.

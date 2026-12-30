@@ -220,7 +220,7 @@ def test_the_projects_tab(app) -> None:  # noqa: F811
     # Three payments left out of four shown; all of them, then what is left spread over 8.
     ticks = [c for c in walk(context.body) if isinstance(c, ft.Checkbox)]
     assert len(ticks) == 3
-    press(find(context.body, ft.TextButton, "Show all 4 payments"))
+    press(find(context.body, ft.TextButton, "Show all (4)"))
     press(find(context.body, ft.TextButton, "Change the ones left"))
     form = page.open_alert
     write(form, **{"Spread over (number of payments)": "8"})
@@ -244,6 +244,9 @@ def test_the_projects_tab(app) -> None:  # noqa: F811
     box = next(c for c in walk(context.body) if isinstance(c, ft.Checkbox))
     box.value = True
     box.on_change(type("E", (), {"control": box})())
+    assert step() is not None  # asked first how it was paid
+    next(c for c in walk(page.open_alert) if isinstance(c, ft.RadioGroup)).value = "transfer"
+    press(find(page.open_alert, ft.FilledButton, "Save"))
     assert step() is None and "to confirm: paid?" not in texts()
     # One still to come cannot be ticked.
     box = [c for c in walk(context.body) if isinstance(c, ft.Checkbox)][-1]

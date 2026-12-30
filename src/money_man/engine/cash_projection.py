@@ -60,6 +60,7 @@ class PlannedFlow:
     count: int = 1  # the plan's number of payments
     project_id: str | None = None  # the project it comes from (engine/projects.py)
     paid: bool = False  # ticked in its project
+    on_statement: bool = False  # a card or Revolut line took its place
 
     @property
     def signed_minor(self) -> int:
@@ -190,7 +191,10 @@ def project(
     planned: Iterable[PlannedFlow],
     months: int = HORIZON_MONTHS,
     loan: "LoanAccountProjection | None" = None,
+    card_one_off: Mapping[Month, int] | None = None,
 ) -> Projection:
+    """``card_one_off``: the part of the card's spending that is for a project, left out of
+    the average of the months to come."""
     end = add_months(start, months)
     running = Month.of(today)
     flows: list[Flow] = []
@@ -235,7 +239,9 @@ def project(
                 flows.append(Flow(day, cost.name, -cost.amount_minor, kind))
 
     # Card bills.
-    average = card_average(card_by_month, running)
+    one_off = card_one_off or {}
+    usual = {m: v - one_off.get(m, 0) for m, v in card_by_month.items()}
+    average = card_average(usual, running)
     for month in month_list:
         day = (month + 1).day(CARD_DEBIT_DAY)
         if not keep(day):

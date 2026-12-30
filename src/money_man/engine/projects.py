@@ -11,6 +11,7 @@ from .cash_projection import add_months
 
 SPENDING, HOME = "spending", "home"
 CONSIDERING, DECIDED, DROPPED = "considering", "decided", "dropped"
+TRANSFER, CARD = "transfer", "card"  # card: a line of a card or of Revolut
 HARD_SHARE = 0.10  # of the price, at least, not from the pension fund (banks' own rules)
 AMORTIZED_TO = 2 / 3  # of the price
 AMORTIZING_YEARS = 15
@@ -23,6 +24,20 @@ class Payment:
     amount_minor: int
     note: str = ""
     paid: bool = False
+    method: str = ""  # how it was paid: TRANSFER, CARD, or not said
+    line_id: str | None = None  # the card or Revolut line that took its place
+    line_minor: int = 0
+    line_text: str = ""
+
+    @property
+    def cost_minor(self) -> int:
+        """The real amount once its line is linked, else the planned one."""
+        return self.line_minor if self.line_id else self.amount_minor
+
+    @property
+    def waiting(self) -> bool:
+        """Paid by card or Revolut, its line not linked yet."""
+        return self.paid and self.method == CARD and not self.line_id
 
     def to_confirm(self, today: date) -> bool:
         """Its date has passed and it is not ticked."""

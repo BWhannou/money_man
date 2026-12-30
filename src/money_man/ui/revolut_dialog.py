@@ -9,8 +9,9 @@ import flet as ft
 from ..data.repository import AccountRecord
 from ..data.statement_import import Statement, read_revolut
 from ..data.trip_store import Trip, TripTotal
+from ..models.money import amount_text
 from ..services.revolut import RevolutPreview, preview
-from .forms import parse_date
+from .forms import parse_amount, parse_date
 from .overview_model import format_chf
 from .shell import AppContext, dropdown, money_cell, note, text_field
 from .theme import FALL, GRID, TEXT_SECONDARY
@@ -29,15 +30,23 @@ def trips_dialog(ctx: AppContext, editing: Trip | None = None) -> None:
     def again(trip: Trip | None = None) -> None:
         ctx.reopen(opened[0], lambda: trips_dialog(ctx, trip))
 
-    name = text_field("Trip", editing.name if editing else "", 190)
+    name = text_field("Trip", editing.name if editing else "", 180)
     start = text_field(
-        "From", f"{editing.start:{DAY}}" if editing else "", 160, hint_text="DD.MM.YYYY"
+        "From", f"{editing.start:{DAY}}" if editing else "", 130, hint_text="DD.MM.YYYY"
     )
-    end = text_field("To", f"{editing.end:{DAY}}" if editing else "", 160, hint_text="DD.MM.YYYY")
+    end = text_field("To", f"{editing.end:{DAY}}" if editing else "", 130, hint_text="DD.MM.YYYY")
+    known = editing.budget_minor if editing else None
+    budget = text_field("Budget, CHF", amount_text(known) if known else "", 130)
 
     def save(_: Any) -> None:
         try:
-            values = (name.value or "", parse_date(start.value or ""), parse_date(end.value or ""))
+            text = (budget.value or "").strip()
+            values = (
+                name.value or "",
+                parse_date(start.value or ""),
+                parse_date(end.value or ""),
+                parse_amount(text, allow_negative=False) if text else None,
+            )
         except ValueError as error:
             ctx.notify(str(error), error=True)
             return
@@ -79,6 +88,7 @@ def trips_dialog(ctx: AppContext, editing: Trip | None = None) -> None:
                         name,
                         start,
                         end,
+                        budget,
                         ft.FilledButton(
                             content="Save trip" if editing else "Add trip", on_click=save
                         ),
@@ -88,14 +98,16 @@ def trips_dialog(ctx: AppContext, editing: Trip | None = None) -> None:
                 ),
                 note(
                     "What you pay with Revolut on these dates, cash included, goes to Travel. "
-                    "Link anything else, such as a booking paid before leaving, with the Trip "
-                    "field of its line on Transactions. Lines you settled by hand stay as they are."
+                    "Link anything else, such as a booking paid before leaving, with the "
+                    "Trip or project field of its line on Transactions. Lines you settled by hand "
+                    "stay as they are. The budget is optional: a share of the Travel budget, for "
+                    "a trip to come."
                 ),
             ],
             tight=True,
             spacing=8,
             width=745,
-            height=min(170 + 44 * len(rows), 520),  # short for a few trips, then scrolls
+            height=min(185 + 44 * len(rows), 520),  # short for a few trips, then scrolls
             scroll=ft.ScrollMode.AUTO,
         ),
         actions=[ft.TextButton(content="Close", on_click=lambda _: ctx.close(dialog))],
@@ -112,11 +124,12 @@ def _trip_head() -> ft.Control:
 
     return ft.Row(
         [
-            head("Trip", 140),
-            head("Dates", 165),
-            head("On its dates", 105, True),
-            head("Linked", 100, True),
-            head("Total", 110, True),
+            head("Trip", 135),
+            head("Dates", 160),
+            head("On its dates", 90, True),
+            head("Linked", 80, True),
+            head("Total", 80, True),
+            head("Budget", 75, True),
         ],
         spacing=6,
     )
@@ -130,11 +143,12 @@ def _trip_row(
 ) -> ft.Control:
     return ft.Row(
         [
-            ft.Text(trip.name, width=140, size=13, no_wrap=True, tooltip=trip.name),
-            ft.Text(f"{trip.start:{DAY}} to {trip.end:{DAY}}", width=165, size=12),
-            money_cell(format_chf(total.during_minor), 105, muted=True),
-            money_cell(format_chf(total.by_hand_minor), 100, muted=True),
-            money_cell(format_chf(total.total_minor), 110, bold=True),
+            ft.Text(trip.name, width=135, size=13, no_wrap=True, tooltip=trip.name),
+            ft.Text(f"{trip.start:{DAY}} to {trip.end:{DAY}}", width=160, size=12),
+            money_cell(amount_text(total.during_minor), 90, muted=True),
+            money_cell(amount_text(total.by_hand_minor), 80, muted=True),
+            money_cell(amount_text(total.total_minor), 80, bold=True),
+            money_cell(amount_text(trip.budget_minor) if trip.budget_minor else "–", 75),
             ft.IconButton(
                 ft.Icons.EDIT_OUTLINED,
                 icon_size=18,

@@ -735,7 +735,9 @@ stay as they are. Returns are the Forecast scenarios' fixed returns per asset cl
   free to change and a Paid tick, read by the Cash projection, the budget and the Forecast
   once decided; a home purchase with the own money, the banks' affordability test and the
   effect on net worth and the Freedom date. Later: deciding a home purchase (the forecast
-  with the home and its mortgage), the tax on pension money withdrawn.
+  with the home and its mortgage), the tax on pension money withdrawn. Extended 2026-12-30:
+  a card or Revolut line takes the place of a planned payment, so that it counts once; the
+  trips are listed there with their budget; two checks in This month.
 - [ ] **Slice 9 - Protection.** What the disability, death and liability insurance cover,
   and the gaps (typed in, kept current). Needs: the policies.
   Received 2026-12-21: the household (liability) and motorcycle policies; details kept

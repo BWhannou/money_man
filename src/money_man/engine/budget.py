@@ -46,6 +46,8 @@ class TransactionRow:
     trip_id: str | None = None
     trip_by_hand: bool = False  # the user settled this line: its trip, or its category
     original: str | None = None  # the amount before its conversion to CHF
+    project_id: str | None = None
+    payment_id: str | None = None  # the project's planned payment it takes the place of
 
     @property
     def signed_minor(self) -> int:

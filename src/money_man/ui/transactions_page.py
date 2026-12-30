@@ -14,10 +14,10 @@ from ..data.statement_import import (
     read_statement,
     revolut_records,
 )
-from ..data.trip_store import Trip
 from ..engine.budget import TransactionRow
 from ..engine.card_categories import CATEGORY_NAMES
 from .file_picker import import_files
+from .link_field import Links, link_field, load_links
 from .overview import GRID, TEXT_SECONDARY
 from .overview_model import format_chf
 from .revolut_dialog import revolut_dialog, trips_dialog
@@ -34,7 +34,6 @@ from .shell import (
 from .theme import FALL
 
 ALL = "all"
-NO_TRIP = "none"
 MAX_ROWS = 300
 # Statement layout -> words that identify its account by name (first match is preselected).
 ACCOUNT_HINTS = {
@@ -55,13 +54,13 @@ def guess_account(statement: Statement, accounts: list[AccountRecord]) -> str | 
 
 def transactions_page(ctx: AppContext) -> list[ft.Control]:
     extra = ctx.state.extra
-    accounts, months, categories, batches, trips = ctx.read(
+    accounts, months, categories, batches, links = ctx.read(
         lambda r: (
             r.list_accounts(),
             r.transaction_months(),
             r.list_categories(),
             r.list_import_batches(cash_account=True),
-            r.list_trips(),
+            load_links(r),
         )
     )
     month = extra.get("tx_month", months[0] if months else ALL)
@@ -170,7 +169,7 @@ def transactions_page(ctx: AppContext) -> list[ft.Control]:
     ]
     active = [a for a in accounts if a.active]
     for t in rows[:MAX_ROWS]:
-        controls.append(_row(ctx, t, names, category_options, active, remember, trips))
+        controls.append(_row(ctx, t, names, category_options, active, remember, links))
     if len(rows) > MAX_ROWS:
         controls.append(note(f"{len(rows) - MAX_ROWS} more: narrow the month or account."))
 
@@ -214,7 +213,7 @@ def _row(
     category_options: list[tuple[str, str]],
     accounts: list[AccountRecord],
     remember: bool,
-    trips: list[Trip],
+    links: Links,
 ) -> ft.Control:
     if t.transfer_id:
         category: ft.Control = ft.Text(
@@ -241,8 +240,8 @@ def _row(
         category = picker
 
     cells: list[ft.Control] = [category]
-    if trips:
-        cells.append(_trip_field(ctx, t, trips))
+    if links:
+        cells.append(link_field(ctx, t, links))
 
     menu: list[ft.PopupMenuItem] = []
     if t.transfer_id:
@@ -278,7 +277,7 @@ def _row(
                     ft.Text(t.description, size=13, no_wrap=True, tooltip=t.description),
                     *([note(t.original)] if t.original else []),
                 ],
-                width=240 if trips else 320,
+                width=240 if links else 320,
                 spacing=0,
             ),
             money_cell(format_chf(t.signed_minor, signed=True), 120),
@@ -287,25 +286,6 @@ def _row(
         ],
         spacing=8,
     )
-
-
-def _trip_field(ctx: AppContext, t: TransactionRow, trips: list[Trip]) -> ft.Control:
-    """The trip this line belongs to, whatever its date and account."""
-    if t.transfer_id or t.excluded:
-        return ft.Container(width=170)
-    field = dropdown(
-        "Trip", [(NO_TRIP, "No trip"), *[(x.id, x.name) for x in trips]], t.trip_id or NO_TRIP, 170
-    )
-
-    def choose(e: Any) -> None:
-        chosen = None if e.control.value == NO_TRIP else e.control.value
-        ctx.change(
-            lambda r: r.set_trip(t.id, chosen),
-            "Linked to the trip: counted as Travel." if chosen else "Not part of a trip.",
-        )
-
-    field.on_select = choose
-    return field
 
 
 def transfer_dialog(ctx: AppContext, t: TransactionRow, accounts: list[AccountRecord]) -> None:

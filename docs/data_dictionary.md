@@ -72,6 +72,9 @@ purchase is an outflow of the card account, a card repayment an inflow.
 - `excluded`: neither income nor expense (for example a currency exchange inside an account,
   or money into a credit card: set at import, and by migration 013 for older rows).
 - `import_batch_id`: the statement import it came from; `note`: free text.
+- Schema 030: `project_id` and `payment_id` (the `planned_flows` payment the line takes the
+  place of, one line at most); `planned_flows.method` ('' not said, 'transfer', 'card');
+  `trips.budget_minor`, optional.
 - Schema 029: `trip_id` (table `trips`: `name`, `start_date`, `end_date`, never overlapping),
   `trip_by_hand` (1: the user chose the trip or the category, the dates no longer move the
   line), `original_amount` (Revolut, before the conversion to CHF, e.g. `EUR 12.50`).

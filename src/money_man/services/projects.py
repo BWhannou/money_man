@@ -2,9 +2,10 @@
 (docs/finance.md). A project being considered is computed as if decided, and counts nowhere."""
 
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 
 from ..data.repository import Repository
+from ..engine.budget import TransactionRow
 from ..engine.cash_projection import PlannedFlow
 from ..engine.forecast import ForecastInputs, forecast, rate_for
 from ..engine.freedom import FreedomResult, freedom
@@ -50,14 +51,43 @@ class ProjectView:
     today: date
     spending: SpendingEffect | None = None
     home: HomeEffect | None = None
+    extra: tuple[TransactionRow, ...] = ()  # its bank lines that were not planned
 
     @property
-    def total_minor(self) -> int:
+    def planned_minor(self) -> int:
         return sum(p.amount_minor for p in self.payments)
 
     @property
+    def extra_minor(self) -> int:
+        return -sum(t.signed_minor for t in self.extra)
+
+    @property
+    def total_minor(self) -> int:
+        """What it should cost in all: paid, and still planned."""
+        return sum(p.cost_minor for p in self.payments) + self.extra_minor
+
+    @property
     def paid_minor(self) -> int:
-        return sum(p.amount_minor for p in self.payments if p.paid)
+        return sum(p.cost_minor for p in self.payments if p.paid) + self.extra_minor
+
+    @property
+    def waiting(self) -> tuple[Payment, ...]:
+        return tuple(p for p in self.payments if p.waiting)
+
+    @property
+    def under_way(self) -> bool:
+        return self.project.status == DECIDED and (
+            bool(self.extra) or any(p.paid for p in self.payments)
+        )
+
+    @property
+    def done(self) -> bool:
+        """Every payment made, none waiting for its line."""
+        return (
+            self.project.status == DECIDED
+            and bool(self.payments)
+            and all(p.paid and not p.waiting for p in self.payments)
+        )
 
     @property
     def to_confirm(self) -> tuple[Payment, ...]:
@@ -80,6 +110,42 @@ def payments_to_confirm(
         for p in repository.project_payments(project.id)
         if p.to_confirm(today)
     ]
+
+
+def waiting_for_card(repository: Repository) -> list[tuple[Project, Payment]]:
+    """The payments made by card or Revolut whose line is not linked yet."""
+    return [
+        (project, p)
+        for project in repository.projects()
+        for p in repository.project_payments(project.id)
+        if p.waiting
+    ]
+
+
+LINE_DAYS = timedelta(days=31)
+LINE_SHARE = 0.25  # how far the real amount may be from the planned one
+
+
+def lines_for(repository: Repository, payment: Payment, limit: int = 6) -> list[TransactionRow]:
+    """The card and Revolut lines that could be this payment, the closest amount first."""
+    if payment.line_id:
+        return []
+    found = [
+        t
+        for t in repository.list_transactions()
+        if t.bucket == "expense"
+        and t.direction == "outflow"
+        and not t.project_id
+        and abs(t.transaction_date - payment.day) <= LINE_DAYS
+        and abs(t.amount_minor - payment.amount_minor) <= payment.amount_minor * LINE_SHARE
+    ]
+    found.sort(
+        key=lambda t: (
+            abs(t.amount_minor - payment.amount_minor),
+            abs(t.transaction_date - payment.day),
+        )
+    )
+    return found[:limit]
 
 
 def own_money_accounts(repository: Repository) -> list[tuple[str, str]]:
@@ -171,6 +237,7 @@ def project_views(repository: Repository, today: date | None = None) -> list[Pro
         return []
     inputs = forecast_inputs(repository, today)
     target = load_settings(repository).target(today).year
+    lines = repository.project_lines()
     found = []
     for project in projects:
         payments = tuple(repository.project_payments(project.id))
@@ -180,6 +247,7 @@ def project_views(repository: Repository, today: date | None = None) -> list[Pro
                 home = _home(repository, project.home, inputs, today, target)
         elif payments and project.status != DROPPED:
             spending = _spending(repository, project, inputs, today, target)
-        found.append(ProjectView(project, payments, today, spending, home))
+        extra = tuple(t for t in lines if t.project_id == project.id and not t.payment_id)
+        found.append(ProjectView(project, payments, today, spending, home, extra))
     order = {DECIDED: 0, DROPPED: 2}
     return sorted(found, key=lambda v: order.get(v.project.status, 1))
