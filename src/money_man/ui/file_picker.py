@@ -154,7 +154,7 @@ def _folder_dialog(
             ],
             tight=True,
             spacing=4,
-            width=560,
+            width=640,
             height=min(40 + 40 * len(boxes), 480),  # short for a few files, scrolls past 11
             scroll=ft.ScrollMode.AUTO,
         ),

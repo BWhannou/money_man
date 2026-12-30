@@ -1,155 +1,254 @@
-"""Trips from the change of the Boursorama and Revolut balances: hand-calculated cases."""
+"""Revolut statements (every currency in CHF) and trips: hand-calculated cases, fake data."""
 
 from datetime import date
-from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from money_man.checklist import DONE, TODO, month_checklist
 from money_man.data.database import Database
+from money_man.data.errors import RefusedChangeError
 from money_man.data.repository import Repository
-from money_man.data.statement_import import INFLOW, OUTFLOW, Statement, StatementRow
-from money_man.engine.loan import LoanTerms
-from money_man.engine.real_estate import Loan
+from money_man.data.revolut_import import same_person
+from money_man.data.statement_import import (
+    INFLOW,
+    OUTFLOW,
+    Statement,
+    StatementRow,
+    UnknownStatementError,
+    read_revolut,
+)
+from money_man.engine.card_categories import merchant_category
 from money_man.models.account import AccountSide
 from money_man.models.month import Month
-from money_man.services.cash_flow import month_inputs
-from money_man.services.trips import TripPeriod, missing_for, trip_periods
+from money_man.services.cash_flow import cash_flow_view, month_inputs
+from money_man.services.revolut import not_covered, preview
 
-JUNE, JULY = Month(2026, 6), Month(2026, 7)
+HEAD = "Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance"
+MAY, JUNE = Month(2026, 5), Month(2026, 6)
 
 
-def test_the_formula() -> None:
-    # Change +200 = sent 1'500 + SCPI 1'400 - (loan 900 + trips + back 300): trips 1'500.
-    period = TripPeriod(
-        date(2026, 5, 20), date(2026, 6, 19), 1500_00, 300_00, 1400_00, 900_00, 0, 200_00
-    )
-    assert period.trips_minor == 1500_00
+def _row(kind: str, day: str, text: str, amount: str, currency: str, balance: str, fee="0.00"):
+    at = f"2026-{day}"
+    return f"{kind},Current,{at},{at},{text},{amount},{fee},{currency},COMPLETED,{balance}"
+
+
+CHF = [
+    _row("Topup", "05-20 08:00:00", "Top-up by *0000", "1000.00", "CHF", "1000.00"),
+    _row("Exchange", "05-20 09:00:00", "Exchanged to EUR", "-450.00", "CHF", "550.00"),
+    _row("Card Payment", "05-25 10:00:00", "motorhire.com", "-100.00", "CHF", "450.00"),
+    _row("ATM", "05-26 10:00:00", "Cash withdrawal at Coop", "-50.00", "CHF", "400.00"),
+    _row("Transfer", "06-05 10:00:00", "Transfer to Bob Sample", "-20.00", "CHF", "380.00"),
+    _row("Transfer", "06-06 10:00:00", "SWIFT Transfer to Ann Sample", "-80.00", "CHF", "299", "1"),
+]
+EUR = [
+    _row("Exchange", "05-20 09:00:00", "Exchanged to EUR", "500.00", "EUR", "500.00"),
+    _row("Exchange", "06-01 09:00:00", "Exchanged to KES", "-100.00", "EUR", "400.00"),
+    _row("Card Payment", "06-02 10:00:00", "Bistro", "-10.00", "EUR", "390.00"),
+    _row("Card Payment", "06-20 10:00:00", "Urban Rider", "-200.00", "EUR", "190.00"),
+    _row("Topup", "06-21 10:00:00", "Payment from JANE ANN SAMPLE", "10.00", "EUR", "200.00"),
+]
+KES = [
+    _row("Exchange", "06-01 09:00:00", "Exchanged to KES", "15000.00", "KES", "15000.00"),
+    _row("ATM", "06-03 10:00:00", "Cash withdrawal at Bank", "-10000.00", "KES", "4900", "100.00"),
+]
+NAME = "Jane Ann Sample"
+
+
+def _files(folder: Path, **currencies: list[str]) -> list[Path]:
+    paths = []
+    for name, rows in currencies.items():
+        path = folder / f"account-statement_2026-05-01_2026-06-30_{name}.csv"
+        path.write_text("\n".join([HEAD, *rows]), encoding="utf-8")
+        paths.append(path)
+    return paths
 
 
 @pytest.fixture
 def repo(tmp_path: Path):
     with Database(tmp_path / "m.sqlite3") as database:
         database.migrate()
-        repo = Repository(database)
-        ubs = repo.create_account("UBS current", AccountSide.ASSET, "cash", "X")
-        card = repo.create_account("UBS card", AccountSide.LIABILITY, "credit_card", "X")
-        repo.create_account("Revolut current", AccountSide.ASSET, "cash", "X")
-        repo.create_account("Crowdfunding", AccountSide.ASSET, "real_estate", "X")
-        debt = repo.create_account("Loan", AccountSide.LIABILITY, "loan", "X")
-        # 1'200 over 12 months without interest or insurance: 100 on the first of each month.
-        terms = LoanTerms(Decimal(1200), Decimal(0), 12, 0, date(2026, 1, 1), Decimal(0))
-        repo.save_loan(Loan(debt, "CHF", terms))
-        top_up = StatementRow(date(2026, 6, 5), 400_00, OUTFLOW, "Top-up Revolut", excluded=True)
-        late = StatementRow(date(2026, 6, 25), 70_00, OUTFLOW, "Top-up Revolut", excluded=True)
-        cards = Statement("card.csv", "ubs_card", [top_up, late])
-        cards.covered = (date(2026, 5, 1), date(2026, 7, 25))
-        repo.commit_statement(card, cards)
-        back = StatementRow(
-            date(2026, 6, 10), 50_00, INFLOW, "Back", counterparty="Revolut", excluded=True
-        )
-        account = Statement("account.csv", "ubs_account", [back])
-        account.covered = (date(2026, 5, 1), date(2026, 7, 31))
-        repo.commit_statement(ubs, account)
-        yield repo, {a.name: a.id for a in repo.list_accounts()}
+        repository = Repository(database)
+        repository.setup_default_categories()
+        repository.create_account("Revolut current", AccountSide.ASSET, "cash", "X")
+        repository.create_account("Card", AccountSide.LIABILITY, "credit_card", "X")
+        yield repository
 
 
-def test_a_month_is_the_balance_sheet_period_ending_in_it(repo) -> None:
-    repository, ids = repo
-    repository.set_balance(date(2026, 5, 20), ids["Revolut current"], 10_00)
-    repository.set_balance(date(2026, 6, 19), ids["Revolut current"], 90_00)
-    # 400 sent - 50 back - 100 loan - 80 more on the account = 170; the 25 June top-up is
-    # after the balance sheet: July's.
-    (period,) = trip_periods(repository, JUNE)
-    assert (period.start, period.end) == (date(2026, 5, 20), date(2026, 6, 19))
-    assert month_inputs(repository, JUNE).trips_minor == 170_00
-    assert month_inputs(repository, JULY).trips_minor == 0  # no balance sheet in July yet
-    assert missing_for(repository, JULY) == (
-        "not computed: no balance sheet with Boursorama and Revolut updated in the month"
-    )
-    assert missing_for(repository, Month(2026, 4)) is None  # before the first statement
-    # July: 70 sent - 100 loan + 60 left the account = 30.
-    repository.set_balance(date(2026, 7, 20), ids["Revolut current"], 30_00)
-    assert month_inputs(repository, JULY).trips_minor == 30_00
-    # August: no statement reaches it, so nothing was sent or came back as far as the app
-    # knows: 30 left the account - 100 loan = -70, shown with a warning.
-    repository.set_balance(date(2026, 8, 20), ids["Revolut current"], 0)
-    assert month_inputs(repository, Month(2026, 8)).trips_minor == -70_00
-    assert missing_for(repository, Month(2026, 8)) == (
-        "estimated without all the data: the UBS cash account statement stops on 2026-07-31 "
-        "and the UBS card statement stops on 2026-07-25, before the balance sheet of 2026-08-20"
-    )
-    assert missing_for(repository, JULY) is None
+def _accounts(repo: Repository) -> dict[str, str]:
+    return {a.name: a.id for a in repo.list_accounts()}
 
 
-def test_a_card_statement_too_old_warns_and_the_checklist_asks_for_it(repo) -> None:
-    repository, ids = repo
-    repository.set_balance(date(2026, 6, 19), ids["Revolut current"], 0)
-    repository.set_balance(date(2026, 7, 28), ids["Revolut current"], 0)
-
-    def steps() -> dict:
-        return {s.key: s for s in month_checklist(repository, JULY, date(2026, 7, 30))}
-
-    # The card stops on 25 July, the cash account on 31 July: only the card is late.
-    assert len(trip_periods(repository, JULY)) == 1  # still estimated
-    assert missing_for(repository, JULY) == (
-        "estimated without all the data: the UBS card statement stops on 2026-07-25, before "
-        "the balance sheet of 2026-07-28"
-    )
-    assert steps()["account"].status == DONE and steps()["card"].status == TODO
-    assert "up to the balance sheet of 2026-07-28" in steps()["card"].detail
-    more = Statement("card2.csv", "ubs_card", [])
-    more.covered = (date(2026, 7, 26), date(2026, 7, 29))
-    repository.commit_statement(ids["UBS card"], more)
-    assert missing_for(repository, JULY) is None and steps()["card"].status == DONE
-    # The cash account's files are listed on Transactions, not counted as covering its flows.
-    formats = {b.source_format for b in repository.list_import_batches(cash_account=True)}
-    assert formats == {"ubs_card", "ubs_account"}
-    assert ids["UBS current"] not in repository.statement_coverage()
+def _import(repo: Repository, paths: list[Path], name: str | None = NAME):
+    return repo.commit_statement(_accounts(repo)["Revolut current"], read_revolut(paths, name))
 
 
-def test_money_from_an_investment_recorded_on_transfers_is_not_a_negative_trip(repo) -> None:
-    repository, ids = repo
-    repository.set_balance(date(2026, 5, 20), ids["Revolut current"], 0)
-    repository.set_balance(date(2026, 6, 19), ids["Revolut current"], 1000_00)
-    assert month_inputs(repository, JUNE).trips_minor == 250_00 - 1000_00
-    repository.add_transfer(date(2026, 6, 15), ids["Crowdfunding"], ids["Revolut current"], 900_00)
-    assert month_inputs(repository, JUNE).trips_minor == 150_00
+def _line(repo: Repository, text: str):
+    return next(t for t in repo.list_transactions() if text in t.description)
 
 
-def _statement(*rows: StatementRow) -> Statement:
-    return Statement("card.csv", "swisscard", rows=list(rows))
+def _category(repo: Repository, text: str) -> str | None:
+    names = {c.id: c.name for c in repo.list_categories()}
+    return names.get(_line(repo, text).category_id or "")
 
 
-def test_revolut_top_ups_are_set_aside_at_import(repo) -> None:
-    repository = repo[0] if isinstance(repo, tuple) else repo
-    accounts = {a.name: a.id for a in repository.list_accounts()}
-    other = repository.create_account("Second card", AccountSide.LIABILITY, "credit_card", "X")
-    day = date(2026, 9, 5)
-    rows = (
-        StatementRow(day, 80_00, OUTFLOW, "REVOLUT**0000*, PARIS"),
-        StatementRow(day, 30_00, OUTFLOW, "Top-up", counterparty="Revolut**0000*"),
-        StatementRow(day, 12_00, OUTFLOW, "Canteen"),
-        StatementRow(day, 5_00, INFLOW, "Refund Revolut"),
-    )
-    before = sum(a for _, kind, a in repository.revolut_and_wise() if kind == "top_up")
-    result = repository.commit_statement(other, _statement(*rows))
+def test_every_currency_is_converted_at_the_users_own_rates(tmp_path: Path) -> None:
+    statement = read_revolut(_files(tmp_path, chf=CHF, eur=EUR, kes=KES), NAME)
+    rows = {r.description: (r.signed_minor, r.excluded, r.original) for r in statement.rows}
+    # 450 CHF for 500 EUR: 0.90. 100 EUR for 15'000 KES: 90 CHF, 0.006 a shilling.
+    assert rows["Bistro"] == (-9_00, False, "EUR 10.00")
+    assert rows["Cash withdrawal at Bank"] == (-60_00, False, "KES 10000.00")
+    assert rows["Fee: Cash withdrawal at Bank"] == (-60, False, "KES 100.00")
+    assert rows["motorhire.com"] == (-100_00, False, None)
+    # Own money: the top-up, the transfer to and the payment from the user's name.
+    own = {text for text, (_, aside, _) in rows.items() if aside}
+    assert own == {
+        "Top-up by *0000",
+        "SWIFT Transfer to Ann Sample",
+        "Payment from JANE ANN SAMPLE",
+    }
+    assert not any(text.startswith("Exchanged") for text in rows)
+    # 299 + 200 EUR x 0.90 + 4'900 KES x 0.006.
+    assert statement.balance_minor == 299_00 + 180_00 + 29_40
+    assert statement.currencies == ("CHF", "EUR", "KES")
+    assert statement.period == (date(2026, 5, 1), date(2026, 6, 30))  # from the files' names
+    assert not statement.issues
+
+
+def test_a_missing_currency_is_reported(tmp_path: Path) -> None:
+    statement = read_revolut(_files(tmp_path, chf=CHF, eur=EUR), NAME)
+    (issue,) = statement.issues
+    assert issue.severity == "warning" and "Exchanged to KES (EUR -100.00)" in issue.message
+    alone = read_revolut(_files(tmp_path, kes=KES), NAME)
+    assert not alone.rows and any("no rate" in i.message for i in alone.issues)
+    other = tmp_path / "other.csv"
+    other.write_text("a,b\n1,2\n", encoding="utf-8")
+    with pytest.raises(UnknownStatementError):
+        read_revolut([other])
+
+
+def test_a_shared_surname_is_someone_else() -> None:
+    assert same_person("Ann Sample", NAME) and same_person("SAMPLE JANE ANN", NAME)
+    assert not same_person("Bob Sample", NAME) and not same_person("Sample", NAME)
+
+
+def test_the_users_name_is_guessed(tmp_path: Path) -> None:
+    statement = read_revolut(_files(tmp_path, chf=CHF, eur=EUR, kes=KES))
+    assert statement.own_name == NAME  # twice, the others once
+
+
+def test_importing_again_adds_nothing_even_at_another_rate(repo, tmp_path: Path) -> None:
+    paths = _files(tmp_path, chf=CHF, eur=EUR, kes=KES)
+    first = _import(repo, paths)
+    assert first.inserted == 11 and repo.own_name() == NAME
+    # A later export has an exchange nearer to the payments: other CHF amounts, same rows.
+    at = "06-20 09:00:00"
+    chf = [*CHF, _row("Exchange", at, "Exchanged to EUR", "-190.00", "CHF", "109.00")]
+    eur = [*EUR, _row("Exchange", at, "Exchanged to EUR", "200.00", "EUR", "400.00")]
+    again = _import(repo, _files(tmp_path, chf=chf, eur=eur, kes=KES))
+    assert (again.inserted, again.duplicates) == (0, 11)
+    # Two files that overlap, picked together, count once.
+    more = tmp_path / "b"
+    more.mkdir()
+    both = read_revolut([*paths, *_files(more, eur=EUR)], NAME)
+    assert len(both.rows) == 11
+
+
+def test_lines_are_sorted_and_cash_is_spending(repo, tmp_path: Path) -> None:
+    _import(repo, _files(tmp_path, chf=CHF, eur=EUR, kes=KES))
+    assert _category(repo, "Urban Rider") == "Moto and car"  # by the merchant's name
+    assert _category(repo, "withdrawal at Coop") == "Cash"  # not the shop's category
+    assert _category(repo, "motorhire") is None and _category(repo, "Bob") is None
+    # June: Bistro 9, cash 60 + 0.60, Urban Rider 180, Bob 20, the transfer's fee 1.
+    assert sum(a for _, a in month_inputs(repo, JUNE).spending) == 270_60
+    assert merchant_category("Uber") == "Transport" and merchant_category("Someone") is None
+
+
+def test_dates_make_a_trip_and_the_hand_has_the_last_word(repo, tmp_path: Path) -> None:
+    _import(repo, _files(tmp_path, chf=CHF, eur=EUR, kes=KES))
+    trip = repo.add_trip("Lakes", date(2026, 6, 1), date(2026, 6, 14))
+    total = repo.trip_totals()[trip]
+    assert (total.during_minor, total.by_hand_minor, total.cash_minor) == (69_60, 0, 60_60)
+    assert _category(repo, "Bistro") == "Travel"
+    assert _line(repo, "Bob").trip_id is None  # money to people is not sorted by the dates
+    # Paid before leaving: linked by hand, in its own month, without a rule for the merchant.
+    repo.set_trip(_line(repo, "motorhire").id, trip)
+    assert repo.trip_totals()[trip].total_minor == 169_60
+    assert dict(month_inputs(repo, MAY).spending)["Travel"] == 100_00
+    assert not [r for r in repo.list_rules() if "motorhire" in r.pattern]
+    # Not part of the trip after all; the next change of dates leaves it alone.
+    repo.set_trip(_line(repo, "Bistro").id, None)
+    repo.update_trip(trip, "Lakes", date(2026, 5, 30), date(2026, 6, 14))
+    assert _line(repo, "Bistro").trip_id is None
+    # Another category takes a line off its trip.
+    leisure = repo.expense_category("Leisure and hobbies")
+    repo.set_category(_line(repo, "motorhire").id, leisure)
+    assert repo.trip_totals()[trip].by_hand_minor == 0
+    # Shorter dates, then no trip: the lines go back to their usual category.
+    repo.update_trip(trip, "Lakes", date(2026, 6, 10), date(2026, 6, 14))
+    assert _category(repo, "withdrawal at Bank") == "Cash"
+    repo.delete_trip(trip)
+    assert repo.list_trips() == []
+
+
+def test_a_card_payment_can_join_a_trip_but_not_by_its_date(repo) -> None:
+    card = _accounts(repo)["Card"]
+    trip = repo.add_trip("Lakes", date(2026, 6, 1), date(2026, 6, 14))
+    row = StatementRow(date(2026, 6, 3), 40_00, OUTFLOW, "Phone")
+    repo.commit_statement(card, Statement("c.csv", "swisscard", [row]))
+    assert repo.sort_trips() == 0 and _line(repo, "Phone").trip_id is None
+    repo.set_trip(_line(repo, "Phone").id, trip)
+    assert repo.trip_totals()[trip].by_hand_minor == 40_00
+
+
+def test_trips_are_checked(repo) -> None:
+    repo.add_trip("Lakes", date(2026, 6, 1), date(2026, 6, 14))
+    for name, start, end in (
+        ("", date(2026, 7, 1), date(2026, 7, 2)),
+        ("Back", date(2026, 7, 2), date(2026, 7, 1)),
+        ("Overlap", date(2026, 6, 14), date(2026, 6, 20)),
+    ):
+        with pytest.raises(RefusedChangeError):
+            repo.add_trip(name, start, end)
+
+
+def test_a_file_imported_after_the_trip_and_its_preview(repo, tmp_path: Path) -> None:
+    repo.add_trip("Lakes", date(2026, 6, 1), date(2026, 6, 14))
+    paths = _files(tmp_path, chf=CHF, eur=EUR, kes=KES)
+    p = preview(repo, read_revolut(paths, NAME))
+    assert [(t.name, t.spent_minor, t.cash_minor) for t in p.trips] == [("Lakes", 69_60, 60_60)]
+    assert dict(p.categories) == {"Moto and car": 180_00, "Cash": 50_00, "Other": 1_00}
+    assert (p.to_sort_minor, p.people_out_minor, p.people_in_minor) == (100_00, 20_00, 0)
+    assert p.own_count == 3
+    assert _import(repo, paths).on_trips == 3
+
+
+def test_money_sent_to_revolut_without_a_statement_is_said(repo, tmp_path: Path) -> None:
+    card = _accounts(repo)["Card"]
+    rows = [
+        StatementRow(date(2026, 6, 5), 80_00, OUTFLOW, "REVOLUT**0000*, PARIS"),
+        StatementRow(date(2026, 7, 5), 30_00, OUTFLOW, "Top-up", counterparty="Revolut**0000*"),
+        StatementRow(date(2026, 7, 6), 12_00, OUTFLOW, "Canteen"),
+        StatementRow(date(2026, 7, 7), 5_00, INFLOW, "Refund Revolut"),
+    ]
+    statement = Statement("card.csv", "swisscard", rows)
+    result = repo.commit_statement(card, statement)
     assert (result.top_ups, result.ignored) == (2, 1)
-    assert other in repository.top_up_cards()
-    after = sum(a for _, kind, a in repository.revolut_and_wise() if kind == "top_up")
-    assert after - before == 110_00
-    kept = [t for t in repository.list_transactions(account_id=other) if not t.excluded]
-    assert [t.description for t in kept] == ["Canteen"]
+    months = [Month(2026, m) for m in range(1, 9)]
+    assert not_covered(repo, months) == {JUNE: 80_00, Month(2026, 7): 30_00}
+
+    def step():
+        steps = month_checklist(repo, Month(2026, 7), date(2026, 7, 8))
+        return next(s for s in steps if s.key == "revolut")
+
+    assert step().status == TODO and "None imported yet" in step().detail
+    _import(repo, _files(tmp_path, chf=CHF, eur=EUR, kes=KES))
+    assert step().status == DONE
+    assert cash_flow_view(repo, Month(2026, 7)).revolut_missing == ((Month(2026, 7), 30_00),)
     # Counted again by hand, then the same file imported again: it stays as chosen.
-    top_up = next(
-        t for t in repository.list_transactions(account_id=other) if t.amount_minor == 80_00
-    )
-    repository.set_excluded(top_up.id, False)
-    assert repository.commit_statement(other, _statement(*rows)).top_ups == 0
-    # Not from a bank account: only a card pays into Revolut this way.
-    row = StatementRow(day, 20_00, OUTFLOW, "Revolut")
-    assert repository.commit_statement(accounts["UBS current"], _statement(row)).top_ups == 0
+    top_up = _line(repo, "REVOLUT**")
+    repo.set_excluded(top_up.id, False)
+    assert repo.commit_statement(card, statement).top_ups == 0
 
 
 def test_without_a_revolut_account_the_payment_stays_spending(tmp_path: Path) -> None:
@@ -158,7 +257,8 @@ def test_without_a_revolut_account_the_payment_stays_spending(tmp_path: Path) ->
         repository = Repository(database)
         card = repository.create_account("Card", AccountSide.LIABILITY, "credit_card", "X")
         row = StatementRow(date(2026, 9, 5), 80_00, OUTFLOW, "REVOLUT**0000*, PARIS")
-        assert repository.commit_statement(card, _statement(row)).top_ups == 0
+        statement = Statement("card.csv", "swisscard", [row])
+        assert repository.commit_statement(card, statement).top_ups == 0
         assert not repository.list_transactions()[0].excluded
 
 

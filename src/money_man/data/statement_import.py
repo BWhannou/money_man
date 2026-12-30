@@ -7,12 +7,12 @@ Supported layouts, detected from the header row:
   ``Crédit`` is filled; a purchase not booked yet has neither, and is skipped (reported) until
   a later export books it. The trailing total row is skipped. The French and English exports
   have been checked against real files; the German headers are mapped by name.
-- ``revolut``: Revolut account statement (XLSX or CSV). Signed amounts; a fee becomes its own
-  row. Only completed rows of one product (``Current`` by default) are read.
+- ``revolut``: Revolut account statement (XLSX or CSV), one file per currency, read together
+  into one account in CHF: see ``revolut_import.py``.
 - ``ubs_account``: UBS current account CSV (``Account number:`` and the period on the first
   lines, then ``Trade date;...``). Only the money sent to Wise and the money back from Revolut
-  are kept, set aside as transfers: the cash flow statement estimates the spending done through
-  Revolut and Wise with them (``services/cash_flow.py``). Everything else on the account is
+  are kept, set aside as transfers: what is spent from there is on the Revolut statement.
+  Everything else on the account is
   counted elsewhere: the salary from the payslips, bills from the fixed costs, card bills from
   the card statements, the rest are transfers between the user's accounts. A payment to
   Wise is known by its name or by its payment reference: the reference stays the same when the
@@ -20,7 +20,8 @@ Supported layouts, detected from the header row:
   ("Account transactions") is read too, but it never names Revolut: a plain credit from the
   account holder's own name is assumed to come from there, and marked ``assumed``.
 
-Everything is CHF (ROADMAP.md section 1): a row in another currency is skipped and reported.
+Everything is CHF (ROADMAP.md section 1): a row in another currency is skipped and reported,
+except Revolut's, converted at the user's own exchange rates.
 Personal identifiers in the exports (card and account numbers, cardholder names) are never
 read into the result.
 """
@@ -62,6 +63,8 @@ class StatementRow:
     excluded: bool = False  # neither income nor expense (currency exchange)
     key: str = ""  # extra identity for the fingerprint, e.g. a timestamp
     assumed: bool = False  # what the row is was guessed: the user confirms it
+    identity: str = field(default="", repr=False)  # Revolut: known again by this alone
+    original: str | None = None  # the amount before its conversion, e.g. "EUR 12.50"
 
     @property
     def signed_minor(self) -> int:
@@ -84,6 +87,9 @@ class Statement:
     product: str | None = None  # Revolut only: the product read
     covered: tuple[date, date] | None = None  # the period the file states, when it states one
     wise_references: frozenset[str] = field(default=frozenset(), repr=False)  # learned here
+    own_name: str | None = field(default=None, repr=False)  # Revolut only: the user's
+    currencies: tuple[str, ...] = ()  # Revolut only
+    balance_minor: int | None = None  # Revolut only: at the end, every currency together
 
     @property
     def errors(self) -> list[StatementIssue]:
@@ -552,85 +558,37 @@ def _read_pdf(path: Path) -> Statement:
 REVOLUT_HEADERS = {"Type", "Product", "Started Date", "Description", "Amount", "Currency", "State"}
 
 
-def parse_revolut(
-    records: Iterable[Mapping[str, Any]], source_file: str = "", product: str | None = None
-) -> Statement:
-    statement = Statement(source_file, "revolut")
-    records = list(records)
-    products = Counter(_clean(r.get("Product")) for r in records if _clean(r.get("Product")))
-    statement.products = tuple(sorted(products))
-    chosen = product or ("Current" if "Current" in products else None)
-    if chosen is None and products:
-        chosen = products.most_common(1)[0][0]
-    statement.product = chosen
+def revolut_records(path: Path) -> list[dict[str, Any]] | None:
+    """The rows of a Revolut statement (CSV or XLSX); None when the file is something else."""
+    suffix = path.suffix.lower()
+    if suffix in (".xlsx", ".xlsm"):
+        records = _records_from_xlsx(path)
+        return records if records and REVOLUT_HEADERS <= set(records[0]) else None
+    if suffix != ".csv":
+        return None
+    return _revolut_text(_decode(path.read_bytes()))
 
-    skipped_state: Counter[str] = Counter()
-    skipped_currency: Counter[str] = Counter()
-    other_products: Counter[str] = Counter()
-    for number, record in enumerate(records, start=2):
-        if not any(_clean(v) for v in record.values()):
-            continue
-        record_product = _clean(record.get("Product"))
-        if chosen and record_product and record_product != chosen:
-            other_products[record_product] += 1
-            continue
-        state = _clean(record.get("State")).upper()
-        if state != "COMPLETED":
-            skipped_state[state or "blank"] += 1
-            continue
-        currency = _clean(record.get("Currency")) or "CHF"
-        if currency != "CHF":
-            skipped_currency[currency] += 1
-            continue
-        try:
-            started = record.get("Started Date")
-            day = _date(started)
-            amount = _cents(_amount(record.get("Amount")))
-            fee = _cents(_amount(record.get("Fee") or 0))
-        except ValueError as error:
-            statement.add("error", f"Row {number}: {error}.")
-            continue
-        kind = _clean(record.get("Type")).upper()
-        description = _clean(record.get("Description"))
-        stamp = started.isoformat() if isinstance(started, datetime) else _clean(started)
-        if amount:
-            statement.rows.append(
-                StatementRow(
-                    transaction_date=day,
-                    amount_minor=abs(amount),
-                    direction=INFLOW if amount > 0 else OUTFLOW,
-                    description=description,
-                    counterparty=description or None,
-                    source_category=kind.replace("_", " ").title() or None,
-                    excluded=kind == "EXCHANGE",
-                    key=stamp,
-                )
+
+def _revolut_text(text: str) -> list[dict[str, Any]] | None:
+    reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
+    reader.fieldnames = [_clean(name) for name in reader.fieldnames or ()]
+    return list(reader) if REVOLUT_HEADERS <= set(reader.fieldnames) else None
+
+
+def read_revolut(paths: Sequence[Path], own_name: str | None = None) -> Statement:
+    """The files of every currency of the Revolut account, read together."""
+    from .revolut_import import parse_revolut
+
+    files = []
+    for path in paths:
+        records = revolut_records(path)
+        if records is None:
+            raise UnknownStatementError(
+                f"{path.name} is not a Revolut statement. Several files are read together only "
+                "for Revolut (one per currency); import the others one at a time."
             )
-        if fee:
-            statement.rows.append(
-                StatementRow(
-                    transaction_date=day,
-                    amount_minor=abs(fee),
-                    direction=OUTFLOW if fee > 0 else INFLOW,
-                    description=f"Fee: {description}",
-                    counterparty="Revolut",
-                    source_category="Fee",
-                    key=f"{stamp}:fee",
-                )
-            )
-    for name, count in other_products.items():
-        statement.add("info", f"{count} row(s) of the Revolut {name!r} product not read.")
-    for state, count in skipped_state.items():
-        statement.add("info", f"{count} row(s) in state {state} skipped (not final).")
-    for currency, count in skipped_currency.items():
-        statement.add("warning", f"{count} row(s) in {currency} skipped: only CHF is supported.")
-    exchanges = sum(row.excluded for row in statement.rows)
-    if exchanges:
-        statement.add(
-            "info",
-            f"{exchanges} currency exchange(s) marked as neither income nor expense.",
-        )
-    return statement
+        files.append((path.name, records))
+    return parse_revolut(files, own_name)
 
 
 # --- Detection -------------------------------------------------------------------------------
@@ -671,7 +629,10 @@ def parse_statement_text(
     if _is_swisscard_header(_clean(h) for h in comma):
         return parse_swisscard(text, source_file)
     if REVOLUT_HEADERS <= {_clean(h) for h in comma}:
-        return parse_revolut(csv.DictReader(io.StringIO("\n".join(body))), source_file, product)
+        from .revolut_import import parse_revolut
+
+        records = _revolut_text("\n".join(body)) or []
+        return parse_revolut([(source_file, records)], product=product)
     raise UnknownStatementError(
         "Unknown statement layout. Supported: Swisscard CSV, UBS credit-card CSV, "
         "UBS current account CSV or PDF, Revolut statement (XLSX or CSV)."
@@ -684,9 +645,11 @@ def read_statement(
     if path.suffix.lower() == ".pdf":
         return _read_pdf(path)
     if path.suffix.lower() in (".xlsx", ".xlsm"):
-        records = _records_from_xlsx(path)
-        if records and REVOLUT_HEADERS <= set(records[0]):
-            return parse_revolut(records, path.name, product)
+        records = revolut_records(path)
+        if records is not None:
+            from .revolut_import import parse_revolut
+
+            return parse_revolut([(path.name, records)], product=product)
         raise UnknownStatementError(
             "Unknown spreadsheet layout. Only the Revolut account statement is supported."
         )

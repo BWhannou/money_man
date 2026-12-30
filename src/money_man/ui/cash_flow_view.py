@@ -438,8 +438,16 @@ def cash_flow_section(ctx: AppContext, view: CashFlowView) -> list[ft.Control]:
         )
     if gaps:
         controls.append(warning("Missing: " + "; ".join(gaps) + "."))
-    for missing_month, why in view.trips_missing:
-        controls.append(warning(f"Trips (Revolut) of {missing_month} {why}."))
+    if view.revolut_missing:
+        sent = sum(amount for _, amount in view.revolut_missing)
+        listed = ", ".join(calendar.month_abbr[m.number] for m, _ in view.revolut_missing)
+        controls.append(
+            warning(
+                f"Revolut: {format_chf(sent)} sent there in {year} ({listed}) without a Revolut "
+                "statement. What was spent from it is not counted: import the statement on "
+                "Transactions."
+            )
+        )
     unclassified = view.month_inputs.uncategorized_inflow_minor
     if unclassified:
         controls.append(

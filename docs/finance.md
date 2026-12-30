@@ -143,14 +143,14 @@ December 2027, for 2027).
 | Kind | Lines | Budget of the year |
 |---|---|---|
 | Fixed | fixed costs of type spending, SCPI loan interest and insurance | the amounts due in the year (fixed costs list, loan schedule) |
-| Adjustable | the card's categories, the trips | the last 12 months raised by the Forecast's Baseline inflation, or the amount typed under "Edit amounts" |
+| Adjustable | the categories of the cards and Revolut | the last 12 months raised by the Forecast's Baseline inflation, or the amount typed under "Edit amounts" |
 | One-off | planned payments of the year (Cash projection), tax bills left out | their amounts |
 
 - **Last 12 months:** December to November before the year, so that the default does not move
   once the year has started. Uncategorized spending joins "Other".
 - **A month counts** when it is over and every card's statements reach its last day (a
-  purchase on or after it). The screen says which statement stops the count. The trips also
-  need a balance sheet in each month (docs/cash_flow.md), so they may stop earlier.
+  purchase on or after it). Once a Revolut statement is imported, the next ones
+  are waited for too. The screen says which statement stops the count.
 - **Budget to date:** fixed and one-off amounts in the month they are due, adjustable ones
   spread evenly.
 - **Landing** = spent + the budget of the months left. **Left** = budget - spent.
@@ -160,7 +160,7 @@ December 2027, for 2027).
   goal, the rest would have to come from the markets.
 
 **Action:** an adjustable category more than 10 % and at least CHF 200 over its budget to
-date. The trips are left out: their estimate is not reliable month by month.
+date.
 
 **Limits:** the app does not see the fixed and one-off payments themselves; it counts them as
 paid when due, so a fixed cost that changes moves the budget with it. A planned payment made

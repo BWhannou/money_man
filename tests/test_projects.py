@@ -184,7 +184,7 @@ def test_an_older_database_keeps_its_planned_payments(tmp_path: Path) -> None:
             "VALUES ('x', '2027-05-31', 'Tax bill', 320000, 'outflow', 'x')"
         )
         database.connection.commit()
-        assert database.migrate() == ["028_projects"]
+        assert database.migrate()[0] == "028_projects"
         (flow,) = Repository(database).planned_flows()
     assert (flow.label, flow.amount_minor, flow.project_id) == ("Tax bill", 3200_00, None)
 

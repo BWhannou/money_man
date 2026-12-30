@@ -26,9 +26,7 @@ from ..models.money import round_to_minor
 from ..models.month import Month
 from .cash_flow import cash_flow_months, month_inputs
 from .forecast import forecast_inputs
-from .trips import trip_periods
 
-TRIPS = "trips"
 UNCATEGORIZED = "Uncategorized spending"
 OTHER = "Other"  # the uncategorized spending joins this category when it exists
 
@@ -108,7 +106,7 @@ def typed_amounts(repository: Repository, year: int) -> dict[str, int]:
 
 
 def save_amounts(repository: Repository, year: int, amounts: Mapping[str, int]) -> None:
-    """The amounts typed for the year, by category id (``trips`` for the trips); a category
+    """The amounts typed for the year, by category id; a category
     left out takes its default."""
     if any(v < 0 for v in amounts.values()):
         raise ValueError("A budget is a positive amount.")
@@ -145,13 +143,13 @@ def _interest(repository: Repository, months: list[Month]) -> list[int]:
 def _complete_months(
     repository: Repository, months: list[Month], today: date
 ) -> tuple[int, str | None]:
-    """The months over whose card statements are in, from January; and what the next one that
-    is over lacks. A purchase after the month's end shows that the file has all of it."""
-    cards = {a.id: a.name for a in repository.list_accounts() if a.account_type == "credit_card"}
+    """The months over whose statements (cards, Revolut) are in, from January; and what
+    the next one that is over lacks. A purchase after the month's end shows that the file has
+    all of it."""
+    account_names = {a.id: a.name for a in repository.list_accounts()}
     ends = {
-        cards[k]: max(end for _, end in v)
+        account_names.get(k, k): max(end for _, end in v)
         for k, v in repository.statement_coverage().items()
-        if k in cards
     }
     if not ends:
         return 0, "no card statement is imported"
@@ -163,14 +161,6 @@ def _complete_months(
             stops = " and ".join(f"the {name} statement stops on {end}" for name, end in late)
             return i, f"{month} does not count yet: {stops}"
     return 12, None
-
-
-def _trip_months(repository: Repository, months: list[Month]) -> int:
-    """How many of the complete months have their trips, from January."""
-    for i, month in enumerate(months):
-        if not trip_periods(repository, month):
-            return i
-    return len(months)
 
 
 def _income(
@@ -265,24 +255,6 @@ def budget_view(
                 card_actual.get(key, 0),
             )
         )
-    trip_months = _trip_months(repository, months[:known])
-    budget = typed.get(TRIPS, default_budget(base.trips_minor, inflation))
-    if base.trips_minor or TRIPS in typed or trip_months:
-        lines.append(
-            BudgetLine(
-                TRIPS,
-                "Trips (Revolut, estimate)",
-                ADJUSTABLE,
-                base.trips_minor,
-                budget,
-                TRIPS in typed,
-                trip_months,
-                even_share(budget, trip_months),
-                sum(p.trips_minor for p in done[:trip_months]),
-                watched=False,
-            )
-        )
-
     plans: dict[str, list[int]] = {}
     for flow in repository.planned_flows():
         if is_one_off(flow) and flow.flow_date.year == year:

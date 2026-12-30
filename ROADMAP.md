@@ -699,8 +699,9 @@ stay as they are. Returns are the Forecast scenarios' fixed returns per asset cl
   twice; 2027: the PPL training, 10'410). Needs: the amounts to change.
   Done 2026-12-22 (`engine/budget_plan.py`, `services/budget.py`, `ui/budget_view.py`,
   docs/finance.md): typed amounts, the year to date and its landing, what the budget leaves
-  against the net worth goal, an action for a category well over its budget. The trips are
-  now estimated from the Boursorama and Revolut balances (docs/cash_flow.md).
+  against the net worth goal, an action for a category well over its budget. The trips
+  were estimated from the balances until 2026-12-30; Revolut is now imported from its
+  statements, with trips by date (docs/cash_flow.md).
 - [x] **Slice 4 - Returns and costs.** Done 2026-12-22 (`engine/returns.py`,
   `services/returns.py`, `ui/returns_view.py`, docs/finance.md). Still to come: the trade
   costs, from the UBS cash account statement, and the AXA 3a's contract fees. As planned: The return of each account per year, money-weighted

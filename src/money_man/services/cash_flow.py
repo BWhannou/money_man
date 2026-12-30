@@ -36,7 +36,7 @@ from ..services.share_simulation import PRICE_SERIES
 from .balances import snapshot_values
 from .flows import month_summary
 from .investments import equity_summary
-from .trips import missing_for, trip_periods
+from .revolut import not_covered
 
 
 def _by_name(pairs: Iterable[tuple[str, int]]) -> tuple[tuple[str, int], ...]:
@@ -209,7 +209,6 @@ def month_inputs(repository: Repository, month: Month) -> PeriodInputs:
         if t.transfer_date in month:
             into, out_of = t.to_account_id in unlisted, t.from_account_id in unlisted
             buys += (into - out_of) * t.amount_minor
-    trips = sum(p.trips_minor for p in trip_periods(repository, month))
     due = [c for c in repository.fixed_costs() if c.due(month)]
     into_saving = [c for c in due if c.kind == SAVING and c.target_account_id in saving_ids]
     return PeriodInputs(
@@ -244,7 +243,6 @@ def month_inputs(repository: Repository, month: Month) -> PeriodInputs:
         loan_interest_insurance_minor=interest,
         loan_principal_minor=principal,
         net_buys_minor=buys,
-        trips_minor=trips,
     )
 
 
@@ -277,7 +275,7 @@ class CashFlowView:
     granted_year: Granted | None = None
     month_check: SavingCheck | None = None  # the statement's saving against the balance sheets
     year_check: SavingCheck | None = None
-    trips_missing: tuple[tuple[Month, str], ...] = ()  # a warning per month: see missing_for
+    revolut_missing: tuple[tuple[Month, int], ...] = ()  # sent there, no statement: per month
 
     @property
     def incomplete(self) -> bool:
@@ -341,7 +339,7 @@ def cash_flow_view(repository: Repository, month: Month) -> CashFlowView:
         granted_shares(repository, months[:k]),
         saving_check(repository, [month], month_saving) if inputs[-1].payslip_count else None,
         saving_check(repository, months[:k], statement(year_inputs).saving_minor, whole_start=True),
-        tuple((m, why) for m in months if (why := missing_for(repository, m))),
+        tuple(not_covered(repository, months).items()),
     )
 
 

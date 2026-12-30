@@ -8,24 +8,33 @@ import flet as ft
 from ..config import STATEMENTS
 from ..data.ledger import DESCRIPTION
 from ..data.repository import AccountRecord
-from ..data.statement_import import Statement, UnknownStatementError, read_statement
+from ..data.statement_import import (
+    Statement,
+    UnknownStatementError,
+    read_statement,
+    revolut_records,
+)
+from ..data.trip_store import Trip
 from ..engine.budget import TransactionRow
 from ..engine.card_categories import CATEGORY_NAMES
 from .file_picker import import_files
 from .overview import GRID, TEXT_SECONDARY
 from .overview_model import format_chf
+from .revolut_dialog import revolut_dialog, trips_dialog
 from .shell import (
     AppContext,
     dropdown,
     main_action,
     money_cell,
     note,
+    other_action,
     subheading,
     title_row,
 )
 from .theme import FALL
 
 ALL = "all"
+NO_TRIP = "none"
 MAX_ROWS = 300
 # Statement layout -> words that identify its account by name (first match is preselected).
 ACCOUNT_HINTS = {
@@ -46,12 +55,13 @@ def guess_account(statement: Statement, accounts: list[AccountRecord]) -> str | 
 
 def transactions_page(ctx: AppContext) -> list[ft.Control]:
     extra = ctx.state.extra
-    accounts, months, categories, batches = ctx.read(
+    accounts, months, categories, batches, trips = ctx.read(
         lambda r: (
             r.list_accounts(),
             r.transaction_months(),
             r.list_categories(),
             r.list_import_batches(cash_account=True),
+            r.list_trips(),
         )
     )
     month = extra.get("tx_month", months[0] if months else ALL)
@@ -97,17 +107,19 @@ def transactions_page(ctx: AppContext) -> list[ft.Control]:
         title_row(
             "Transactions",
             [
+                other_action("Trips", ft.Icons.FLIGHT_TAKEOFF, lambda _: trips_dialog(ctx)),
                 main_action(
                     "Import statement",
                     ft.Icons.UPLOAD_FILE,
                     lambda _: ctx.page.run_task(pick_statement, ctx),
-                )
+                ),
             ],
         ),
         note(
-            "Imported from bank and card statements (Swisscard, UBS card, UBS cash "
-            "account, CSV or PDF: only its Wise and Revolut rows). Amounts in CHF; other "
-            "currencies are skipped. Re-importing a file never creates duplicates."
+            "Imported from bank and card statements: Swisscard, UBS card, and Revolut (the "
+            "files of every currency together, converted at your own rates). Of the UBS cash "
+            "account, only the Wise and Revolut rows. Re-importing a file never creates "
+            "duplicates."
         ),
         ft.Row(
             [
@@ -158,7 +170,7 @@ def transactions_page(ctx: AppContext) -> list[ft.Control]:
     ]
     active = [a for a in accounts if a.active]
     for t in rows[:MAX_ROWS]:
-        controls.append(_row(ctx, t, names, category_options, active, remember))
+        controls.append(_row(ctx, t, names, category_options, active, remember, trips))
     if len(rows) > MAX_ROWS:
         controls.append(note(f"{len(rows) - MAX_ROWS} more: narrow the month or account."))
 
@@ -202,6 +214,7 @@ def _row(
     category_options: list[tuple[str, str]],
     accounts: list[AccountRecord],
     remember: bool,
+    trips: list[Trip],
 ) -> ft.Control:
     if t.transfer_id:
         category: ft.Control = ft.Text(
@@ -226,6 +239,10 @@ def _row(
 
         picker.on_select = choose
         category = picker
+
+    cells: list[ft.Control] = [category]
+    if trips:
+        cells.append(_trip_field(ctx, t, trips))
 
     menu: list[ft.PopupMenuItem] = []
     if t.transfer_id:
@@ -256,13 +273,39 @@ def _row(
             ft.Text(
                 names.get(t.account_id, "?"), width=170, size=12, color=TEXT_SECONDARY, no_wrap=True
             ),
-            ft.Text(t.description, width=320, size=13, no_wrap=True, tooltip=t.description),
+            ft.Column(
+                [
+                    ft.Text(t.description, size=13, no_wrap=True, tooltip=t.description),
+                    *([note(t.original)] if t.original else []),
+                ],
+                width=240 if trips else 320,
+                spacing=0,
+            ),
             money_cell(format_chf(t.signed_minor, signed=True), 120),
-            category,
+            *cells,
             ft.PopupMenuButton(items=menu, icon=ft.Icons.MORE_VERT),
         ],
         spacing=8,
     )
+
+
+def _trip_field(ctx: AppContext, t: TransactionRow, trips: list[Trip]) -> ft.Control:
+    """The trip this line belongs to, whatever its date and account."""
+    if t.transfer_id or t.excluded:
+        return ft.Container(width=170)
+    field = dropdown(
+        "Trip", [(NO_TRIP, "No trip"), *[(x.id, x.name) for x in trips]], t.trip_id or NO_TRIP, 170
+    )
+
+    def choose(e: Any) -> None:
+        chosen = None if e.control.value == NO_TRIP else e.control.value
+        ctx.change(
+            lambda r: r.set_trip(t.id, chosen),
+            "Linked to the trip: counted as Travel." if chosen else "Not part of a trip.",
+        )
+
+    field.on_select = choose
+    return field
 
 
 def transfer_dialog(ctx: AppContext, t: TransactionRow, accounts: list[AccountRecord]) -> None:
@@ -303,15 +346,32 @@ async def pick_statement(ctx: AppContext) -> None:
         ctx,
         "Statement to import",
         ["csv", "xlsx", "pdf"],
-        lambda paths: statement_dialog(ctx, paths[0]),
+        lambda paths: open_statements(ctx, paths),
+        multiple=True,
         start_in=STATEMENTS,
     )
 
 
-def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) -> None:
+def open_statements(ctx: AppContext, paths: list[Path]) -> None:
+    """One statement; or the files of every currency of Revolut, together."""
+    try:
+        revolut = len(paths) > 1 or revolut_records(paths[0]) is not None
+        if not revolut:
+            statement_dialog(ctx, paths[0])
+            return
+        accounts = [a for a in ctx.read(lambda r: r.list_accounts()) if a.active]
+        if not accounts:
+            ctx.notify("Add an account first.", error=True)
+            return
+        revolut_dialog(ctx, paths, accounts, guess_account)
+    except (UnknownStatementError, OSError, ValueError) as error:
+        ctx.notify(str(error), error=True)
+
+
+def statement_dialog(ctx: AppContext, path: Path) -> None:
     """Preview a statement and import it into the chosen account."""
     try:
-        statement = read_statement(path, product, ctx.read(lambda r: r.wise_references()))
+        statement = read_statement(path, None, ctx.read(lambda r: r.wise_references()))
     except (UnknownStatementError, OSError, ValueError) as error:
         ctx.notify(str(error), error=True)
         return
@@ -335,17 +395,6 @@ def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) ->
             + f". Money in {format_chf(inflow)}, money out {format_chf(outflow)}."
         ),
     ]
-    opened: list[ft.AlertDialog] = []
-    if len(statement.products) > 1:
-        product_field = dropdown(
-            "Revolut product", [(p, p) for p in statement.products], statement.product
-        )
-
-        def reread(e: Any) -> None:
-            ctx.reopen(opened[0], lambda: statement_dialog(ctx, path, e.control.value))
-
-        product_field.on_select = reread
-        lines.append(product_field)
     lines.append(account)
     for issue in statement.issues:
         lines.append(
@@ -386,12 +435,12 @@ def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) ->
                 f"{res.inserted} new, {res.duplicates} already there, "
                 f"{res.categorized} categorized, {res.linked} linked to transfers, "
                 f"{res.ignored} card credit(s) ignored (not income)"
-                + (f", {res.top_ups} Revolut top-up(s) counted as trips." if res.top_ups else ".")
+                + (f", {res.top_ups} Revolut top-up(s) set aside." if res.top_ups else ".")
             ),
         )
         return result is not None
 
-    opened.append(ctx.form("Import a statement", lines, save))
+    ctx.form("Import a statement", lines, save)
 
 
 def setup_categories(ctx: AppContext) -> None:

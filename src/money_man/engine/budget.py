@@ -43,6 +43,9 @@ class TransactionRow:
     excluded: bool = False
     import_batch_id: str | None = None
     note: str | None = None
+    trip_id: str | None = None
+    trip_by_hand: bool = False  # the user settled this line: its trip, or its category
+    original: str | None = None  # the amount before its conversion to CHF
 
     @property
     def signed_minor(self) -> int:

@@ -62,7 +62,7 @@ def test_statement_with_fixed_costs_and_ordinary_tax() -> None:
     lines = {line.label: line.amount_minor for line in s.lines}
     assert lines["Housing"] == 2000_00 and lines["Fixed costs"] == 2080_00
     assert lines["Pillar 3a and other standing orders"] == 600_00
-    assert lines["Credit card"] == 1500_00
+    assert lines["Cards and Revolut"] == 1500_00
     assert lines["Income tax (ordinary taxation)"] == -1500_00
     saved = [line.amount_minor for line in s.lines if line.section == "saving" and not line.total]
     assert sum(saved) == s.saving_minor
@@ -270,5 +270,5 @@ def test_transactions_offer_the_default_categories(app) -> None:  # noqa: F811
     context.show(view("Transactions"))
     press(find(context.body.content, ft.FilledButton, "Set up the default categories"))
     press(find(page.open_alert, ft.FilledButton, "Set up"))
-    assert page.last_message.startswith("10 categories created")
-    assert len(context.read(lambda r: r.list_categories())) == 10
+    assert page.last_message.startswith("11 categories created")
+    assert len(context.read(lambda r: r.list_categories())) == 11

@@ -46,9 +46,8 @@ transfers, prices, and equity-plan cycles only, plus the expected totals the tes
 2. Rows are read into date, positive amount, direction, description, merchant, and bank
    category. Not read: card and account numbers, cardholder names.
 3. Skipped and reported: rows that are not final (pending, declined), rows in a currency
-   other than CHF, other Revolut products than the one chosen (default `Current`), the UBS
-   total row. A Revolut fee becomes its own row; a Revolut currency exchange is marked
-   excluded. Garbled accents in Swisscard files (`GENÃˆVE`) are repaired.
+   other than CHF (Revolut's are converted, see below), other Revolut products than `Current`,
+   the UBS total row. Garbled accents in Swisscard files (`GENÃˆVE`) are repaired.
 4. Preview: row count, period, money in and out, and every skipped group. Errors (an
    unreadable date or amount) block the import.
 5. Commit, into the chosen account: a backup first; rows whose fingerprint already exists are
@@ -62,9 +61,31 @@ transfers, prices, and equity-plan cycles only, plus the expected totals the tes
    Transactions undoes it for one row. Migration 013 applied the same rule to the card
    credits imported before.
 7. A card payment into Revolut (its description or merchant says so) is marked excluded too,
-   when the app has a Revolut account: it is a transfer, and the trips count what is spent
-   from there ([cash_flow.md](cash_flow.md)). Only the rows being imported are marked; the
+   when the app has a Revolut account: it is a transfer, and the Revolut statement has what
+   is spent from there ([cash_flow.md](cash_flow.md)). Only the rows being imported are marked; the
    same menu undoes it for one row.
+
+### Revolut: every currency together
+
+Revolut exports one file per currency. Pick them all in one import: they are read as one
+account, in CHF.
+
+- **Rates:** an exchange is in two files, once on each side, at the same second. Each row takes
+  the rate of the nearest exchange of its currency; a currency bought with EUR goes through
+  EUR. The original amount is kept (`original_amount`) and shown under the description.
+- **Exchanges** are not imported. One found on one side only is reported: a currency's file is
+  missing, or the money went to Revolut savings or a cash fund. Rows in a currency without any
+  exchange are skipped, with a warning.
+- **The user's own money** (top-ups by card, savings, investments, transfers to and from the
+  user's own name) is marked excluded. The name is guessed from the file, confirmed in the
+  preview, and kept in the setting `revolut.own_name`. All its words must match: a relative
+  with the same surname is someone else.
+- **Categories:** the rules, then the merchant's name (`MERCHANTS` in
+  `engine/card_categories.py`), as Revolut gives no merchant type. Cash withdrawals go to
+  "Cash". Money to or from people has none.
+- **Again:** a row is known by its original amount, time and text, not by its CHF amount: a
+  later export may have a nearer exchange. Overlapping files picked together count once.
+- **Period:** from the files' names (the days every currency covers), else the rows.
 
 A card repayment can also be marked as a transfer from the paying account: an existing
 matching transfer is reused, otherwise one is recorded, and the paying account's line is

@@ -63,7 +63,8 @@ worth up) or `outflow`, `amount_minor` is positive. The same holds for a liabili
 purchase is an outflow of the card account, a card repayment an inflow.
 
 - `fingerprint`: unique; SHA-256 of account, date, direction, amount, description, an extra
-  source key (Revolut timestamp), and the occurrence number of identical rows in the file.
+  source key, and the occurrence number of identical rows in the file.
+  For Revolut: the time, type, currency, original amount and text instead.
   It prevents repeat imports while keeping two identical purchases on one day.
 - `description`, `counterparty` (merchant), `source_category` (the bank's own category).
 - `category_id`: the user's category. `category` (schema 001) is unused.
@@ -71,6 +72,9 @@ purchase is an outflow of the card account, a card repayment an inflow.
 - `excluded`: neither income nor expense (for example a currency exchange inside an account,
   or money into a credit card: set at import, and by migration 013 for older rows).
 - `import_batch_id`: the statement import it came from; `note`: free text.
+- Schema 029: `trip_id` (table `trips`: `name`, `start_date`, `end_date`, never overlapping),
+  `trip_by_hand` (1: the user chose the trip or the category, the dates no longer move the
+  line), `original_amount` (Revolut, before the conversion to CHF, e.g. `EUR 12.50`).
 
 Each transaction is in exactly one bucket: transfer, excluded, income (income category, or
 uncategorized inflow), or expense (expense category, or uncategorized outflow). So for a

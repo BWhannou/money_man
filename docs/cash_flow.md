@@ -101,29 +101,28 @@ recorded in 2026, so the transfers to the investment accounts stayed in saving.
 The goals spec planned to add the 12-month average of the gap to the forecast as
 spending. Not done: the gap is mostly unrecorded transfers, not spending.
 
-## Trips and one-offs (Revolut, Wise)
+## Revolut and trips
 
-No Revolut statement is imported. The trips are what is missing between two balance sheets
-(decided 2026-12-22):
+What is spent through Revolut comes from its statements (decided 2026-12-30). Until then it was
+estimated from the change of the balances; the estimate counted lessons, purchases and money
+sent to people as trips.
 
-`change of Boursorama and Revolut = sent to Wise + Revolut top-ups + SCPI distributions -
-(loan + trips + back to UBS)`
-
-- **One figure a month:** a period between two balance sheets counts in the month it ends
-  in. A month without a balance sheet has none; the next period covers both.
-- **Accounts:** the one paying the SCPI loan (Cash projection) and those named Revolut or
-  Boursorama. A balance sheet where one of them was only carried over is skipped.
-- **Sources:** top-ups from the card statements (set aside at import, whichever card), Wise (by its
-  name or its payment reference, learned from the payments that name it: the bank may show your
-  own name instead) and the money back from the UBS cash
-  account statement, both needed up to the balance sheet, the loan from its
-  schedule, the distributions as recorded.
-- **Other money in:** a transfer from an investment (such as a crowdfunding repayment) must
-  be recorded on Transfers, otherwise it lowers the trips.
-- **A statement missing or too old** does not hide the figure: what it lacks counts as 0, and
-  the screen warns, naming the file (decided 2026-12-22). Importing it corrects the month.
-- **A negative month** is possible: the balances are typed by hand and some money arrives
-  unseen. It is kept, so that the year adds up. Code: `services/trips.py`.
+- **One account in CHF:** the files of every currency are imported together, converted at the
+  user's own exchange rates (docs/import_workflows.md).
+- **Spending:** card payments, fees and every cash withdrawal, in the categories of the cards
+  ("Cards and Revolut" on the statement). **Not counted:** the user's own money (top-ups,
+  Wise, transfers to the user's own name, savings, investments). **To sort:** money to and from
+  other people; money received lowers the expense category it is put in.
+- **Trips:** a name and two dates (Transactions, Trips). The Revolut payments of those days,
+  cash included, go to Travel. Any other line, of any account and date, is linked by hand in
+  its Trip field (a booking paid before leaving). It counts in the month it was paid; only
+  the trip's total brings everything together.
+- **The hand has the last word:** a line whose trip or category was chosen by hand is no longer
+  moved by the dates. Linking a line never makes a rule for its merchant.
+- **Money sent to Revolut or Wise on days no Revolut statement covers** is set aside, so what
+  was spent from it is counted nowhere: the screen says how much, and which months.
+- **Boursorama** is not followed: money that moves there unseen is in "Not explained".
+- Code: `data/revolut_import.py`, `data/trip_store.py`, `services/revolut.py`.
 
 ## Known limits (reviewed 2026-12-16)
 

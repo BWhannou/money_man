@@ -257,9 +257,16 @@ def test_migration_ignores_card_credits_already_imported(tmp_path: Path) -> None
         repo = Repository(database)
         card = repo.create_account("Card", AccountSide.LIABILITY, "credit_card", "Cards")
         cash = repo.create_account("Cash", AccountSide.ASSET, "cash", "Checking")
-        repo.commit_statement(card, statement(row(5, 800_00, "PAYMENT"), row(6, -10_00, "SHOP")))
-        repo.commit_statement(cash, statement(row(5, 50_00, "GIFT"), name="cash.csv"))
-        repo.connection.execute("UPDATE transactions SET excluded = 0")
+        for account, amount, direction, text in (  # the tables of then: not the app's own code
+            (card, 800_00, "inflow", "PAYMENT"),
+            (card, 10_00, "outflow", "SHOP"),
+            (cash, 50_00, "inflow", "GIFT"),
+        ):
+            repo.connection.execute(
+                "INSERT INTO transactions(id, account_id, transaction_date, amount_minor, "
+                "direction, description) VALUES (?, ?, '2026-03-05', ?, ?, ?)",
+                (text, account, amount, direction, text),
+            )
         repo.connection.commit()
         assert database.migrate()[0] == "013_ignore_card_credits"
         assert {t.description for t in repo.list_transactions() if t.excluded} == {"PAYMENT"}
@@ -289,7 +296,7 @@ def test_default_categories_sort_the_card(repo, ids) -> None:
     assert month_summary(repo, "2026-03").expense_minor == 130_00  # refund ignored so far
 
     created, rules, categorized, backup = repo.setup_default_categories()
-    assert (created, rules, categorized) == (10, 2, 3) and backup.is_file()
+    assert (created, rules, categorized) == (11, 2, 3) and backup.is_file()
     by_text = {t.description: (t.category_id, t.excluded) for t in repo.list_transactions()}
     names = {c.id: c.name for c in repo.list_categories()}
     assert names[by_text["PIZZERIA"][0]] == "Restaurants and bars"

@@ -34,7 +34,13 @@ from .data.market_prices import (
 from .data.payslip_import import Payslip, read_payslip
 from .data.real_estate_import import RealEstateImport, read_real_estate
 from .data.repository import Repository
-from .data.statement_import import Statement, UnknownStatementError, read_statement
+from .data.statement_import import (
+    Statement,
+    UnknownStatementError,
+    read_revolut,
+    read_statement,
+    revolut_records,
+)
 from .data.workbook_import import WorkbookImport, read_workbook
 from .engine.loan import status as loan_status
 from .engine.real_estate import Holding, Loan
@@ -199,24 +205,33 @@ def import_statement(argv: Sequence[str] | None = None) -> int:
         description="Preview, then commit, a bank or card statement (Swisscard, UBS card, "
         "Revolut).",
     )
-    parser.add_argument("statement", type=Path)
+    parser.add_argument(
+        "statement", type=Path, nargs="+", help="one file; for Revolut, one per currency"
+    )
     parser.add_argument("--account", help="name of the account the statement belongs to")
     parser.add_argument("--product", help="Revolut product to read (default: Current)")
     parser.add_argument("--commit", action="store_true", help="write it (default: preview)")
     _database_argument(parser)
     args = parser.parse_args(argv)
 
-    if not args.statement.is_file():
-        print(f"File not found: {args.statement}", file=sys.stderr)
-        return 2
+    for path in args.statement:
+        if not path.is_file():
+            print(f"File not found: {path}", file=sys.stderr)
+            return 2
     path = args.database or database_path()
     references: frozenset[str] = frozenset()
+    own_name = None
     if path.is_file():
         with Database(path) as database:
             database.migrate()
             references = Repository(database).wise_references()
+            own_name = Repository(database).own_name()
     try:
-        statement = read_statement(args.statement, args.product, references)
+        first = args.statement[0]
+        if len(args.statement) > 1 or (not args.product and revolut_records(first) is not None):
+            statement = read_revolut(args.statement, own_name)
+        else:
+            statement = read_statement(first, args.product, references)
     except UnknownStatementError as error:
         print(error, file=sys.stderr)
         return 2
@@ -244,7 +259,7 @@ def import_statement(argv: Sequence[str] | None = None) -> int:
         f"\nImported into {account.name}: {result.inserted} new, {result.duplicates} already "
         f"there, {result.categorized} categorized, {result.linked} linked to transfers, "
         f"{result.ignored} card credit(s) ignored (not income), "
-        f"{result.top_ups} Revolut top-up(s) set aside for the trips."
+        f"{result.top_ups} Revolut top-up(s) set aside."
     )
     if result.backup_path:
         print(f"Backup: {result.backup_path}")

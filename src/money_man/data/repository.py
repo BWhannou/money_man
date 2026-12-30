@@ -24,6 +24,7 @@ from .portfolio_store import PortfolioMixin
 from .project_store import ProjectMixin
 from .real_estate_store import RealEstateMixin
 from .sub_account_store import SubAccountMixin
+from .trip_store import TripMixin
 from .workbook_import import ImportedAccount, WorkbookImport
 
 # Stable IDs for imported records, so that a re-import updates the same rows.
@@ -128,6 +129,7 @@ class Repository(
     FlowMixin,
     SubAccountMixin,
     ProjectMixin,
+    TripMixin,
 ):
     def __init__(self, database: Database) -> None:
         self.database = database

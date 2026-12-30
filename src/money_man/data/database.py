@@ -1015,6 +1015,29 @@ MIGRATIONS: tuple[tuple[str, str], ...] = (
         CREATE INDEX idx_planned_flows_project ON planned_flows(project_id, flow_date);
         """,
     ),
+    (
+        "029_trips",
+        """
+        -- Trips (docs/cash_flow.md): a name and two dates. The Revolut lines of those days are
+        -- linked to it and count as Travel; any other line is linked by hand. ``trip_by_hand``:
+        -- the user settled the line (its trip, or its category), the dates no longer move it.
+        -- ``original_amount``: before the conversion to CHF, e.g. 'EUR 12.50'.
+        CREATE TABLE trips (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            start_date TEXT NOT NULL,
+            end_date TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (end_date >= start_date)
+        );
+        ALTER TABLE transactions ADD COLUMN trip_id TEXT REFERENCES trips(id);
+        ALTER TABLE transactions ADD COLUMN trip_by_hand INTEGER NOT NULL DEFAULT 0
+            CHECK (trip_by_hand IN (0, 1));
+        ALTER TABLE transactions ADD COLUMN original_amount TEXT;
+        CREATE INDEX idx_transactions_trip ON transactions(trip_id);
+        """,
+    ),
 )
 
 _VERSION_PATTERN = re.compile(r"^[0-9]{3}_[a-z0-9_]+$")

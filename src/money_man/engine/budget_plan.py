@@ -1,7 +1,7 @@
 """The year's spending budget and where it stands (Phase 5d slice 3, docs/finance.md).
 
 Three kinds of line: *fixed* (the fixed costs and the SCPI loan's interest and insurance),
-*adjustable* (the card's categories and the trips) and *one-off* (planned payments). Fixed
+*adjustable* (the categories of the cards and Revolut) and *one-off* (planned payments). Fixed
 and one-off lines fall in their own months; an adjustable one is spread evenly.
 """
 
@@ -24,7 +24,7 @@ class BudgetLine:
     months_known: int = 0  # complete months of the year, from January
     to_date_minor: int = 0  # the budget of those months
     spent_minor: int = 0  # over those months
-    watched: bool = True  # an overrun of this line is worth an action (not the trips)
+    watched: bool = True  # an overrun of this line is worth an action
 
     @property
     def over_minor(self) -> int:

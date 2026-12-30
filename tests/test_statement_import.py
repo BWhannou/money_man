@@ -8,11 +8,11 @@ from openpyxl import Workbook
 
 from money_man.data.database import Database
 from money_man.data.repository import Repository
+from money_man.data.revolut_import import parse_revolut
 from money_man.data.statement_import import (
     INFLOW,
     OUTFLOW,
     UnknownStatementError,
-    parse_revolut,
     parse_statement_text,
     parse_ubs_account_pdf,
     read_statement,
@@ -144,19 +144,20 @@ def test_revolut_xlsx(tmp_path: Path) -> None:
         ("Bookshop", -2550, False),  # identical rows are both kept
         ("To friend", -1000, False),
         ("Fee: To friend", -100, False),
-        ("Exchanged to CHF", 5000, True),
     ]
     messages = " ".join(i.message for i in statement.issues)
-    assert "EUR" in messages and "PENDING" in messages and "Savings" in messages
+    assert "1 row(s) in EUR skipped" in messages  # no exchange, so no rate
+    assert "PENDING" in messages and "Savings" in messages
+    assert "1 exchange(s) without the other side" in messages
 
 
 def test_revolut_other_product() -> None:
     header = REVOLUT_HEADER
     records = [dict(zip(header, row, strict=True)) for row in revolut_rows()]
 
-    statement = parse_revolut(records, product="Savings")
+    statement = parse_revolut([("a.csv", records)], product="Savings")
 
-    assert [r.signed_minor for r in statement.rows] == [-3000]
+    assert [(r.signed_minor, r.excluded) for r in statement.rows] == [(-3000, True)]
 
 
 def test_unknown_layout_is_refused(tmp_path: Path) -> None:

@@ -1223,7 +1223,7 @@ def test_checklist_import_step_opens_its_import(app) -> None:
         "ubs_transactions",
         "payslip",
         "card",
-        "account",
+        "revolut",
     }
 
 
@@ -1328,6 +1328,7 @@ def test_finance_screen_shows_the_budget_and_saves_a_typed_amount(app, monkeypat
     card = context.read(
         lambda r: r.create_account("Budget card", AccountSide.LIABILITY, "credit_card", "Cards")
     )
+    context.read(lambda r: r.create_category("Travel", "expense"))
 
     def spend(name: str, day: date, amount: int) -> None:
         row = StatementRow(day, amount, OUTFLOW, "SHOP")
@@ -1349,14 +1350,13 @@ def test_finance_screen_shows_the_budget_and_saves_a_typed_amount(app, monkeypat
     plan = show(date(2026, 12, 20))
     assert "Budget 2027" in plan and "Origin" in plan and "Total spending" in plan
     press(find(screen.budget_section(context)[0], ft.OutlinedButton, "Edit amounts"))
-    find(page.open_alert, ft.TextField, "Trips (now 0)").value = "1200"
+    find(page.open_alert, ft.TextField, "Travel (now 0)").value = "1200"
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert page.last_message == "Budget 2027 saved."
     assert "typed" in show(date(2026, 12, 20))
     spend("b.csv", date(2027, 2, 2), 900_00)
     tracked = show(date(2027, 2, 10))
     assert "Spent to end January" in tracked and "Landing" in tracked
-    assert any(t.startswith("Trips: not counted yet") for t in tracked)
     # December 2027: 2028 is shown, 2027 can be chosen (the statements start before its base).
     spend("c.csv", date(2025, 11, 30), 10_00)
     assert "Budget 2028" in show(date(2027, 12, 5))
@@ -1589,3 +1589,51 @@ def test_the_tax_return_form_refuses_letters() -> None:
     for text in ("abc", "-5", "1.234"):
         with pytest.raises(ValueError, match="Total tax: enter an amount"):
             _amount(ft.TextField(value=text), "Total tax")
+
+
+def test_revolut_import_and_trips(app, tmp_path: Path) -> None:
+    from test_trips import CHF, EUR, KES, _files
+
+    from money_man.ui import transactions_page
+
+    context, page, _ = app
+    context.read(lambda r: r.create_account("Revolut current", AccountSide.ASSET, "cash", "Cash"))
+    context.read(lambda r: r.setup_default_categories())
+    paths = _files(tmp_path, chf=CHF, eur=EUR, kes=KES)
+
+    def texts() -> str:
+        shown = [c for c in walk(page.open_alert) if isinstance(c, ft.Text)]
+        return " ".join(str(c.value or "".join(s.text or "" for s in c.spans or [])) for c in shown)
+
+    transactions_page.open_statements(context, paths)
+    assert "3 files read as one account" in texts() and "Travel" not in texts()
+    # The trips open over the import; closing them sorts its preview again.
+    press(find(page.open_alert, ft.TextButton, "Trips"))
+    find(page.open_alert, ft.TextField, "Trip").value = "Lakes"
+    find(page.open_alert, ft.TextField, "From").value = "01.06.2026"
+    find(page.open_alert, ft.TextField, "To").value = "14.06.2026"
+    press(find(page.open_alert, ft.FilledButton, "Add trip"))
+    assert "Lakes" in texts()
+    press(find(page.open_alert, ft.TextButton, "Close"))
+    assert "Travel: Lakes" in texts() and "of which cash CHF 60.60" in texts()
+    press(find(page.open_alert, ft.FilledButton, "Save"))
+    assert page.last_message == "Revolut: 11 new, 0 already there, 3 on a trip."
+    assert page.open_alerts == []
+
+    # A booking paid before leaving, linked on its own line.
+    context.state.extra["tx_month"] = "2026-05"
+    context.show(view("Transactions"))
+    rows = context.read(lambda r: r.list_transactions(month="2026-05"))
+    trip = context.read(lambda r: r.list_trips())[0]
+    fields = [
+        c for c in walk(context.body.content) if isinstance(c, ft.Dropdown) and c.label == "Trip"
+    ]
+    spending = [t for t in rows if not t.excluded]
+    field = fields[[t.description for t in spending].index("motorhire.com")]
+    field.value = trip.id
+
+    class Chosen:
+        control = field
+
+    field.on_select(Chosen())
+    assert context.read(lambda r: r.trip_totals())[trip.id].total_minor == 169_60

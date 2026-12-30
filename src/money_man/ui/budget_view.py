@@ -9,7 +9,6 @@ import flet as ft
 from ..data.repository import Repository
 from ..engine.budget_plan import ADJUSTABLE, FIXED, ONE_OFF, BudgetLine
 from ..services.budget import (
-    TRIPS,
     BudgetView,
     budget_view,
     budget_years,
@@ -26,7 +25,7 @@ from .theme import FALL, OK, TEXT_SECONDARY
 
 GROUPS = (
     (FIXED, "Fixed", "from the fixed costs and the loan"),
-    (ADJUSTABLE, "Adjustable", "the card and the trips"),
+    (ADJUSTABLE, "Adjustable", "the cards and Revolut"),
     (ONE_OFF, "One-off", "from the planned payments"),
 )
 YEAR_KEY = "budget_year"
@@ -83,7 +82,7 @@ def tiles(view: BudgetView) -> ft.Control:
             tile(
                 "Of it adjustable",
                 chf(adjustable),
-                "the card and the trips",
+                "the cards and Revolut",
                 width=250,
             ),
         ]
@@ -210,14 +209,6 @@ def notes(view: BudgetView) -> list[ft.Control]:
             "count in the month they are due, the adjustable ones are spread evenly. Landing: "
             "what is spent, plus the budget of the remaining months."
         )
-        trips = next((x for x in view.lines if x.key == TRIPS), None)
-        if trips and trips.months_known < view.months_known:
-            until = (
-                f"only to {month_name(trips.months_known)}"
-                if trips.months_known
-                else "not counted yet"
-            )
-            lines.append(f"Trips: {until} (a balance sheet is needed each month).")
     else:
         lines.append("No month to compare yet: a month counts once its card statements are in.")
     lines.append(
@@ -228,8 +219,7 @@ def notes(view: BudgetView) -> list[ft.Control]:
 
 
 def _amount_fields(repository: Repository) -> list[tuple[str, str]]:
-    fields = [(c.id, c.name) for c in repository.list_categories() if c.kind == "expense"]
-    return [*fields, (TRIPS, "Trips")]
+    return [(c.id, c.name) for c in repository.list_categories() if c.kind == "expense"]
 
 
 def amounts_form(ctx: AppContext, view: BudgetView) -> None:

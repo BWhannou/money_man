@@ -46,7 +46,7 @@ class PeriodInputs:
     net_pay_minor: int = 0
     scpi_minor: int = 0
     other_income_minor: int = 0
-    spending: tuple[tuple[str, int], ...] = ()  # card: (category, amount spent)
+    spending: tuple[tuple[str, int], ...] = ()  # cards and Revolut: (category, amount spent)
     fixed: tuple[tuple[str, int], ...] = ()  # fixed costs due: (category, amount)
     fixed_saving_minor: int = 0  # standing orders into cash and savings accounts
     fixed_investing_minor: int = 0  # standing orders into other accounts, e.g. pillar 3a
@@ -58,9 +58,6 @@ class PeriodInputs:
     employer_pension_minor: int = 0  # the employer's pillar 2 contribution
     vested_minor: int = 0  # matching shares delivered at vesting, at that day's price
     uncategorized_inflow_minor: int = 0  # money in without a category: not counted
-    # Spent through Revolut and Wise (trips, one-off payments), estimated from one balance
-    # sheet to the next: see services/trips.py
-    trips_minor: int = 0
 
 
 @dataclass(frozen=True)
@@ -114,7 +111,7 @@ def statement(p: PeriodInputs) -> Statement:
     after_tax = cash_after_tax + from_pay + p.employer_pension_minor + p.vested_minor
     card_spending = sum(amount for _, amount in p.spending)
     fixed_spending = sum(amount for _, amount in p.fixed)
-    spending = fixed_spending + card_spending + p.trips_minor + p.loan_interest_insurance_minor
+    spending = fixed_spending + card_spending + p.loan_interest_insurance_minor
     investment = (
         from_pay
         + p.employer_pension_minor
@@ -154,9 +151,7 @@ def statement(p: PeriodInputs) -> Statement:
         Line("spending", name, amount, detail=True, group="card")
         for name, amount in sorted(p.spending, key=lambda item: -item[1])
     ]
-    lines.append(Line("spending", "Credit card", card_spending))
-    if p.trips_minor:
-        lines.append(Line("spending", "Trips and one-off (Revolut, estimate)", p.trips_minor))
+    lines.append(Line("spending", "Cards and Revolut", card_spending))
     lines += [
         Line("spending", "SCPI loan interest and insurance", p.loan_interest_insurance_minor),
         Line("spending", "Spending", spending, total=True),
@@ -205,7 +200,6 @@ def add(periods: Sequence[PeriodInputs]) -> PeriodInputs:
         "fixed_investing_minor",
         "employer_pension_minor",
         "vested_minor",
-        "trips_minor",
     ]
     totals = {name: sum(getattr(p, name) for p in periods) for name in fields}
     return PeriodInputs(
