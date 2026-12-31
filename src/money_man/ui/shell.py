@@ -14,11 +14,12 @@ import flet as ft
 
 from ..data.database import Database
 from ..data.repository import RefusedChangeError, Repository
-from ..services import refresh_estimated_flows
+from ..services.flows import refresh_estimated_flows
 from .overview import GRID, SURFACE, TEXT_PRIMARY, TEXT_SECONDARY
+from .theme import FALL
 
 T = TypeVar("T")
-ERROR_BG = "#b3261e"
+ERROR_BG = FALL
 
 
 @dataclass
@@ -38,6 +39,9 @@ class AppContext:
         self.state = ViewState()
         self.body = ft.Container(expand=True, padding=ft.Padding.only(left=24, right=24, top=16))
         self.rail: ft.NavigationRail | None = None
+        self.last_form: ft.AlertDialog | None = None  # the form opened most recently
+        self._on_close: dict[int, Callable[[], None]] = {}  # per dialog: run once closed
+        self._shown: tuple | None = None  # the screen and tabs rendered last
 
     # --- Data ----------------------------------------------------------------------------
 
@@ -124,6 +128,7 @@ class AppContext:
             ],
         )
         self.page.show_dialog(dialog)
+        self.last_form = dialog
         return dialog
 
     def close(self, dialog: ft.AlertDialog) -> None:
@@ -132,6 +137,27 @@ class AppContext:
         if dialog.open:
             dialog.open = False
             self.page.update()
+        done = self._on_close.pop(id(dialog), None)
+        if done is not None:
+            done()
+
+    def when_closed(self, dialog: ft.AlertDialog, done: Callable[[], None]) -> None:
+        """Run ``done`` once ``dialog`` is closed (saved or cancelled)."""
+        self._on_close[id(dialog)] = done
+
+    def reopen(self, dialog: ft.AlertDialog, open_again: Callable[[], object]) -> None:
+        """Close ``dialog`` for the form ``open_again`` opens instead (the same import read
+        again): what was to run on closing it waits for the new form."""
+        done = self._on_close.pop(id(dialog), None)
+        self.close(dialog)
+        before = self.last_form
+        open_again()
+        if done is None:
+            return
+        if self.last_form is not before and self.last_form is not None and self.last_form.open:
+            self.when_closed(self.last_form, done)
+        else:
+            done()
 
     # --- Navigation ----------------------------------------------------------------------
 
@@ -149,7 +175,14 @@ class AppContext:
 
     def render(self) -> None:
         builder = self.pages[self.state.view][2]
-        self.body.content = ft.Column(builder(self), scroll=ft.ScrollMode.AUTO, expand=True)
+        controls = builder(self)
+        extra = self.state.extra
+        shown = (self.state.view, extra.get("finance_tab"), extra.get("investments_tab"))
+        if isinstance(self.body.content, ft.Column) and self._shown == shown:
+            self.body.content.controls = controls  # the same list keeps where it was scrolled
+        else:
+            self.body.content = ft.Column(controls, scroll=ft.ScrollMode.AUTO, expand=True)
+        self._shown = shown
         self.page.update()
 
     def layout(self) -> ft.Control:
@@ -176,6 +209,35 @@ class AppContext:
 
 def heading(text: str) -> ft.Text:
     return ft.Text(text, size=22, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY)
+
+
+def title_row(title: str, actions: list[ft.Control], width: int | None = None) -> ft.Row:
+    """Every screen's first line: its title, and on the right its actions. At most one main
+    action (``main_action``, filled), one other (``other_action``, outlined); the rarer ones
+    go in the menu (``more_menu``)."""
+    return ft.Row(
+        [heading(title), ft.Container(expand=True), *actions],
+        spacing=8,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        width=width,
+    )
+
+
+def main_action(label: str, icon: Any, on_click: Callable[[Any], Any], **kw: Any) -> ft.Control:
+    return ft.FilledButton(content=label, icon=icon, on_click=on_click, **kw)
+
+
+def other_action(label: str, icon: Any, on_click: Callable[[Any], Any], **kw: Any) -> ft.Control:
+    return ft.OutlinedButton(content=label, icon=icon, on_click=on_click, **kw)
+
+
+def more_menu(items: list[tuple[str, Any, Callable[[Any], Any]]]) -> ft.Control:
+    """The screen's rarer actions, behind the three dots."""
+    return ft.PopupMenuButton(
+        items=[ft.PopupMenuItem(content=t, icon=i, on_click=f) for t, i, f in items],
+        icon=ft.Icons.MORE_VERT,
+        tooltip="More actions",
+    )
 
 
 def subheading(text: str) -> ft.Text:

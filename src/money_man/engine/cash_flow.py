@@ -10,9 +10,17 @@ For each account and each pair of consecutive snapshots:
     external flow   = balance change - transfer net - valuation change
 
 The external flow is what entered or left the user's own perimeter. Summed over all accounts it
-is the estimated saving of the period, and transfers cancel out exactly. Until valuation models
-exist (Phase 5) the valuation change is 0, so for market-dependent accounts the external flow
-still contains market moves: those flows have low confidence.
+is the estimated saving of the period, and transfers cancel out exactly.
+
+Valuation change: for an account whose money in and out is recorded in the app (an account
+with positions, for periods starting on or after ``investments.trades_tracked_from``), every
+buy or sale is a transfer or a trade paid from outside, so
+
+    valuation change = balance change - transfer net - trades paid from outside
+    external flow    = trades paid from outside
+
+and the flow has medium confidence. Otherwise the valuation change is 0, so for
+market-dependent accounts the external flow still contains market moves (low confidence).
 
 An account missing from one of the two snapshots counts as 0 there (opened or closed).
 
@@ -32,7 +40,15 @@ from ..models.account import AccountSide
 
 # Balance changes of these accounts include market or appraisal moves.
 LOW_CONFIDENCE_TYPES = frozenset(
-    {"investment", "brokerage", "retirement", "real_estate", "employee_equity", "other"}
+    {
+        "investment",
+        "brokerage",
+        "retirement",
+        "real_estate",
+        "private_equity",
+        "employee_equity",
+        "other",
+    }
 )
 
 
@@ -87,7 +103,12 @@ def estimate_flows(
     rows: Iterable[EntryRow],
     transfers: Sequence[TransferRow],
     accounts: Sequence[AccountRecord],
+    tracked: Mapping[str, date] | None = None,
+    outside_trades: Sequence[tuple[str, date, int]] = (),
 ) -> list[FlowEstimate]:
+    """``tracked``: account id -> the date from which its money in and out is recorded.
+    ``outside_trades``: (account id, date, cash) of trades not paid from own accounts."""
+    tracked = tracked or {}
     by_id = {account.id: account for account in accounts}
     balances: dict[date, dict[str, int]] = {}
     for row in rows:
@@ -114,6 +135,17 @@ def estimate_flows(
             if change == 0 and net == 0:
                 continue
             account = by_id[account_id]
+            since = tracked.get(account_id)
+            if since is not None and start >= since:
+                outside = sum(
+                    cash
+                    for a, day, cash in outside_trades
+                    if a == account_id and start < day <= end
+                )
+                valuation, external, confidence = change - net - outside, outside, "medium"
+            else:
+                valuation, external = 0, change - net
+                confidence = confidence_for(account.account_type)
             flows.append(
                 FlowEstimate(
                     account_id=account_id,
@@ -123,9 +155,9 @@ def estimate_flows(
                     to_date=end,
                     balance_change_minor=change,
                     transfer_net_minor=net,
-                    valuation_change_minor=0,
-                    external_flow_minor=change - net,
-                    confidence=confidence_for(account.account_type),
+                    valuation_change_minor=valuation,
+                    external_flow_minor=external,
+                    confidence=confidence,
                 )
             )
     return flows

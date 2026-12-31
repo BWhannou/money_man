@@ -1,24 +1,44 @@
 """Equity plan screen (UBS Equity Plus): cycles, vesting calendar, risks (ROADMAP.md §5)."""
 
-from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import flet as ft
 
-from ..cli import format_equity_preview, format_sale_preview
-from ..config import default_workbook_path
-from ..data.equity_import import INSTRUMENT_ID, read_portfolio_details
+from ..cli import (
+    commit_equity_import,
+    fetch_share_price,
+    format_equity_preview,
+    format_sale_preview,
+    format_shares_balance,
+    shares_balance_plan,
+)
+from ..config import EQUITY_EXPORT, EQUITY_SALES
+from ..data.equity_import import read_portfolio_details
 from ..data.equity_sale_import import SaleConfirmation, allocate_lots, read_sale_confirmation
+from ..data.market_prices import Fetch, yahoo_quote
 from ..data.portfolio_store import WITHHOLDING_KEY
 from ..engine.equity import CycleResult
 from ..models.equity_plan import EquityPlanSale
-from ..services import EquitySummary, equity_summary
-from .forms import parse_date
-from .investments_page import parse_decimal
+from ..services.investments import EquitySummary, equity_summary
+from .employer_risk_view import employer_risk_section
+from .file_picker import import_files
+from .investments_page import balance_button, parse_decimal
 from .overview import GRID, TEXT_SECONDARY, tile
 from .overview_model import format_chf
-from .shell import AppContext, dropdown, heading, money_cell, note, subheading, text_field
+from .share_simulation_view import simulation_section
+from .shell import (
+    AppContext,
+    dropdown,
+    main_action,
+    money_cell,
+    more_menu,
+    note,
+    other_action,
+    subheading,
+    text_field,
+    title_row,
+)
 
 
 def _pct(value: Decimal | None, digits: int = 1) -> str:
@@ -32,37 +52,37 @@ def _qty(value: Decimal | int) -> str:
 def equity_page(ctx: AppContext) -> list[ft.Control]:
     summary = ctx.read(lambda r: equity_summary(r))
     controls: list[ft.Control] = [
-        heading("Equity plan"),
+        title_row(
+            "Equity plan",
+            [
+                main_action(
+                    "Import portal export",
+                    ft.Icons.UPLOAD_FILE,
+                    lambda _: ctx.page.run_task(pick_export, ctx),
+                ),
+                other_action(
+                    "Fetch price (Yahoo)", ft.Icons.CLOUD_DOWNLOAD, lambda _: fetch_price(ctx)
+                ),
+                more_menu(
+                    [
+                        (
+                            "Import sale confirmation",
+                            ft.Icons.SELL,
+                            lambda _: ctx.page.run_task(pick_sales, ctx),
+                        ),
+                        (
+                            "Withholding assumption",
+                            ft.Icons.PERCENT,
+                            lambda _: withholding_dialog(ctx, summary),
+                        ),
+                    ]
+                ),
+            ],
+        ),
         note(
             "UBS Equity Plus: shares bought monthly from salary; 1 notional share per 3 bought, "
             "vesting on 1 March of plan year + 3 if still employed. Withholding at vesting is "
             "an unconfirmed assumption, measured from past deliveries."
-        ),
-        ft.Row(
-            [
-                ft.FilledButton(
-                    content="Import portal export",
-                    icon=ft.Icons.UPLOAD_FILE,
-                    on_click=lambda _: ctx.page.run_task(pick_export, ctx),
-                ),
-                ft.OutlinedButton(
-                    content="Import sale confirmation",
-                    icon=ft.Icons.SELL,
-                    on_click=lambda _: ctx.page.run_task(pick_sales, ctx),
-                ),
-                ft.OutlinedButton(
-                    content="Update share price",
-                    icon=ft.Icons.PRICE_CHANGE,
-                    on_click=lambda _: price_dialog(ctx, summary),
-                ),
-                ft.OutlinedButton(
-                    content="Withholding assumption",
-                    icon=ft.Icons.PERCENT,
-                    on_click=lambda _: withholding_dialog(ctx, summary),
-                ),
-            ],
-            spacing=12,
-            wrap=True,
         ),
     ]
     if not summary.cycles:
@@ -120,6 +140,10 @@ def equity_page(ctx: AppContext) -> list[ft.Control]:
                     f"({format_chf(difference, signed=True)}, usually a different price date)."
                 )
             )
+            if summary.account_id:
+                account_id = summary.account_id
+                name = ctx.read(lambda r: r.get_account(account_id).name)
+                controls.append(balance_button(ctx, account_id, summary.plan_value_minor, name))
     measured = (
         f"measured {_pct(summary.withholding_measured)} on past deliveries"
         if summary.withholding_measured is not None
@@ -132,7 +156,11 @@ def equity_page(ctx: AppContext) -> list[ft.Control]:
         )
     )
 
-    controls.append(ft.Divider(color=GRID))
+    risk = employer_risk_section(ctx)
+    if risk:
+        controls.append(ft.Divider(color=GRID, height=32))
+        controls += risk
+    controls.append(ft.Divider(color=GRID, height=32))
     controls.append(subheading("Return per plan year, at today's price"))
     controls.append(
         note(
@@ -213,6 +241,10 @@ def equity_page(ctx: AppContext) -> list[ft.Control]:
                     ]
                 )
             )
+    simulation = simulation_section(ctx, summary)
+    if simulation:
+        controls.append(ft.Divider(color=GRID, height=32))
+        controls += simulation
     return controls
 
 
@@ -309,26 +341,16 @@ def _sale(ctx: AppContext, sale: EquityPlanSale) -> ft.Control:
     )
 
 
-def price_dialog(ctx: AppContext, summary: EquitySummary) -> None:
-    day = text_field("Date", date.today().isoformat(), helper="YYYY-MM-DD")
-    price = text_field(
-        "UBS share price (CHF)",
-        f"{summary.price:.2f}" if summary.price is not None else "",
-        autofocus=True,
+def fetch_price(ctx: AppContext, fetch: Fetch = yahoo_quote) -> None:
+    """Fetch and save the UBS share price from Yahoo (only the symbol is sent)."""
+    update = ctx.read(lambda r: fetch_share_price(r, fetch))
+    if update is None:
+        ctx.notify("No price from Yahoo: check the internet connection.", error=True)
+        return
+    ctx.change(
+        lambda r: r.commit_prices([update]),
+        f"UBS share price CHF {update.chf_price:.2f} (close of {update.quote.day}) saved.",
     )
-
-    def save() -> bool:
-        when = parse_date(day.value or "")
-        quote = parse_decimal(price.value or "", "price")
-        return (
-            ctx.change(
-                lambda r: r.set_price(INSTRUMENT_ID, when, quote) or True,
-                f"Price saved for {when}.",
-            )
-            is not None
-        )
-
-    ctx.form("Share price", [day, price], save)
 
 
 def withholding_dialog(ctx: AppContext, summary: EquitySummary) -> None:
@@ -369,21 +391,16 @@ def withholding_dialog(ctx: AppContext, summary: EquitySummary) -> None:
 
 
 async def pick_export(ctx: AppContext) -> None:
-    picker = ft.FilePicker()
-    ctx.page.services.append(picker)
-    try:
-        files = await picker.pick_files(
-            dialog_title="UBS equity portal export (PortfolioDetails.csv)",
-            initial_directory=str(default_workbook_path().parent),
-            allowed_extensions=["csv"],
-        )
-    finally:
-        ctx.page.services.remove(picker)
-    if files and files[0].path:
-        export_dialog(ctx, Path(files[0].path))
+    await import_files(
+        ctx,
+        "UBS equity portal export (PortfolioDetails.csv)",
+        ["csv"],
+        lambda paths: export_dialog(ctx, paths[0]),
+        start_in=EQUITY_EXPORT,
+    )
 
 
-def export_dialog(ctx: AppContext, path: Path) -> None:
+def export_dialog(ctx: AppContext, path: Path, fetch: Fetch = yahoo_quote) -> None:
     try:
         staged = read_portfolio_details(path)
     except (OSError, ValueError) as error:
@@ -394,15 +411,41 @@ def export_dialog(ctx: AppContext, path: Path) -> None:
         ctx.notify("Add an account first.", error=True)
         return
     guess = next((a.id for a in accounts if a.account_type == "employee_equity"), accounts[0].id)
-    account = dropdown("Purchased shares are in", [(a.id, a.name) for a in accounts], guess)
+    names = {a.id: a.name for a in accounts}
+    account = dropdown("Purchased shares are in", list(names.items()), guess)
+    balance = ft.Checkbox(value=True)
+    yahoo = ctx.read(lambda r: fetch_share_price(r, fetch))
+
+    def plan():
+        chosen = account.value or ""
+        if not chosen:
+            return None
+        return ctx.read(lambda r: shares_balance_plan(r, staged, chosen, yahoo))
+
+    def show_plan() -> None:
+        found = plan()
+        balance.visible = found is not None
+        if found is not None:
+            balance.label = "Set the balance: " + format_shares_balance(
+                found, names.get(account.value or "", "")
+            )
+
+    def select(_) -> None:
+        show_plan()
+        balance.update()
+
+    show_plan()
+    account.on_select = select
 
     def save() -> bool:
         if staged.errors:
             raise ValueError("The export has errors; nothing can be imported.")
         chosen = account.value or ""
+        found = plan()
+        keep = bool(balance.value)
         return (
             ctx.change(
-                lambda r: r.commit_equity_plan(chosen, staged),
+                lambda r: commit_equity_import(r, chosen, staged, found, keep),
                 f"Plan imported: {len(staged.purchases)} purchases, {len(staged.awards)} awards.",
             )
             is not None
@@ -415,6 +458,7 @@ def export_dialog(ctx: AppContext, path: Path) -> None:
                 format_equity_preview(staged), font_family="Consolas", size=11, selectable=True
             ),
             account,
+            balance,
             note(
                 "Replaces the plan with this export (it holds the full history). The name "
                 "and user ID at the top of the file are never read. A backup is made first."
@@ -427,20 +471,14 @@ def export_dialog(ctx: AppContext, path: Path) -> None:
 
 
 async def pick_sales(ctx: AppContext) -> None:
-    picker = ft.FilePicker()
-    ctx.page.services.append(picker)
-    try:
-        files = await picker.pick_files(
-            dialog_title="Equatex confirmations of sale (PDF)",
-            initial_directory=str(default_workbook_path().parent),
-            allowed_extensions=["pdf"],
-            allow_multiple=True,
-        )
-    finally:
-        ctx.page.services.remove(picker)
-    paths = [Path(f.path) for f in files or [] if f.path]
-    if paths:
-        sales_dialog(ctx, paths)
+    await import_files(
+        ctx,
+        "Equatex confirmations of sale (PDF)",
+        ["pdf"],
+        lambda paths: sales_dialog(ctx, paths),
+        True,
+        start_in=EQUITY_SALES,
+    )
 
 
 def stage_sales(ctx: AppContext, paths: list[Path]) -> tuple[list[SaleConfirmation], list[str]]:

@@ -7,7 +7,7 @@ from money_man.data.database import Database
 from money_man.data.repository import Repository
 from money_man.engine.cash_flow import summarize_periods
 from money_man.models.account import AccountSide
-from money_man.services import compute_flows, refresh_estimated_flows
+from money_man.services.flows import compute_flows, refresh_estimated_flows
 
 D1, D2 = date(2026, 10, 31), date(2026, 11, 30)
 

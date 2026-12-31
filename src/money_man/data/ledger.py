@@ -12,18 +12,33 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..engine.budget import RuleSpec, TransactionRow, match_category
+from ..engine.card_categories import (
+    CASH_WITHDRAWAL,
+    CATEGORY_NAMES,
+    default_category,
+    merchant_category,
+)
+from ..models.month import Month
 from .budget_import import BudgetImport
 from .database import Database
 from .errors import RefusedChangeError
-from .statement_import import INFLOW, OUTFLOW, Statement, StatementRow
+from .statement_import import INFLOW, OUTFLOW, WISE, Statement, StatementRow
 
 # An imported transaction is matched to a transfer of the same amount and account up to this
 # many days apart (bank booking dates lag).
 TRANSFER_MATCH_DAYS = 4
 DESCRIPTION = "description"
 SOURCE_CATEGORY = "source_category"
+WISE_REFERENCES_KEY = "trips.wise_references"
+OWN_NAME_KEY = "revolut.own_name"  # tells the user's own transfers from other people's
+# A card payment into Revolut (transactions ``t``).
+_TO_REVOLUT = (
+    "(lower(coalesce(t.description, '')) LIKE '%revolut%' "
+    "OR lower(coalesce(t.counterparty, '')) LIKE '%revolut%')"
+)
 
 
 @dataclass(frozen=True)
@@ -68,6 +83,9 @@ class StatementResult:
     duplicates: int
     categorized: int
     linked: int
+    ignored: int = 0  # money into a credit card, marked as neither income nor expense
+    top_ups: int = 0  # card payments into Revolut, set aside: a transfer
+    on_trips: int = 0  # Revolut lines linked to a trip by their date
 
 
 @dataclass(frozen=True)
@@ -82,9 +100,11 @@ class BudgetResult:
 def fingerprint(account_id: str, row: StatementRow, occurrence: int) -> str:
     """Identity of an imported row. ``occurrence`` numbers identical rows within one file
     (two equal coffees on the same day), so an overlapping re-import skips both and keeps
-    both."""
+    both. A row with its own ``identity`` (Revolut) is known by it alone."""
     text = "|".join(
-        [
+        [account_id, row.identity, str(occurrence)]
+        if row.identity
+        else [
             account_id,
             row.transaction_date.isoformat(),
             row.direction,
@@ -99,15 +119,19 @@ def fingerprint(account_id: str, row: StatementRow, occurrence: int) -> str:
 
 def _month_ok(month: str) -> str:
     try:
-        date.fromisoformat(f"{month}-01")
-    except ValueError:
-        raise RefusedChangeError(f"{month!r} is not a month (use YYYY-MM).") from None
-    return month
+        return str(Month.parse(month))
+    except ValueError as error:
+        raise RefusedChangeError(str(error)) from None
 
 
 class LedgerMixin:
     database: Database
     connection: sqlite3.Connection
+    if TYPE_CHECKING:  # from TripMixin
+
+        def sort_trips(self) -> int: ...
+        def _release(self, t: TransactionRow) -> None: ...
+        def _off_project(self, t: TransactionRow) -> None: ...
 
     # --- Reads ---------------------------------------------------------------------------
 
@@ -124,7 +148,8 @@ class LedgerMixin:
         rows = self.connection.execute(
             "SELECT t.id, t.account_id, t.transaction_date, t.amount_minor, t.direction, "
             "COALESCE(t.description, ''), t.counterparty, t.source_category, t.category_id, "
-            "c.kind, t.transfer_id, t.excluded, t.import_batch_id, t.note "
+            "c.kind, t.transfer_id, t.excluded, t.import_batch_id, t.note, "
+            "t.trip_id, t.trip_by_hand, t.original_amount, t.project_id, t.payment_id "
             "FROM transactions t LEFT JOIN categories c ON c.id = t.category_id "
             + ("WHERE " + " AND ".join(where) + " " if where else "")
             + "ORDER BY t.transaction_date DESC, t.created_at DESC, t.id",
@@ -146,6 +171,11 @@ class LedgerMixin:
                 excluded=bool(r[11]),
                 import_batch_id=r[12],
                 note=r[13],
+                trip_id=r[14],
+                trip_by_hand=bool(r[15]),
+                original=r[16],
+                project_id=r[17],
+                payment_id=r[18],
             )
             for r in rows
         ]
@@ -158,11 +188,44 @@ class LedgerMixin:
             )
         ]
 
-    def list_import_batches(self) -> list[BatchRecord]:
+    def sent_to_revolut(self) -> list[tuple[date, int]]:
+        """The money sent to Revolut, directly from a card or through Wise, set aside at import:
+        what is spent from there is on the Revolut statement."""
+        rows = self.connection.execute(
+            "SELECT t.transaction_date, t.amount_minor FROM transactions t "
+            "JOIN accounts a ON a.id = t.account_id WHERE a.account_type = 'credit_card' "
+            f"AND t.direction = ? AND t.excluded = 1 AND {_TO_REVOLUT} "
+            "UNION ALL SELECT t.transaction_date, t.amount_minor FROM transactions t "
+            "JOIN import_batches b ON b.id = t.import_batch_id "
+            "WHERE b.source_format = 'ubs_account' AND t.counterparty = ? AND t.direction = ?",
+            (OUTFLOW, WISE, OUTFLOW),
+        ).fetchall()
+        return [(date.fromisoformat(r[0]), r[1]) for r in rows]
+
+    def revolut_periods(self) -> list[tuple[date, date]]:
+        """The periods covered by the Revolut statements imported."""
+        return self._periods("revolut")
+
+    def ubs_account_periods(self) -> list[tuple[date, date]]:
+        """The periods covered by the UBS current account statements imported."""
+        return self._periods("ubs_account")
+
+    def _periods(self, source_format: str) -> list[tuple[date, date]]:
+        rows = self.connection.execute(
+            "SELECT period_start, period_end FROM import_batches WHERE source_format = ? "
+            "AND status = 'committed' AND period_start IS NOT NULL AND period_end IS NOT NULL",
+            (source_format,),
+        ).fetchall()
+        return [(date.fromisoformat(r[0]), date.fromisoformat(r[1])) for r in rows]
+
+    def list_import_batches(self, cash_account: bool = False) -> list[BatchRecord]:
+        """The statements imported, the latest first. The UBS cash account's only on demand:
+        just its Wise and Revolut rows are kept, so it does not cover the account's flows."""
+        formats = "'swisscard', 'ubs_card', 'revolut'" + (", 'ubs_account'" * cash_account)
         rows = self.connection.execute(
             "SELECT id, account_id, source_file, source_format, period_start, period_end, "
             "row_count, imported_at FROM import_batches WHERE source_kind = 'csv' "
-            "AND source_format IN ('swisscard', 'ubs_card', 'revolut') "
+            f"AND source_format IN ({formats}) "
             "ORDER BY imported_at DESC, id"
         ).fetchall()
         return [
@@ -177,6 +240,17 @@ class LedgerMixin:
                 r[7],
             )
             for r in rows
+        ]
+
+    def import_days(self, source_format: str) -> list[date]:
+        """The days (UTC) on which files of this format were imported, newest first."""
+        return [
+            date.fromisoformat(r[0])
+            for r in self.connection.execute(
+                "SELECT DISTINCT substr(imported_at, 1, 10) FROM import_batches "
+                "WHERE source_format = ? ORDER BY 1 DESC",
+                (source_format,),
+            )
         ]
 
     def statement_coverage(self) -> dict[str, list[tuple[date, date]]]:
@@ -206,16 +280,19 @@ class LedgerMixin:
         backup_path = str(self.database.backup("pre-statement-import")) if has_data else None
 
         seen: Counter[tuple] = Counter()
+        known: Counter[tuple] = Counter()  # rows of the file found by their fingerprint
         new_rows: list[tuple[str, StatementRow]] = []
         duplicates = 0
         for row in statement.rows:
-            identity = (
+            identity: tuple = (
                 row.transaction_date,
                 row.direction,
                 row.amount_minor,
                 row.description,
                 row.key,
             )
+            if row.identity:
+                identity = (row.identity,)
             occurrence = seen[identity]
             seen[identity] += 1
             print_ = fingerprint(account_id, row, occurrence)
@@ -223,15 +300,34 @@ class LedgerMixin:
                 "SELECT 1 FROM transactions WHERE fingerprint = ?", (print_,)
             ).fetchone():
                 duplicates += 1
+                known[identity[:4]] += 1
             else:
                 new_rows.append((print_, row))
+        if statement.source_format == "ubs_account":
+            kept = self._new_account_rows(account_id, new_rows, known)
+            duplicates += len(new_rows) - len(kept)
+            new_rows = kept
 
-        rules = self._rule_specs()
+        revolut = statement.source_format == "revolut"
+        if revolut and self.list_categories():
+            if any(r.source_category == CASH_WITHDRAWAL for r in statement.rows):
+                self.expense_category("Cash")
+        self.learn_bank_categories(
+            {r.source_category for r in statement.rows if r.direction == OUTFLOW}
+        )
+        rules = self.rule_specs()
         batch_id = str(uuid.uuid4())
         period = statement.period
+        references = self.wise_references() | statement.wise_references
         inserted_ids: list[str] = []
         categorized = 0
         with self.connection:
+            if references:
+                self.connection.execute(
+                    "INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE "
+                    "SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+                    (WISE_REFERENCES_KEY, " ".join(sorted(references))),
+                )
             self.connection.execute(
                 "INSERT INTO import_batches(id, source_file, source_kind, row_count, status, "
                 "account_id, source_format, period_start, period_end) "
@@ -246,9 +342,15 @@ class LedgerMixin:
                     period[1].isoformat() if period else None,
                 ),
             )
+            if revolut and statement.own_name:
+                self.connection.execute(
+                    "INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE "
+                    "SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+                    (OWN_NAME_KEY, statement.own_name),
+                )
             for print_, row in new_rows:
-                category_id = match_category(
-                    rules, row.description, row.counterparty, row.source_category
+                category_id = self.category_of(
+                    rules, row.description, row.counterparty, row.source_category, revolut
                 )
                 categorized += category_id is not None
                 transaction_id = str(uuid.uuid4())
@@ -256,8 +358,8 @@ class LedgerMixin:
                 self.connection.execute(
                     "INSERT INTO transactions(id, account_id, transaction_date, amount_minor, "
                     "direction, description, counterparty, source_category, category_id, "
-                    "excluded, fingerprint, import_batch_id, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
+                    "excluded, fingerprint, import_batch_id, original_amount, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
                     (
                         transaction_id,
                         account_id,
@@ -271,18 +373,148 @@ class LedgerMixin:
                         int(row.excluded),
                         print_,
                         batch_id,
+                        row.original,
                     ),
                 )
         linked = sum(self._link_existing_transfer(t) for t in inserted_ids)
+        ignored = self._ignore_card_inflows(account_id, inserted_ids)
+        top_ups = self._set_aside_top_ups(account_id, inserted_ids)
+        on_trips = self.sort_trips() if revolut else 0
         return StatementResult(
-            batch_id, backup_path, len(new_rows), duplicates, categorized, linked
+            batch_id,
+            backup_path,
+            len(new_rows),
+            duplicates,
+            categorized,
+            linked,
+            ignored,
+            top_ups,
+            on_trips,
         )
+
+    def category_of(
+        self,
+        rules: list[RuleSpec],
+        description: str,
+        counterparty: str | None,
+        source_category: str | None,
+        revolut: bool,
+    ) -> str | None:
+        """By the rules; else, for a Revolut card payment, by the merchant's name. Cash is cash,
+        whatever the shop its machine is in."""
+        if source_category == CASH_WITHDRAWAL:
+            return match_category(rules, "", None, source_category)
+        found = match_category(rules, description, counterparty, source_category)
+        if found or not revolut or source_category:
+            return found
+        name = (merchant_category(description) or "").lower()
+        return next(
+            (
+                c.id
+                for c in self.list_categories()
+                if c.kind == "expense" and c.name.lower() == name
+            ),
+            None,
+        )
+
+    def usual_category(self, t: TransactionRow) -> str | None:
+        """The category an imported line gets when it is not part of a trip."""
+        revolut = self.connection.execute(
+            "SELECT 1 FROM import_batches WHERE id = ? AND source_format = 'revolut'",
+            (t.import_batch_id,),
+        ).fetchone()
+        return self.category_of(
+            self.rule_specs(), t.description, t.counterparty, t.source_category, bool(revolut)
+        )
+
+    def own_name(self) -> str | None:
+        row = self.connection.execute(
+            "SELECT value FROM settings WHERE key = ?", (OWN_NAME_KEY,)
+        ).fetchone()
+        return row[0] if row else None
+
+    def wise_references(self) -> frozenset[str]:
+        """The payment references that go to Wise, learned from the statements imported."""
+        row = self.connection.execute(
+            "SELECT value FROM settings WHERE key = ?", (WISE_REFERENCES_KEY,)
+        ).fetchone()
+        return frozenset(row[0].split()) if row else frozenset()
+
+    def account_day_covered(self, day: date) -> bool:
+        """A UBS current account statement imported has this whole day (its last day may have
+        been cut by the download)."""
+        return any(start <= day < end for start, end in self.ubs_account_periods())
+
+    def _new_account_rows(
+        self, account_id: str, rows: list[tuple[str, StatementRow]], known: Counter[tuple]
+    ) -> list[tuple[str, StatementRow]]:
+        """The rows not there yet. The CSV has a transaction number and the PDF none, so their
+        fingerprints differ: compare day, direction, amount and text, as many times as each
+        occurs. An assumed row of a day already covered is dropped: the CSV knew better."""
+        spare: dict[tuple, int] = {}
+        kept = []
+        for print_, row in rows:
+            same = (row.transaction_date, row.direction, row.amount_minor, row.description)
+            if same not in spare:
+                stored = self.connection.execute(
+                    "SELECT COUNT(*) FROM transactions WHERE account_id = ? "
+                    "AND transaction_date = ? AND direction = ? AND amount_minor = ? "
+                    "AND description = ?",
+                    (account_id, same[0].isoformat(), *same[1:]),
+                ).fetchone()[0]
+                spare[same] = stored - known[same]
+            if spare[same] > 0:
+                spare[same] -= 1
+            elif not (row.assumed and self.account_day_covered(row.transaction_date)):
+                kept.append((print_, row))
+        return kept
+
+    def _set_aside_top_ups(self, account_id: str, transaction_ids: list[str]) -> int:
+        """A card payment into Revolut is a transfer, not spending: the Revolut statement has
+        what is spent from there. Only when Revolut is one of the
+        accounts, else the money would count nowhere. Undo one on the Transactions screen."""
+        if not self.connection.execute(
+            "SELECT 1 FROM accounts WHERE id = ? AND account_type = 'credit_card' "
+            "AND EXISTS (SELECT 1 FROM accounts WHERE lower(name) LIKE '%revolut%')",
+            (account_id,),
+        ).fetchone():
+            return 0
+        with self.connection:
+            return sum(
+                self.connection.execute(
+                    "UPDATE transactions AS t SET excluded = 1, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE t.id = ? AND t.direction = ? AND t.transfer_id IS NULL "
+                    f"AND t.excluded = 0 AND {_TO_REVOLUT}",
+                    (transaction_id, OUTFLOW),
+                ).rowcount
+                for transaction_id in transaction_ids
+            )
+
+    def _ignore_card_inflows(self, account_id: str, transaction_ids: list[str]) -> int:
+        """Money into a credit card is a repayment, not income: mark it as neither income
+        nor expense. Kept: credits linked to a transfer, and refunds that a rule put in an
+        expense category. Undo one on the Transactions screen."""
+        card = self.connection.execute(
+            "SELECT 1 FROM accounts WHERE id = ? AND account_type = 'credit_card'", (account_id,)
+        ).fetchone()
+        if not card or not transaction_ids:
+            return 0
+        marks = ",".join("?" * len(transaction_ids))
+        with self.connection:
+            cursor = self.connection.execute(
+                f"UPDATE transactions SET excluded = 1, updated_at = CURRENT_TIMESTAMP "
+                f"WHERE id IN ({marks}) AND direction = 'inflow' AND transfer_id IS NULL "
+                "AND excluded = 0 AND (category_id IS NULL OR category_id IN "
+                "(SELECT id FROM categories WHERE kind = 'income'))",
+                transaction_ids,
+            )
+        return cursor.rowcount
 
     def delete_import_batch(self, batch_id: str) -> Path:
         """Undo a statement import: its transactions go; transfers recorded stay."""
         if not self.connection.execute(
             "SELECT 1 FROM import_batches WHERE id = ? AND source_kind = 'csv' "
-            "AND source_format IN ('swisscard', 'ubs_card', 'revolut')",
+            "AND source_format IN ('swisscard', 'ubs_card', 'revolut', 'ubs_account')",
             (batch_id,),
         ).fetchone():
             raise RefusedChangeError("Unknown statement import.")
@@ -344,6 +576,8 @@ class LedgerMixin:
             "SELECT 1 FROM accounts WHERE id = ?", (other_account_id,)
         ).fetchone():
             raise RefusedChangeError("Choose the other account of the transfer.")
+        with self.connection:
+            self._release(t)
         if not self._link_existing_transfer(transaction_id):
             source, target = (
                 (t.account_id, other_account_id)
@@ -412,6 +646,8 @@ class LedgerMixin:
         if t.transfer_id and excluded:
             raise RefusedChangeError("A transfer is already left out of income and expenses.")
         with self.connection:
+            if excluded and t.project_id:
+                self._off_project(t)
             self.connection.execute(
                 "UPDATE transactions SET excluded = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (int(excluded), transaction_id),
@@ -445,6 +681,17 @@ class LedgerMixin:
                 "INSERT INTO categories(id, name, kind) VALUES (?, ?, ?)",
                 (category_id, name, kind),
             )
+        return category_id
+
+    def expense_category(self, name: str) -> str:
+        """The id of this expense category, created if there is none."""
+        for c in self.list_categories():
+            if c.name.lower() == name.lower() and c.kind == "expense":
+                return c.id
+        category_id = str(uuid.uuid4())
+        self.connection.execute(
+            "INSERT INTO categories(id, name, kind) VALUES (?, ?, 'expense')", (category_id, name)
+        )
         return category_id
 
     def update_category(self, category_id: str, name: str, kind: str) -> None:
@@ -494,10 +741,17 @@ class LedgerMixin:
         if category_id:
             self._category(category_id)
         with self.connection:
+            # A line settled by hand stays: the trips' dates no longer move it. Another
+            # category than its trip's or its project's takes it off.
+            same = category_id == t.category_id
+            if not same:
+                self._release(t)
+            stays = t.trip_id if same else None
+            settled = t.trip_by_hand if same else category_id is not None
             self.connection.execute(
-                "UPDATE transactions SET category_id = ?, updated_at = CURRENT_TIMESTAMP "
-                "WHERE id = ?",
-                (category_id, transaction_id),
+                "UPDATE transactions SET category_id = ?, trip_id = ?, trip_by_hand = ?, "
+                "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (category_id, stays, int(settled), transaction_id),
             )
         if not (remember and category_id):
             return 0
@@ -521,7 +775,7 @@ class LedgerMixin:
         ).fetchall()
         return [RuleRecord(*r) for r in rows]
 
-    def _rule_specs(self) -> list[RuleSpec]:
+    def rule_specs(self) -> list[RuleSpec]:
         return [RuleSpec(r.match_field, r.pattern, r.category_id) for r in self.list_rules()]
 
     def add_rule(self, match_field: str, pattern: str, category_id: str) -> None:
@@ -539,20 +793,17 @@ class LedgerMixin:
                 (str(uuid.uuid4()), match_field, pattern, category_id),
             )
 
-    def delete_rule(self, rule_id: str) -> None:
-        with self.connection:
-            self.connection.execute("DELETE FROM category_rules WHERE id = ?", (rule_id,))
-
     def apply_rules(self) -> int:
         """Categorize uncategorized, non-transfer transactions with the rules."""
-        rules = self._rule_specs()
+        rules = self.rule_specs()
         changed = 0
         with self.connection:
             for t in self.list_transactions():
                 if t.category_id or t.transfer_id or t.excluded:
                     continue
+                text = "" if t.source_category == CASH_WITHDRAWAL else t.description
                 category_id = match_category(
-                    rules, t.description, t.counterparty, t.source_category
+                    rules, text, t.counterparty if text else None, t.source_category
                 )
                 if category_id:
                     self.connection.execute(
@@ -562,6 +813,64 @@ class LedgerMixin:
                     )
                     changed += 1
         return changed
+
+    # --- Default card categories ---------------------------------------------------------
+
+    def learn_bank_categories(self, extra: set[str | None] | None = None) -> int:
+        """Add a bank-category rule for each card merchant type of a purchase that has none,
+        to its default category (engine.card_categories), if that category exists. Merchant
+        types are learned from purchases only, so a repayment ("Payment") never gets one.
+        Returns the number of rules added."""
+        names = {c.name.lower(): c.id for c in self.list_categories() if c.kind == "expense"}
+        if not names:
+            return 0
+        known = {r.pattern for r in self.list_rules() if r.match_field == SOURCE_CATEGORY}
+        types = {
+            r[0]
+            for r in self.connection.execute(
+                "SELECT DISTINCT source_category FROM transactions WHERE direction = 'outflow' "
+                "AND source_category IS NOT NULL"
+            )
+        } | {t for t in (extra or set()) if t}
+        added = 0
+        for merchant_type in sorted(types):
+            target = default_category(merchant_type)
+            if merchant_type.strip().lower() in known or target is None:
+                continue
+            if target.lower() in names:
+                self.add_rule(SOURCE_CATEGORY, merchant_type, names[target.lower()])
+                known.add(merchant_type.strip().lower())
+                added += 1
+        return added
+
+    def setup_default_categories(self) -> tuple[int, int, int, Path]:
+        """Create the default card categories that do not exist yet, a rule for each merchant
+        type of the card's purchases, and categorize the transactions without a category.
+        A merchant refund ignored as "money into the card" counts again, in its category.
+        Returns (categories created, rules added, transactions categorized, backup)."""
+        backup = self.database.backup("pre-default-categories")
+        existing = {c.name.lower() for c in self.list_categories()}
+        created = 0
+        for name in CATEGORY_NAMES:
+            if name.lower() not in existing:
+                self.create_category(name, "expense")
+                created += 1
+        rules = self.learn_bank_categories()
+        learned = {r.pattern for r in self.list_rules() if r.match_field == SOURCE_CATEGORY}
+        with self.connection:
+            for t in self.list_transactions():
+                if (
+                    t.excluded
+                    and t.direction == INFLOW
+                    and not t.transfer_id
+                    and (t.source_category or "").strip().lower() in learned
+                ):
+                    self.connection.execute(
+                        "UPDATE transactions SET excluded = 0, updated_at = CURRENT_TIMESTAMP "
+                        "WHERE id = ?",
+                        (t.id,),
+                    )
+        return created, rules, self.apply_rules(), backup
 
     # --- Budgets -------------------------------------------------------------------------
 

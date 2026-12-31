@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal
 
+from ..models.month import month_text
+
 INVESTMENT_TYPES = frozenset({"investment", "brokerage", "retirement", "employee_equity"})
 SPENDING_TYPES = frozenset({"cash", "savings", "credit_card"})
 
@@ -41,6 +43,11 @@ class TransactionRow:
     excluded: bool = False
     import_batch_id: str | None = None
     note: str | None = None
+    trip_id: str | None = None
+    trip_by_hand: bool = False  # the user settled this line: its trip, or its category
+    original: str | None = None  # the amount before its conversion to CHF
+    project_id: str | None = None
+    payment_id: str | None = None  # the project's planned payment it takes the place of
 
     @property
     def signed_minor(self) -> int:
@@ -84,7 +91,7 @@ def match_category(
 
 
 def month_of(day: date) -> str:
-    return day.isoformat()[:7]
+    return month_text(day)
 
 
 def budget_for_month(budgets: Iterable[tuple[str, str, int]], month: str) -> dict[str, int]:

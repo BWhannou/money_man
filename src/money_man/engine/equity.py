@@ -69,10 +69,6 @@ class CycleResult:
     realized_minor: int = 0  # their net proceeds, included in value_minor
 
     @property
-    def held_value_minor(self) -> int:
-        return self.value_minor - self.realized_minor
-
-    @property
     def notional(self) -> Decimal:
         return self.matched + self.dividend_equivalents
 
@@ -83,10 +79,6 @@ class CycleResult:
     @property
     def total_return(self) -> Decimal | None:
         return _ratio(self.value_minor, self.cost_minor)
-
-    @property
-    def baseline_return(self) -> Decimal | None:
-        return _ratio(self.baseline_minor, self.cost_minor)
 
     @property
     def annual_return(self) -> Decimal | None:

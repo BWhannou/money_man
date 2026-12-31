@@ -280,11 +280,15 @@ def read_investments(path: Path) -> InvestmentsImport:
             value_book.close()
             formula_book.close()
 
-    rate = None
+    rate = linked_rate(path, balance, "USD/CHF")
+    return parse_investments(values, formulas, linked_values(path, "Investments"), rate, path.name)
+
+
+def linked_rate(path: Path, balance: list[tuple], name: str) -> Decimal | None:
+    """The value next to the Balance sheet's linked cell named ``name`` (e.g. "EUR/CHF")."""
     for ref, info in linked_values(path, "Balance sheet").items():
-        if (info.get("_DisplayString") or info.get("Name") or "").strip() == "USD/CHF":
+        if (info.get("_DisplayString") or info.get("Name") or "").strip() == name:
             column, row = re.fullmatch(r"([A-Z]+)(\d+)", ref).groups()  # type: ignore[union-attr]
             r, c = int(row) - 1, _column(column)  # the value is in the next column
-            rate = _number(balance[r][c]) if r < len(balance) and c < len(balance[r]) else None
-            break
-    return parse_investments(values, formulas, linked_values(path, "Investments"), rate, path.name)
+            return _number(balance[r][c]) if r < len(balance) and c < len(balance[r]) else None
+    return None

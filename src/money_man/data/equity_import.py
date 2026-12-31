@@ -13,6 +13,10 @@ Row classification (ROADMAP.md section 5):
 
 An award with nothing outstanding is vested if its vesting date has passed on the export
 date, forfeited otherwise.
+
+The shares held on the export date are the outstanding plus available quantities of the
+``shares`` rows (purchases and deliveries; restricted stock units are not shares yet): valued
+at the Yahoo share price, they give the balance of the shares account.
 """
 
 import csv
@@ -29,6 +33,8 @@ from ..models.equity_plan import AwardKind, AwardStatus, matching_quantity
 HEADER_FIRST = "Participation / Performance year"
 INSTRUMENT_ID = "UBSG"
 INSTRUMENT_NAME = "UBS Group AG registered share"
+# The portal has renamed this column; any of these names is accepted.
+PRICE_COLUMNS = ("Strike or acquisition price", "Strike price / Cost basis")
 _NAMESPACE = uuid.UUID("0b8f7a43-3c7e-4f0e-9a51-6e2d8f9b1c27")
 
 
@@ -64,6 +70,7 @@ class EquityImport:
     purchases: list[StagedPurchase] = field(default_factory=list)
     awards: list[StagedAward] = field(default_factory=list)
     issues: list[tuple[str, str]] = field(default_factory=list)  # (severity, message)
+    held_shares: Decimal = Decimal(0)
 
     @property
     def errors(self) -> list[str]:
@@ -102,6 +109,13 @@ def parse_portfolio_details(text: str, source_file: str = "") -> EquityImport:
             break
 
     reader = csv.DictReader(io.StringIO("\n".join(lines[header_at:])))
+    columns = reader.fieldnames or []
+    price_column = next((c for c in PRICE_COLUMNS if c in columns), None)
+    if price_column is None:
+        staged.issues.append(
+            ("error", f"No purchase price column: expected one of {', '.join(PRICE_COLUMNS)}.")
+        )
+        return staged
     raw_awards: list[dict[str, str]] = []
     for number, row in enumerate(reader, start=header_at + 2):
         if not (row.get(HEADER_FIRST) or "").strip():
@@ -112,6 +126,7 @@ def parse_portfolio_details(text: str, source_file: str = "") -> EquityImport:
             vest = _date(row["Vesting date"])
             allocated = _decimal(row["Allocated quantity"])
             outstanding = _decimal(row["Outstanding quantity"])
+            available = _decimal(row.get("Available quantity") or "0")
             market = row.get("Market price") or ""
             if market.strip() and staged.market_price is None:
                 staged.market_price = _decimal(market)
@@ -120,9 +135,11 @@ def parse_portfolio_details(text: str, source_file: str = "") -> EquityImport:
             continue
         kind = (row.get("Instrument type") or "").strip().lower()
         contribution = (row.get("Contribution type") or "").strip().lower()
+        if kind == "shares":
+            staged.held_shares += outstanding + available
         if kind == "shares" and contribution == "purchase":
             try:
-                price = _decimal(row["Strike price / Cost basis"])
+                price = _decimal(row[price_column])
                 restriction = _date(row["Restriction date"])
             except (KeyError, ValueError) as error:
                 staged.issues.append(("error", f"Line {number}: {error}."))

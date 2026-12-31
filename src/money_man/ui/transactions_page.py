@@ -5,13 +5,33 @@ from typing import Any
 
 import flet as ft
 
+from ..config import STATEMENTS
 from ..data.ledger import DESCRIPTION
 from ..data.repository import AccountRecord
-from ..data.statement_import import Statement, UnknownStatementError, read_statement
+from ..data.statement_import import (
+    Statement,
+    UnknownStatementError,
+    read_statement,
+    revolut_records,
+)
 from ..engine.budget import TransactionRow
+from ..engine.card_categories import CATEGORY_NAMES
+from .file_picker import import_files
+from .link_field import Links, link_field, load_links
 from .overview import GRID, TEXT_SECONDARY
 from .overview_model import format_chf
-from .shell import AppContext, dropdown, heading, money_cell, note, subheading
+from .revolut_dialog import revolut_dialog, trips_dialog
+from .shell import (
+    AppContext,
+    dropdown,
+    main_action,
+    money_cell,
+    note,
+    other_action,
+    subheading,
+    title_row,
+)
+from .theme import FALL
 
 ALL = "all"
 MAX_ROWS = 300
@@ -20,6 +40,7 @@ ACCOUNT_HINTS = {
     "swisscard": ("sc credit", "swisscard", "swiss card"),
     "ubs_card": ("ubs credit",),
     "revolut": ("revolut current", "revolut"),
+    "ubs_account": ("ubs current",),
 }
 
 
@@ -33,12 +54,13 @@ def guess_account(statement: Statement, accounts: list[AccountRecord]) -> str | 
 
 def transactions_page(ctx: AppContext) -> list[ft.Control]:
     extra = ctx.state.extra
-    accounts, months, categories, batches = ctx.read(
+    accounts, months, categories, batches, links = ctx.read(
         lambda r: (
             r.list_accounts(),
             r.transaction_months(),
             r.list_categories(),
-            r.list_import_batches(),
+            r.list_import_batches(cash_account=True),
+            load_links(r),
         )
     )
     month = extra.get("tx_month", months[0] if months else ALL)
@@ -81,18 +103,25 @@ def transactions_page(ctx: AppContext) -> list[ft.Control]:
         return handler
 
     controls: list[ft.Control] = [
-        heading("Transactions"),
+        title_row(
+            "Transactions",
+            [
+                other_action("Trips", ft.Icons.FLIGHT_TAKEOFF, lambda _: trips_dialog(ctx)),
+                main_action(
+                    "Import statement",
+                    ft.Icons.UPLOAD_FILE,
+                    lambda _: ctx.page.run_task(pick_statement, ctx),
+                ),
+            ],
+        ),
         note(
-            "Imported from bank and card statements (Swisscard, UBS card, Revolut). Amounts in "
-            "CHF; other currencies are skipped. Re-importing a file never creates duplicates."
+            "Imported from bank and card statements: Swisscard, UBS card, and Revolut (the "
+            "files of every currency together, converted at your own rates). Of the UBS cash "
+            "account, only the Wise and Revolut rows. Re-importing a file never creates "
+            "duplicates."
         ),
         ft.Row(
             [
-                ft.FilledButton(
-                    content="Import statement",
-                    icon=ft.Icons.UPLOAD_FILE,
-                    on_click=lambda _: ctx.page.run_task(pick_statement, ctx),
-                ),
                 month_field,
                 account_field,
                 ft.Switch(
@@ -115,12 +144,32 @@ def transactions_page(ctx: AppContext) -> list[ft.Control]:
 
     if not rows:
         controls.append(note("No transactions here."))
+    if rows and not categories:
+        controls.append(
+            ft.Row(
+                [
+                    ft.Icon(ft.Icons.INFO_OUTLINE, size=18, color=TEXT_SECONDARY),
+                    ft.Text(
+                        "No categories yet, so there is nothing to pick. Set up the default "
+                        "categories (they also sort the card's transactions by merchant type) "
+                        "or add your own.",
+                        size=13,
+                        width=560,
+                    ),
+                    ft.FilledButton(
+                        content="Set up the default categories",
+                        on_click=lambda _: setup_categories(ctx),
+                    ),
+                ],
+                spacing=8,
+            )
+        )
     category_options = [
         (c.id, f"{c.name} ({'in' if c.kind == 'income' else 'out'})") for c in categories
     ]
     active = [a for a in accounts if a.active]
     for t in rows[:MAX_ROWS]:
-        controls.append(_row(ctx, t, names, category_options, active, remember))
+        controls.append(_row(ctx, t, names, category_options, active, remember, links))
     if len(rows) > MAX_ROWS:
         controls.append(note(f"{len(rows) - MAX_ROWS} more: narrow the month or account."))
 
@@ -164,6 +213,7 @@ def _row(
     category_options: list[tuple[str, str]],
     accounts: list[AccountRecord],
     remember: bool,
+    links: Links,
 ) -> ft.Control:
     if t.transfer_id:
         category: ft.Control = ft.Text(
@@ -188,6 +238,10 @@ def _row(
 
         picker.on_select = choose
         category = picker
+
+    cells: list[ft.Control] = [category]
+    if links:
+        cells.append(link_field(ctx, t, links))
 
     menu: list[ft.PopupMenuItem] = []
     if t.transfer_id:
@@ -218,9 +272,16 @@ def _row(
             ft.Text(
                 names.get(t.account_id, "?"), width=170, size=12, color=TEXT_SECONDARY, no_wrap=True
             ),
-            ft.Text(t.description, width=320, size=13, no_wrap=True, tooltip=t.description),
+            ft.Column(
+                [
+                    ft.Text(t.description, size=13, no_wrap=True, tooltip=t.description),
+                    *([note(t.original)] if t.original else []),
+                ],
+                width=240 if links else 320,
+                spacing=0,
+            ),
             money_cell(format_chf(t.signed_minor, signed=True), 120),
-            category,
+            *cells,
             ft.PopupMenuButton(items=menu, icon=ft.Icons.MORE_VERT),
         ],
         spacing=8,
@@ -261,23 +322,36 @@ def transfer_dialog(ctx: AppContext, t: TransactionRow, accounts: list[AccountRe
 
 
 async def pick_statement(ctx: AppContext) -> None:
-    picker = ft.FilePicker()
-    ctx.page.services.append(picker)
+    await import_files(
+        ctx,
+        "Statement to import",
+        ["csv", "xlsx", "pdf"],
+        lambda paths: open_statements(ctx, paths),
+        multiple=True,
+        start_in=STATEMENTS,
+    )
+
+
+def open_statements(ctx: AppContext, paths: list[Path]) -> None:
+    """One statement; or the files of every currency of Revolut, together."""
     try:
-        files = await picker.pick_files(
-            dialog_title="Statement to import",
-            allowed_extensions=["csv", "xlsx"],
-        )
-    finally:
-        ctx.page.services.remove(picker)
-    if files and files[0].path:
-        statement_dialog(ctx, Path(files[0].path))
+        revolut = len(paths) > 1 or revolut_records(paths[0]) is not None
+        if not revolut:
+            statement_dialog(ctx, paths[0])
+            return
+        accounts = [a for a in ctx.read(lambda r: r.list_accounts()) if a.active]
+        if not accounts:
+            ctx.notify("Add an account first.", error=True)
+            return
+        revolut_dialog(ctx, paths, accounts, guess_account)
+    except (UnknownStatementError, OSError, ValueError) as error:
+        ctx.notify(str(error), error=True)
 
 
-def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) -> None:
+def statement_dialog(ctx: AppContext, path: Path) -> None:
     """Preview a statement and import it into the chosen account."""
     try:
-        statement = read_statement(path, product)
+        statement = read_statement(path, None, ctx.read(lambda r: r.wise_references()))
     except (UnknownStatementError, OSError, ValueError) as error:
         ctx.notify(str(error), error=True)
         return
@@ -301,40 +375,67 @@ def statement_dialog(ctx: AppContext, path: Path, product: str | None = None) ->
             + f". Money in {format_chf(inflow)}, money out {format_chf(outflow)}."
         ),
     ]
-    opened: list[ft.AlertDialog] = []
-    if len(statement.products) > 1:
-        product_field = dropdown(
-            "Revolut product", [(p, p) for p in statement.products], statement.product
-        )
-
-        def reread(e: Any) -> None:
-            ctx.close(opened[0])
-            statement_dialog(ctx, path, e.control.value)
-
-        product_field.on_select = reread
-        lines.append(product_field)
     lines.append(account)
     for issue in statement.issues:
         lines.append(
             ft.Text(
                 f"{issue.severity}: {issue.message}",
                 size=12,
-                color="#b3261e" if issue.severity == "error" else TEXT_SECONDARY,
+                color=FALL if issue.severity == "error" else TEXT_SECONDARY,
             )
         )
+
+    guessed = [row for row in statement.rows if row.assumed]
+    ticks = [
+        (
+            row,
+            ft.Checkbox(
+                label=f"{row.transaction_date}  {format_chf(row.amount_minor)}", value=True
+            ),
+        )
+        for row in ctx.read(
+            lambda r: [row for row in guessed if not r.account_day_covered(row.transaction_date)]
+        )
+    ]
+    if ticks:
+        lines.append(note("Untick the credits that did not come from Revolut:"))
+        lines.extend(tick for _, tick in ticks)
 
     def save() -> bool:
         if statement.errors:
             raise ValueError("The statement has errors; nothing can be imported.")
         chosen = account.value or ""
+        for row, tick in ticks:
+            if not tick.value and row in statement.rows:
+                statement.rows.remove(row)
 
         result = ctx.change(
             lambda r: r.commit_statement(chosen, statement),
             lambda res: (
                 f"{res.inserted} new, {res.duplicates} already there, "
-                f"{res.categorized} categorized, {res.linked} linked to transfers."
+                f"{res.categorized} categorized, {res.linked} linked to transfers, "
+                f"{res.ignored} card credit(s) ignored (not income)"
+                + (f", {res.top_ups} Revolut top-up(s) set aside." if res.top_ups else ".")
             ),
         )
         return result is not None
 
-    opened.append(ctx.form("Import a statement", lines, save))
+    ctx.form("Import a statement", lines, save)
+
+
+def setup_categories(ctx: AppContext) -> None:
+    """Create the default card categories and sort the card's transactions into them."""
+    ctx.confirm(
+        "Set up the default categories?",
+        "Creates " + ", ".join(CATEGORY_NAMES) + ", then sorts the card's purchases into them "
+        "by merchant type (restaurants, department stores, petrol stations...). Change any "
+        "transaction's category afterwards. A backup is made first.",
+        lambda: ctx.change(
+            lambda r: r.setup_default_categories(),
+            lambda result: (
+                f"{result[0]} categories created, {result[1]} merchant types learned, "
+                f"{result[2]} transactions categorized."
+            ),
+        ),
+        "Set up",
+    )
