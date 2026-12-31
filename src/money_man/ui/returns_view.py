@@ -21,6 +21,8 @@ from .theme import FALL, OK, TEXT_SECONDARY
 
 YEAR_KEY = "returns_year"
 COLUMNS = (178, 96, 74, 94, 84, 84, 66, 116)
+# The index judges the accounts in funds, not a property or the employer's shares: grey.
+JUDGED = {1: OK, 0: None, -1: FALL, None: TEXT_SECONDARY}
 TITLES = ("", "Result", "Return", "Same in index", "Difference", "Fund fees", "Fees, %", "")
 
 
@@ -54,10 +56,9 @@ def tiles(view: ReturnsView) -> ft.Control:
 
 
 def account_row(account: AccountReturn) -> ft.Control:
-    rate, index, behind = account.rate, account.index_rate, account.behind_index
+    rate, index = account.rate, account.index_rate
     against = f"{(rate - index) * 100:+.1f} pts" if rate is not None and index is not None else "–"
-    # The index is the reference of an investment account, not of a pension or a property.
-    judged = None if behind is None or not account.invested else FALL if behind else OK
+    judged = JUDGED[account.against_index]
     result = account.result_minor
     losing = FALL if result is not None and result < 0 else None
     cells = (
@@ -170,6 +171,11 @@ def returns_section(ctx: AppContext) -> list[ft.Control]:
             "Same in index: what the same money would have earned in the world index, put in and "
             "taken out on the same days (between two month ends, the index is estimated). One "
             "year is short: a mix of funds can be behind only because it holds other markets."
+        ),
+        note(
+            "Colours of the difference: green, more than 1 point above the index; red, more than "
+            "1 point below; black, about the same; grey, not a fair comparison (property, UBS "
+            "shares). Red does not mean that something must change."
         ),
         note(
             "Fund fees: today's funds' expense ratios on the year's average balance. Stamp duty "

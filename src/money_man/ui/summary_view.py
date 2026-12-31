@@ -62,14 +62,13 @@ def returns_line(view: ReturnsView | None) -> Line:
     if view is None or not compared:
         return "–", "it needs a December balance sheet and one after", None
     largest = max(compared, key=lambda a: a.average_minor)
-    behind = largest.behind_index
     detail = f"in {view.year}; the world index is not known"
-    if behind is not None:
+    if largest.index_rate is not None:
         detail = (
             f"same money in the world index: {percent(largest.index_rate)} in {view.year}; "
             "largest account shown"
         )
-    colour = None if behind is None else FALL if behind else OK
+    colour = {1: OK, -1: FALL}.get(largest.against_index or 0)
     return f"{largest.name} {percent(largest.rate)}", detail, colour
 
 

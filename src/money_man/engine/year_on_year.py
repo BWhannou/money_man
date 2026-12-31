@@ -198,7 +198,8 @@ def check_year(accounts: Iterable[AccountYear], start: date, end: date) -> YearC
         ]
         if covering:
             listed_to = min(max(covering), end)
-            listed = [(day, amount) for day, amount in a.flows if start < day <= listed_to]
+            # The list's last trades are booked a few days after its end: they count too.
+            listed = [(day, amount) for day, amount in a.flows if start < day <= end]
             gap = [(day, amount) for day, amount in a.trades if listed_to < day <= end]
             gap += [
                 (day, amount)

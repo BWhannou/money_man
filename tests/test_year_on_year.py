@@ -134,3 +134,22 @@ def test_the_tile_and_the_chart_show_the_same_split() -> None:
     assert "new money +12.0 % · market -2.0 % (estimate)" in texts([year_tile(estimate)])
     [(low, high, _), (m_low, m_high, _)] = last_bar(year_chart(estimate))
     assert (high - low, m_low, m_high) == (pytest.approx(0.12), pytest.approx(-0.02), 0.0)
+
+
+def test_a_sale_booked_after_the_end_of_the_list_is_no_loss() -> None:
+    from money_man.engine.year_on_year import AccountYear, check_year
+
+    start, end = date(2025, 12, 19), date(2026, 12, 31)
+    # Sold on the list's last day, booked four days later; also recorded in the app.
+    account = AccountYear(
+        "a",
+        "Fund",
+        "investment",
+        {start: 10000_00, end: 7000_00},
+        [(date(2026, 12, 22), -4000_00)],
+        [(date(2025, 1, 1), date(2026, 12, 18))],
+        trades=[(date(2026, 12, 18), -4000_00), (date(2026, 12, 23), 500_00)],
+    )
+    (found,) = check_year([account], start, end).accounts
+    # 7'000 - 10'000 + 4'000 sold - 500 bought after the list: a gain of 500, once each.
+    assert found.money_in_minor == -3500_00 and found.rest_minor == 500_00

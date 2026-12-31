@@ -22,6 +22,7 @@ from .real_estate import DISTRIBUTION
 from .year_check import owned_flows, year_check
 
 RATES_KEY = "returns.pension_rates"  # JSON {year: rate}, typed by the user
+INDEX_BAND = 0.01  # within a point of the index: neither ahead nor behind
 CASH_PREFIX = "CASH-"  # the position holding an account's own cash
 
 
@@ -40,13 +41,16 @@ class AccountReturn:
     compared: bool = True  # next to the index
     invested: bool = False  # an investment account, not shares, property or a pension
     index_rate: float | None = None  # the same money in the world index, on the same days
+    in_funds: bool = False  # in funds the user chooses: fair to judge against the index
 
     @property
-    def behind_index(self) -> bool | None:
-        """Below the same money in the index, to the 0.1 % shown."""
-        if self.rate is None or self.index_rate is None:
+    def against_index(self) -> int | None:
+        """1 ahead of the same money in the index, -1 behind, 0 within ``INDEX_BAND``, to the
+        0.1 % shown; None when it is not known or not a fair comparison."""
+        if self.rate is None or self.index_rate is None or not self.in_funds:
             return None
-        return round(self.rate, 3) < round(self.index_rate, 3)
+        gap = round(round(self.rate, 3) - round(self.index_rate, 3), 3)
+        return 0 if abs(gap) <= INDEX_BAND else 1 if gap > 0 else -1
 
 
 @dataclass(frozen=True)
@@ -219,6 +223,7 @@ def returns_view(repository: Repository, year: int) -> ReturnsView | None:
                 None
                 if lost or at_cost
                 else world.same_money(start, end, checked.start_minor, flows),
+                row.account_type in ("investment", "brokerage", "retirement"),
             )
         )
     names = {r.account_id: r.account_name for r in rows}

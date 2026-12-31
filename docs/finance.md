@@ -205,9 +205,11 @@ rate. The year goes from the last balance sheet of the December before to the ye
   for the employer risk, over the same days as the accounts. It is known at month ends; the
   days between are estimated, with the same growth every day.
 - **Same in index:** what the same money would have earned in the world index, put in and
-  taken out on the same days, as a money-weighted return like the account's. The difference is
-  green or red for an investment account; the Summary's dot does the same for the largest one.
-  Red means behind the index over the period, not that something must change.
+  taken out on the same days, as a money-weighted return like the account's. The
+  difference is judged for the accounts in funds (investment accounts and pillar 3a): green or
+  red beyond 1 point, black within it. It is grey where the index is no fair reference (the
+  property, the employer's shares). The Summary's dot does the same for the largest investment
+  account. Red means behind the index over the period, not that something must change.
 - **Fund fees:** the expense ratio of today's funds on the average balance of the year. They
   are already in the fund prices, so in the return.
 - **Trade costs:** stamp duty and brokerage are not in the UBS transaction list, so they are
