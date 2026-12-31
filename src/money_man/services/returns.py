@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from ..data.repository import EntryRow, Repository
+from ..engine.loan import schedule
 from ..engine.returns import (
     DailyIndex,
     money_weighted_return,
@@ -15,6 +16,7 @@ from ..engine.returns import (
 )
 from ..engine.year_on_year import NOTHING_RECORDED, AccountCheck
 from ..models.account import AccountSide
+from ..models.money import round_to_minor
 from .cash_flow import pension_account_id
 from .employer_risk import ETF_SERIES, FX_SERIES
 from .investments import account_portfolios
@@ -54,6 +56,51 @@ class AccountReturn:
 
 
 @dataclass(frozen=True)
+class Together:
+    """Several accounts as one: their money counted from the day it came in or went out."""
+
+    accounts: int
+    result_minor: int
+    rate: float | None
+    index_rate: float | None  # the same money in the world index
+
+
+@dataclass(frozen=True)
+class _Year:
+    """One account's year, to add up with the others."""
+
+    first_minor: int
+    last_minor: int
+    flows: list[tuple[date, int]]
+    result_minor: int
+    in_funds: bool
+
+
+def _together(years: list[_Year], start: date, end: date, world: DailyIndex) -> Together | None:
+    if not years:
+        return None
+    first, last = sum(y.first_minor for y in years), sum(y.last_minor for y in years)
+    flows = [f for y in years for f in y.flows]
+    return Together(
+        len(years),
+        sum(y.result_minor for y in years),
+        money_weighted_return(start, end, first, last, flows),
+        world.same_money(start, end, first, flows),
+    )
+
+
+@dataclass(frozen=True)
+class LoanHurdle:
+    """What a property bought with a loan must earn to pay for the loan. Not the loan's rate:
+    that one is counted on what is owed, which can be more than the property is worth."""
+
+    name: str  # the property
+    cost_minor: int  # the interest and insurance of the period, at the latest exchange rate
+    needed: float  # the return that earns exactly this
+    loan_rate: float
+
+
+@dataclass(frozen=True)
 class ReturnsView:
     year: int
     start: date
@@ -61,6 +108,10 @@ class ReturnsView:
     accounts: tuple[AccountReturn, ...]
     index: float | None  # MSCI World, dividends reinvested, in CHF, over the same days
     loan_rates: tuple[tuple[str, float], ...]
+    overall: Together | None = None  # every account whose return is known, but the pension fund
+    funds: Together | None = None  # of them, the accounts in funds the user chooses
+    not_known: int = 0  # accounts left out of ``overall``, the pension fund not counted
+    hurdle: LoanHurdle | None = None
 
     @property
     def fund_fees_minor(self) -> int:
@@ -140,6 +191,31 @@ def world_index(repository: Repository) -> DailyIndex:
     )
 
 
+def _hurdle(
+    repository: Repository, years: dict[str, _Year], names: dict[str, str], start: date, end: date
+) -> LoanHurdle | None:
+    """For the first property bought with a loan."""
+    loans = {loan.account_id: loan for loan in repository.loans()}
+    for holding in repository.real_estate_holdings():
+        loan = loans.get(holding.loan_account_id or "")
+        found = years.get(holding.account_id)
+        quote = repository.fx_rate(loan.currency) if loan else None
+        if loan is None or found is None or quote is None:
+            continue
+        cost = sum(
+            round_to_minor((row.interest + row.insurance) * quote[0])[0]
+            for row in schedule(loan.terms)
+            if start < row.due_date <= end and not row.deferred
+        )
+        # The return if the result had been the loan's cost, with the same flows.
+        last = found.last_minor + cost - found.result_minor
+        needed = money_weighted_return(start, end, found.first_minor, last, found.flows)
+        if cost and needed is not None:
+            name = names.get(holding.account_id, "Property")
+            return LoanHurdle(name, cost, needed, float(loan.terms.annual_rate))
+    return None
+
+
 def returns_view(repository: Repository, year: int) -> ReturnsView | None:
     rows = repository.entry_rows()
     window = _windows(sorted({r.snapshot_date for r in rows})).get(year)
@@ -176,7 +252,8 @@ def returns_view(repository: Repository, year: int) -> ReturnsView | None:
             about[r.account_id] = r
     unchecked = set(check.unchecked)
     world = world_index(repository)
-    found = []
+    found: list[AccountReturn] = []
+    counted: dict[str, _Year] = {}
     for account_id, row in sorted(about.items(), key=lambda x: x[1].sort_order):
         mine = values[account_id]
         inside = [v for d, v in mine.items() if start <= d <= end]
@@ -206,12 +283,15 @@ def returns_view(repository: Repository, year: int) -> ReturnsView | None:
         portfolio = portfolios.get(account_id)
         ratio = portfolio.weighted_expense_ratio if portfolio else None
         fee_rate = float(ratio) if ratio is not None else None
+        result = checked.rest_minor + sum(a for _, a in out)
+        in_funds = row.account_type in ("investment", "brokerage", "retirement")
+        counted[account_id] = _Year(checked.start_minor, checked.end_minor, flows, result, in_funds)
         found.append(
             AccountReturn(
                 account_id,
                 row.account_name,
                 row.group_name,
-                checked.rest_minor + sum(a for _, a in out),
+                result,
                 rate,
                 average,
                 fee_rate,
@@ -223,7 +303,7 @@ def returns_view(repository: Repository, year: int) -> ReturnsView | None:
                 None
                 if lost or at_cost
                 else world.same_money(start, end, checked.start_minor, flows),
-                row.account_type in ("investment", "brokerage", "retirement"),
+                in_funds,
             )
         )
     names = {r.account_id: r.account_name for r in rows}
@@ -237,4 +317,8 @@ def returns_view(repository: Repository, year: int) -> ReturnsView | None:
             (names.get(loan.account_id, "Loan"), float(loan.terms.annual_rate))
             for loan in repository.loans()
         ),
+        _together(list(counted.values()), start, end, world),
+        _together([y for y in counted.values() if y.in_funds], start, end, world),
+        sum(a.rate is None and a.account_id != pension for a in found),
+        _hurdle(repository, counted, names, start, end),
     )

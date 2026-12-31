@@ -210,6 +210,13 @@ rate. The year goes from the last balance sheet of the December before to the ye
   red beyond 1 point, black within it. It is grey where the index is no fair reference (the
   property, the employer's shares). The Summary's dot does the same for the largest investment
   account. Red means behind the index over the period, not that something must change.
+- **Overall return** (tile): the accounts whose return is known, taken as one: their starting
+  values, their flows on their days and their final values added up. The pension fund, the
+  cash and the loan's interest are left out; the tile says how many accounts are not known.
+  *Your funds*: the same for the accounts in funds, with the same money in the index.
+- **The property's hurdle** (tile "... needs"): the return at which its result is the interest
+  and insurance paid on its loan over the same days, at the latest exchange rate. The loan's
+  rate alone would be too low a hurdle when more is owed than the property is worth.
 - **Fund fees:** the expense ratio of today's funds on the average balance of the year. They
   are already in the fund prices, so in the return.
 - **Trade costs:** stamp duty and brokerage are not in the UBS transaction list, so they are

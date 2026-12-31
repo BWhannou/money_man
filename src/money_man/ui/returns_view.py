@@ -20,6 +20,7 @@ from .table_style import group_row, header_row, line_row, text_cell
 from .theme import FALL, OK, TEXT_SECONDARY
 
 YEAR_KEY = "returns_year"
+TILE = 203
 COLUMNS = (178, 96, 74, 94, 84, 84, 66, 116)
 # The index judges the accounts in funds, not a property or the employer's shares: grey.
 JUDGED = {1: OK, 0: None, -1: FALL, None: TEXT_SECONDARY}
@@ -27,31 +28,63 @@ TITLES = ("", "Result", "Return", "Same in index", "Difference", "Fund fees", "F
 
 
 def percent(value: float | None, digits: int = 1) -> str:
-    return "–" if value is None else f"{value * 100:.{digits}f} %"
+    if value is None:
+        return "–"
+    return f"{round(value * 100, digits) + 0.0:.{digits}f} %"  # + 0.0: never "-0.0"
+
+
+def overall_tile(view: ReturnsView) -> ft.Control:
+    overall, funds = view.overall, view.funds
+    label = f"Overall return {view.year}"
+    if overall is None:
+        return tile(label, "–", "no return is known", more="", width=TILE)
+    detail = signed(overall.result_minor)
+    if view.not_known:
+        detail += f"; {overall.accounts} accounts, {view.not_known} not known"
+    more = ""
+    if funds is not None and funds.rate is not None:
+        more = f"funds {percent(funds.rate)}"
+        if funds.index_rate is not None:
+            more += f", index {percent(funds.index_rate)}"
+    return tile(label, percent(overall.rate), detail, more=more, width=TILE)
 
 
 def tiles(view: ReturnsView) -> ft.Control:
+    sales = view.trade_fees_minor
     boxes = [
-        tile("World index, in CHF", percent(view.index), "MSCI World, the reference", width=203)
+        overall_tile(view),
+        tile(
+            "World index, in CHF",
+            percent(view.index),
+            "MSCI World, the reference",
+            more="",
+            width=TILE,
+        ),
     ]
+    hurdle = view.hurdle
+    if hurdle is not None:
+        boxes.append(
+            tile(
+                f"{hurdle.name} needs",
+                percent(hurdle.needed),
+                "to cover its loan",
+                more=f"cost {francs(hurdle.cost_minor)}, loan at {percent(hurdle.loan_rate)}",
+                width=TILE,
+            )
+        )
     boxes += [
-        tile(name.split(" (")[0], percent(rate), "before its insurance", width=203)
-        for name, rate in view.loan_rates[:1]
+        tile(name.split(" (")[0], percent(rate), "before its insurance", more="", width=TILE)
+        for name, rate in view.loan_rates[: 0 if hurdle else 1]
     ]
-    boxes += [
+    boxes.append(
         tile(
             f"Fund fees {view.year}",
             chf(view.fund_fees_minor),
             "estimate, in the returns",
-            width=203,
-        ),
-        tile(
-            "Trade costs",
-            "Not known",
-            f"except share sales: {francs(view.trade_fees_minor)}",
-            width=203,
-        ),
-    ]
+            more=f"share sales: {francs(sales)} more" if sales else "",
+            width=TILE,
+        )
+    )
     return ft.Row(boxes, spacing=12, wrap=True)
 
 
@@ -171,6 +204,22 @@ def returns_section(ctx: AppContext) -> list[ft.Control]:
             "Same in index: what the same money would have earned in the world index, put in and "
             "taken out on the same days (between two month ends, the index is estimated). One "
             "year is short: a mix of funds can be behind only because it holds other markets."
+        ),
+        note(
+            "Overall return: all the accounts below whose return is known, as if they were one. "
+            "Pillar 2 and the cash are left out, and the loan's interest is not deducted. Your "
+            "funds: the investment accounts and pillar 3a, with the same money in the index."
+        ),
+        *(
+            [
+                note(
+                    f"{view.hurdle.name} needs: the return that pays the interest and the "
+                    "insurance of its loan over the same days. It is not the loan's rate, which "
+                    "is counted on what you owe, not on what the property is worth."
+                )
+            ]
+            if view.hurdle
+            else []
         ),
         note(
             "Colours of the difference: green, more than 1 point above the index; red, more than "

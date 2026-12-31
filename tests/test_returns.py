@@ -10,6 +10,7 @@ from money_man.data.database import Database
 from money_man.data.flow_store import FlowImport
 from money_man.data.repository import Repository
 from money_man.data.ubs_transactions_import import UbsTransaction, UbsTransactionList
+from money_man.engine.fixed_costs import SAVING
 from money_man.engine.returns import (
     DailyIndex,
     money_weighted_return,
@@ -17,6 +18,7 @@ from money_man.engine.returns import (
 )
 from money_man.engine.year_on_year import AccountYear, check_year
 from money_man.models.account import AccountSide
+from money_man.models.month import Month
 from money_man.services.returns import (
     AccountReturn,
     return_years,
@@ -219,3 +221,61 @@ def test_a_portfolio_that_was_under_another_account(repo) -> None:
 
 def test_money_put_in_on_the_last_day_has_no_return_yet() -> None:
     assert money_weighted_return(START, END, 0, 1000_00, [(END, 1000_00)]) is None
+
+
+def test_the_overall_return_takes_the_accounts_as_one(repo) -> None:
+    from test_ui_headless import walk
+
+    from money_man.ui.returns_view import overall_tile, percent
+
+    third = repo.create_account("Pillar 3a", AccountSide.ASSET, "retirement", "X")
+    loan = repo.create_account("Lost loan", AccountSide.ASSET, "other", "X")
+    fund = repo.create_account("Fund", AccountSide.ASSET, "investment", "X")  # no list
+    order = ("Order", SAVING, None, 100_00, "monthly", Month(2026, 6))
+    repo.add_fixed_cost(*order, Month(2026, 6), target_account_id=third)
+    set_loss_account(repo, loan, True)
+    for day, values in (
+        (date(2025, 12, 31), (1000_00, 500_00, 70_00)),
+        (date(2026, 12, 31), (1250_00, 0, 90_00)),
+    ):
+        for account, value in zip((third, loan, fund), values, strict=True):
+            repo.set_balance(day, account, value)
+    view = returns_view(repo, 2026)
+    assert view is not None and view.overall is not None and view.funds is not None
+    # 3a: +250 of which 100 put in = +150; the loan: -500.
+    assert view.funds.accounts == 1 and view.funds.result_minor == 150_00
+    assert view.funds.rate == by_name(repo, 2026)["Pillar 3a"].rate
+    assert view.overall.accounts == 2 and view.overall.result_minor == -350_00
+    assert view.overall.rate is not None and -0.24 < view.overall.rate < -0.22  # of about 1'550
+    assert view.not_known == 1
+    texts = [str(getattr(c, "value", "")) for c in walk(overall_tile(view))]
+    assert "-350; 2 accounts, 1 not known" in texts
+    assert percent(-0.00001) == "0.0 %" and percent(-0.012) == "-1.2 %"
+
+
+def test_what_a_property_must_earn_to_cover_its_loan(repo) -> None:
+    from money_man.engine.loan import LoanTerms
+    from money_man.engine.real_estate import Holding, Loan
+    from money_man.ui.returns_view import tiles
+
+    home = repo.create_account("Shares", AccountSide.ASSET, "real_estate", "X")
+    debt = repo.create_account("Shares loan", AccountSide.LIABILITY, "mortgage", "X")
+    repo.save_loan(
+        Loan(debt, "CHF", LoanTerms(Decimal(2000), Decimal("0.03"), 120, 0, date(2025, 12, 31)))
+    )
+    repo.save_holding(
+        Holding(home, "Shares", Decimal(1), Decimal(1040), "CHF", Decimal(0), loan_account_id=debt)
+    )
+    for day, value in ((date(2025, 12, 31), 1000_00), (date(2026, 12, 31), 1040_00)):
+        repo.set_balance(day, home, value)
+    view = returns_view(repo, 2026)
+    assert view is not None and view.hurdle is not None
+    # A little less than 3 % of 2'000 owed: over 5 % of the 1'000 it is worth.
+    assert 55_00 < view.hurdle.cost_minor < 60_00
+    assert view.hurdle.needed == pytest.approx(view.hurdle.cost_minor / 1000_00, abs=1e-4)
+    assert by_name(repo, 2026)["Shares"].rate == pytest.approx(0.04)
+    from test_ui_headless import walk
+
+    texts = [str(getattr(c, "value", "")) for c in walk(tiles(view))]
+    assert "Shares needs" in texts and "to cover its loan" in texts
+    assert "Shares loan" not in texts  # the loan's rate alone is no longer a tile
