@@ -1,5 +1,4 @@
-"""Goals: what each one measures, progress from the balance sheet, and the month the forecast
-reaches a long-term goal (docs/goals.md).
+"""Goals: what each one measures (docs/goals.md).
 
 Outcome metrics (from the balance sheets):
 - ``net_worth``: net worth >= target;
@@ -24,19 +23,15 @@ flow statement (docs/cash_flow.md): spending, saving, investment:
 - ``money_given``: spending of a category since 1 January >= target.
 
 A yearly goal has a ``year``: it runs from 1 January to 31 December, and its milestones come
-from the year's plan (engine/goal_plan.py). A goal without a year is long-term: judged on its
-deadline and the forecast only. The value at ``period_start`` is the latest snapshot on or
-before it (else the first one).
+from the year's plan (engine/goal_plan.py). A goal without a year (a
+long-term one, removed from the screens on 2026-12-31) can be stored but is not shown.
 
 ``target_minor`` is in centimes, except for the shares (``RATE_METRICS``): hundredths of a percent
 (35 % = 3500).
 """
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
-
-from .forecast import ForecastResult
 
 METRICS = {
     "net_worth": "Net worth",
@@ -44,12 +39,12 @@ METRICS = {
     "account_balance": "Account balance",
     "account_growth": "Account growth",
     "debt_balance": "Debt balance (at most)",
-    "invested": "Investment (money put in)",
-    "saved": "Saving (kept in cash and savings)",
-    "saving_rate": "Saving share (each month)",
-    "investment_rate": "Investment share (each month)",
-    "spending_rate": "Spending share (each month, at most)",
-    "spending_cap": "Spending cap (each month)",
+    "invested": "Investment, in CHF",
+    "investment_rate": "Investment, in % of income",
+    "saved": "Saving, in CHF",
+    "saving_rate": "Saving, in % of income",
+    "spending_cap": "Spending, in CHF (each month, at most)",
+    "spending_rate": "Spending, in % of income (at most)",
     "money_given": "Money given (a category)",
 }
 NEEDS_ACCOUNT = ("account_balance", "account_growth", "debt_balance")
@@ -82,7 +77,7 @@ class Goal:
     period_start: date | None = None
     deadline: date | None = None
     note: str | None = None
-    year: int | None = None  # a yearly goal (1 January - 31 December); None: long-term
+    year: int | None = None  # a yearly goal (1 January - 31 December); None: long-term, not shown
     category: str | None = None  # spending_cap, money_given
 
     def reached(self, value: int, target: int | None = None) -> bool:
@@ -119,43 +114,3 @@ def yearly_goal(
         year,
         category,
     )
-
-
-@dataclass(frozen=True)
-class GoalStatus:
-    goal: Goal
-    current_minor: int
-    baseline_minor: int  # the value at period_start (0 when the metric has none)
-    as_of: date | None
-
-    @property
-    def progress(self) -> float | None:
-        """Share of the target reached (debts: not computed)."""
-        if self.goal.metric in AT_MOST or self.goal.target_minor <= 0:
-            return None
-        return self.current_minor / self.goal.target_minor
-
-
-def value_of(goal: Goal, balances: Mapping[str, int], net_worth: int, baseline: int) -> int:
-    """A balance-sheet goal's metric from balances (as stored) and net worth."""
-    if goal.metric == "net_worth":
-        return net_worth
-    if goal.metric == "net_worth_increase":
-        return net_worth - baseline
-    balance = balances.get(goal.account_id or "", 0)
-    if goal.metric == "account_growth":
-        return balance - baseline
-    return balance
-
-
-def projected_month(
-    goal: Goal, result: ForecastResult, baseline: int, target: int | None = None
-) -> str | None:
-    """The first forecast month (YYYY-MM) at which a balance-sheet goal is reached; None if
-    never."""
-    if goal.metric not in SNAPSHOT_METRICS:
-        return None
-    for month, balances, nw in zip(result.months, result.balances, result.net_worth, strict=True):
-        if goal.reached(value_of(goal, balances, nw, baseline), target):
-            return month
-    return None

@@ -16,6 +16,7 @@ from ..engine.cash_projection import (
 from ..engine.loan import schedule
 from ..models.money import round_to_minor
 from ..models.month import Month
+from .spending_pace import spending_pace
 
 PROJECTION_ACCOUNT_KEY = "cash_projection.account_id"
 LOAN_ACCOUNT_KEY = "cash_projection.loan_account_id"  # the account paying the SCPI loan
@@ -96,6 +97,7 @@ def cash_projection(
         Pay(Month.of(s.month), s.pay_date, s.net_pay_minor, s.tax_minor)
         for s in repository.payslips()
     ]
+    pace = spending_pace(repository, today)
     # A planned payment whose card line is in is part of the card's bill.
     flows = repository.planned_flows() if planned is None else planned
     return project(
@@ -108,6 +110,7 @@ def cash_projection(
         [f for f in flows if not f.on_statement],
         loan=loan,
         card_one_off=card_spending_by_month(repository, projects_only=True),
+        card_ahead=(Month(pace.year, 1), pace.monthly_minor) if pace else None,
     )
 
 

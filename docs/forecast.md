@@ -1,9 +1,8 @@
 # Forecast (ROADMAP Phase 5)
 
 A monthly, deterministic projection of every account, from the latest balance sheet, in
-three scenarios plus any saved ones; and the goals, with their progress and the month each
-scenario reaches them. Screen: **Forecast**. Code: `engine/forecast.py`, `engine/goals.py`,
-`services.forecast_inputs`, `services.forecast_scenarios`, `services.goal_views`.
+three scenarios plus any saved ones. Screen: **Forecast**. Code: `engine/forecast.py`,
+`services.forecast_inputs`, `services.forecast_scenarios`.
 
 ## Decisions (interview of 2026-12-15)
 
@@ -48,8 +47,8 @@ Each month after the latest balance sheet, in this order:
    employer's pension contribution into pillar 2 (setting `forecast.employer_pension_minor`,
    from the pension fund's insurance certificate: monthly old-age credit less the
    employee's contribution; edited on the Forecast screen);
-3. fixed costs due that month and the card's average (last 3 complete months) out of the
-   cash account; a saving fixed cost is a transfer into its account (`Paid into`), or into
+3. fixed costs due that month and the spending of the cards and Revolut (docs/finance.md,
+   "Spending ahead") out of the cash account; a saving fixed cost is a transfer into its account (`Paid into`), or into
    the allocation when it has none;
 4. the SCPI loan: the year's distributions (last 12 months / 12) in, interest and insurance
    out, principal from cash to the loan; the loan's closing balance is the schedule's, at
@@ -60,10 +59,12 @@ Each month after the latest balance sheet, in this order:
    month;
 5. matching shares vesting that month: their value after withholding at today's price,
    grown at the employer-shares rate to the vest date;
-6. the surplus: what the cash account holds above 1.1 x the average monthly outflow of the
-   next 12 months (fixed spending and tax, card, loan payments, less the SCPI income), plus
-   the one-off payments of the next 12 months, is moved to the allocation, split by the
-   weights.
+6. the surplus is moved to the allocation, split by the weights: what the cash account holds
+   above 1.1 x the average monthly outflow of the next 12 months (fixed spending and tax,
+   card, loan payments, less the SCPI income), as long as no month-end of the next 12 months
+   then falls below 1 x that outflow, all payments and income to come counted. Before
+   2026-12-31 the one-off payments of the next 12 months were all kept in cash at once, as if
+   no salary came in: nothing was invested, against the Cash projection.
 
 Salary and contributions grow by the salary growth, spending by the spending growth, in
 steps every 12 months from the start. Amounts are nominal (not deflated).
@@ -122,15 +123,8 @@ every account, year and month.
 
 ## Goals
 
-Goals moved to the Goals screen (docs/goals.md, schema 019); this section describes the
-long-term goals, which the Goals screen still judges this way.
-
-Metrics: net worth; net worth increase since a date; account balance; account growth since a
-date (market change and money put in both count); debt balance (at most). The value at the
-start date is the latest balance sheet on or before it. Each goal shows its progress on the
-latest balance sheet and, per scenario, the first month it is reached (target and stretch).
-A goal whose deadline falls before the forecast's first month is judged on the latest
-balance sheet only.
+Goals moved to the Goals screen (docs/goals.md, schema 019); the
+long-term goals and the month each scenario reaches them were removed on 2026-12-31.
 
 Import from the workbook (the latest `YYYY Objectives` sheet; column B the goal, C the
 target, D the stretch; deadline 31 December of that year):

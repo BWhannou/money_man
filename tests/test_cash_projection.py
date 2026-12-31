@@ -330,3 +330,21 @@ def test_a_salary_dated_on_a_weekend_is_paid_the_friday_before() -> None:
     # A balance taken the day before still sees it coming, on the Friday.
     p = project(date(2026, 12, 17), 10000_00, date(2026, 12, 17), pays, [], {}, [])
     assert [f.day for f in p.flows if f.kind == "salary"][0] == date(2026, 12, 18)
+
+
+def test_the_budget_replaces_the_average_from_its_year() -> None:
+    card = {M(f"2026-{m:02d}"): 900_00 for m in range(8, 12)}
+    found = project(
+        date(2026, 12, 21),
+        9000_00,
+        date(2026, 12, 21),
+        pays(),
+        [],
+        card,
+        [],
+        card_ahead=(M("2027-01"), 1500_00),
+    )
+    bills = {f.label: -f.amount_minor for f in found.flows if f.kind == "card"}
+    assert bills["Card bill (2026-12)"] == 900_00  # still the average of the last 3 months
+    assert bills["Card bill (2027-01)"] == bills["Card bill (2027-10)"] == 1500_00
+    assert found.card_average_minor == 1500_00

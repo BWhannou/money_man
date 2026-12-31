@@ -216,8 +216,7 @@ def _goals_pointer(ctx: AppContext) -> list[ft.Control]:
     labels = [p[0] for p in ctx.pages]
     controls = section(
         "Goals",
-        "The year's goals, their plan and where they stand, and the long-term goals with the "
-        "month each scenario reaches them, are on the Goals screen.",
+        "The year's goals, their plan and where they stand are on the Goals screen.",
     )
     if "Goals" in labels:
         index = labels.index("Goals")
@@ -670,7 +669,7 @@ def _inputs_note(inputs: ForecastInputs) -> str:
         f"contribution {format_chf(inputs.equity_minor)} a month (latest payslip)",
         f"the employer's pension contribution {format_chf(inputs.employer_pension_minor)} a "
         "month (pension fund certificate)",
-        f"card spending {format_chf(inputs.card_minor)} a month (last 3 complete months)",
+        f"card and Revolut spending {format_chf(inputs.card_minor)} a month ({inputs.card_source})",
         f"SCPI distributions {format_chf(inputs.scpi_monthly_minor)} a month (last 12 months)",
         "fixed costs as entered on the Cash flow screen",
     ]

@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from ..data.equity_import import INSTRUMENT_ID
+from ..data.market_prices import PRICE_SERIES
 from ..data.portfolio_store import WITHHOLDING_KEY
 from ..data.repository import Repository
 from ..data.ubs_transactions_import import MONEY_IN, MONEY_OUT
@@ -32,7 +33,6 @@ from ..engine.forecast import (
 from ..engine.loan import schedule
 from ..models.money import round_to_minor
 from ..models.month import Month
-from ..services.share_simulation import PRICE_SERIES
 from .balances import snapshot_values
 from .flows import month_summary
 from .investments import equity_summary

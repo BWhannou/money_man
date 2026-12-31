@@ -88,7 +88,7 @@ migrations run on start; an existing database is backed up to `backups\` first.
 | **Overview** | Net worth, its quarterly and year-on-year change (new money, market, loss), the structure of the balance sheet, key ratios; the first open action |
 | **Finance** | The finance department: actions and decisions, in tabs (below) |
 | **This month** | The monthly routine as a checklist: what is done, to do or not due yet, with a button to import each file or open the screen |
-| **Goals** | Each yearly goal against its plan: ahead or behind, saved versus market, the landing at year end; long-term goals |
+| **Goals** | Each yearly goal against its plan: ahead or behind, saved versus market, the landing at year end |
 | **Balance sheet** | Every account on one date; the monthly update in one form, pre-filled where the app can compute the value; manage accounts |
 | **Cash flow** | Income, spending, saving and investment, for the month and the year, from the payslips, the card, the fixed costs and the SCPI distributions |
 | **Cash projection** | The cash account day by day over 12 months: the reserve, what is free to move out, a shortfall and its date, the planned payments |

@@ -18,7 +18,7 @@ from money_man.engine.forecast import BASELINE, Assumptions
 from money_man.engine.goals import Goal
 from money_man.models.account import AccountSide
 from money_man.models.month import Month
-from money_man.services.forecast import forecast_inputs, forecast_scenarios, goal_views
+from money_man.services.forecast import forecast_inputs, forecast_scenarios
 
 
 def _slip(month: str, net: int) -> Payslip:
@@ -144,7 +144,7 @@ def test_goals_read_from_the_objectives_rows() -> None:
     assert read_goals(rows, 2026, accounts).goals[0].id == driving.id  # stable: re-import updates
 
 
-def test_inputs_scenarios_and_goal_views(repo: Repository) -> None:
+def test_inputs_and_scenarios(repo: Repository) -> None:
     ids = _setup(repo)
     repo.save_forecast_assumptions(Assumptions(allocation={ids["fund"]: 1.0}, horizon_years=3))
     inputs = forecast_inputs(repo, today=date(2026, 12, 15))
@@ -162,18 +162,6 @@ def test_inputs_scenarios_and_goal_views(repo: Repository) -> None:
     assert results[0].net_worth[-1] < results[1].net_worth[-1] < results[2].net_worth[-1]
     assert all(a.check() for a in results[1].audit.values())
     assert sum(results[1].invested) > 0  # surplus went to the fund
-
-    repo.save_goal(
-        Goal("", "House", "account_growth", ids["house"], 3000_00, 5000_00, date(2026, 1, 1))
-    )
-    repo.save_goal(Goal("", "Fund", "account_balance", ids["fund"], 40000_00))
-    views = {v.status.goal.name: v for v in goal_views(repo, results)}
-    house = views["House"]
-    assert house.status.baseline_minor == 10000_00  # the balance sheet on or before the start
-    assert house.status.current_minor == 4000_00 and house.reached_now
-    fund = views["Fund"]
-    assert not fund.reached_now and fund.target_month[BASELINE] is not None
-    assert fund.target_month["Optimistic"] <= fund.target_month[BASELINE]
 
 
 def test_forecast_screen(app) -> None:  # noqa: F811
@@ -194,7 +182,7 @@ def test_forecast_screen(app) -> None:  # noqa: F811
     assert context.state.view == view("Goals")
     press(find(context.body.content, ft.OutlinedButton, "Add goal"))
     find(page.open_alert, ft.TextField, "Name").value = "Half a million"
-    find(page.open_alert, ft.TextField, "Target (CHF; a share: %)").value = "500'000"
+    find(page.open_alert, ft.TextField, "Target (CHF)").value = "500'000"
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert page.last_message == "Half a million saved."
     texts = [str(c.value) for c in walk(context.body.content) if isinstance(c, ft.Text)]

@@ -27,6 +27,7 @@ from ..services.cash_projection import (
     cash_projection,
     projection_account,
 )
+from ..services.spending_pace import SpendingPace, spending_pace
 from .charts import line_chart, section
 from .forms import parse_amount, parse_date
 from .overview import GRID, SERIES, TEXT_SECONDARY, tile
@@ -84,6 +85,7 @@ def cash_projection_page(ctx: AppContext) -> list[ft.Control]:
     loan_picker.on_select = choose(LOAN_ACCOUNT_KEY)
     controls.append(ft.Row([picker, loan_picker], spacing=12, wrap=True))
     projection = ctx.read(lambda r: cash_projection(r, account_id))
+    pace = ctx.read(spending_pace)
     if projection is None:
         controls.append(note("This account has no balance yet: set one on Balance sheet."))
         return controls
@@ -110,7 +112,9 @@ def cash_projection_page(ctx: AppContext) -> list[ft.Control]:
             ft.ExpansionTile(
                 title=ft.Text("How this is computed", size=13, color=TEXT_SECONDARY),
                 controls=[
-                    ft.Container(note(_assumptions(projection)), padding=ft.Padding.only(bottom=8))
+                    ft.Container(
+                        note(_assumptions(projection, pace)), padding=ft.Padding.only(bottom=8)
+                    )
                 ],
                 tile_padding=ft.Padding.symmetric(horizontal=0),
                 dense=True,
@@ -713,12 +717,18 @@ def payment_dialog(ctx: AppContext, flow: PlannedFlow) -> None:
     opened.append(ctx.form(title, [day, amount], save, extra))
 
 
-def _assumptions(p: Projection) -> str:
+def _card_note(p: Projection, pace: SpendingPace | None) -> str:
+    amount = format_chf(p.card_average_minor)
+    if pace is None:
+        return f"at the average of the last {CARD_AVERAGE_MONTHS} complete months ({amount})"
+    return f"from January {pace.year} at {amount}, from {pace.text} (cards and Revolut)"
+
+
+def _assumptions(p: Projection, pace: SpendingPace | None = None) -> str:
     parts = [
         "Salary: each imported payslip on its pay date, later months at the latest net pay.",
         f"Card bill: a month's card spending is debited on the {CARD_DEBIT_DAY}th of the "
-        f"next month; future months at the average of the last {CARD_AVERAGE_MONTHS} "
-        f"complete months ({format_chf(p.card_average_minor)}).",
+        f"next month; future months {_card_note(p, pace)}.",
         "Fixed costs on their day of month (Cash flow screen), including the standing orders "
         "of type Saving. The reserve leaves the Saving ones out.",
         f"Transfers to investments: on each payday, the excess of the month's low point over "

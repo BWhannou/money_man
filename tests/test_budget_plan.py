@@ -31,6 +31,9 @@ from money_man.services.budget import (
     save_amounts,
     total,
 )
+from money_man.services.cash_projection import cash_projection
+from money_man.services.forecast import forecast_inputs
+from money_man.services.spending_pace import SpendingPace, monthly_pace, spending_pace
 
 DECEMBER, MAY = date(2026, 12, 20), date(2027, 5, 10)
 
@@ -270,3 +273,42 @@ def test_no_budget_without_spending_before_the_year(tmp_path: Path) -> None:
     with Database(tmp_path / "m.sqlite3") as database:
         database.migrate()
         assert budget_view(Repository(database), DECEMBER) is None
+
+
+def test_the_real_spending_counts_once_it_is_above_the_budget() -> None:
+    def pace(spent: int, months: int = 3) -> tuple[int, int, int]:
+        return monthly_pace([replace(line(12000_00, 0, spent), months_known=months)])
+
+    assert pace(3900_00) == (1300_00, 1000_00, 3)  # 1'300 a month, over 1'000
+    assert pace(2100_00) == (1000_00, 1000_00, 3)  # below: the budget stays
+    assert pace(3900_00, months=2) == (1000_00, 1000_00, 2)  # two months say too little
+    # A trip booked early is no faster pace; one above the year's budget is.
+    trip = replace(line(2400_00, 0, 1500_00), by_trip=True)
+    shop = line(12000_00, 0, 3000_00)
+    assert monthly_pace([shop, replace(trip, kept_minor=900_00)])[0] == 1200_00
+    assert monthly_pace([shop, replace(trip, kept_minor=2100_00)])[0] == 1300_00
+    assert SpendingPace(2027, 1200_00, 1200_00, 3).text == "your 2027 budget"
+    assert "above your budget" in SpendingPace(2027, 1300_00, 1200_00, 3).text
+
+
+def test_the_forecast_and_the_cash_projection_count_on_the_same_spending(repo) -> None:
+    repository, _, ids = repo
+    cash = repository.create_account("Cash", AccountSide.ASSET, "cash", "X")
+    repository.set_balance(date(2026, 12, 20), cash, 5000_00)
+    save_amounts(repository, 2027, {ids["Shopping"]: 6000_00, ids["Other"]: 1200_00})
+    pace = spending_pace(repository, DECEMBER)
+    assert pace is not None and pace.monthly_minor == 600_00 and not pace.over_budget
+    inputs = forecast_inputs(repository, DECEMBER)
+    projection = cash_projection(repository, cash, DECEMBER)
+    assert inputs is not None and projection is not None
+    assert inputs.card_minor == projection.card_average_minor == 600_00
+    assert inputs.card_source == "your 2027 budget"
+
+
+def test_no_budget_to_rely_on_without_amounts_or_a_year_of_statements(repo) -> None:
+    repository, _, ids = repo
+    # The statements start in November 2025: they cover the base of 2027, not of 2026.
+    assert spending_pace(repository, DECEMBER) is not None
+    assert spending_pace(repository, date(2026, 5, 1)) is None
+    save_amounts(repository, 2026, {ids["Shopping"]: 1200_00})
+    assert spending_pace(repository, date(2026, 5, 1)) is not None

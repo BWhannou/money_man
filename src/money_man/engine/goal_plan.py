@@ -15,7 +15,9 @@ Then, whatever the target (it may be edited later):
     expected(m) = start_change + (target_change - start_change) x share(m)
 
 A shape that does not lead to the target (F(December) of the wrong sign or 0), or that goes
-backwards by more than ``BACKWARDS_LIMIT`` of the way, is replaced by a straight line.
+backwards by more than ``BACKWARDS_LIMIT`` of the way, is replaced by a straight line; so is
+one that covers less than ``SHAPE_MINIMUM`` of the target: a single small transfer in
+February must not ask for the whole target in February.
 Months up to S's month expect ``start_change``. Between two month-ends, the expected value is
 interpolated by day.
 """
@@ -28,24 +30,27 @@ from datetime import date
 from ..models.month import Month
 
 BACKWARDS_LIMIT = 0.10
+SHAPE_MINIMUM = 0.5  # of the target: the forecast's change that gives a usable shape
 DEFAULT_TOLERANCE = 0.02  # of the year's target change: within it, on track
 AHEAD, ON_TRACK, BEHIND, REACHED = "ahead", "on track", "behind", "reached"
+ON_COURSE, SHORT = "on course", "short"  # from the forecast, before there is a year to judge
 
 
 def year_months(year: int) -> list[Month]:
     return list(Month(year, 1).until(Month(year, 12)))
 
 
-def shares(path: Sequence[int], direction: int) -> tuple[tuple[float, ...], bool]:
+def shares(path: Sequence[int], direction: int, wanted: int = 0) -> tuple[tuple[float, ...], bool]:
     """The share of the way reached at each month-end, from the forecast's change since the
     plan's start (``path``), and whether the straight line replaced it. ``direction``: +1
-    when the goal asks for a rise, -1 for a fall (a debt, a spending cap)."""
+    when the goal asks for a rise, -1 for a fall (a debt, a spending cap). ``wanted``: the
+    change the goal asks for over ``path``."""
     n = len(path)
     if n == 0:
         return (), True
     line = tuple((k + 1) / n for k in range(n))
     last = path[-1]
-    if last == 0 or (last > 0) != (direction > 0):
+    if last == 0 or (last > 0) != (direction > 0) or abs(last) < SHAPE_MINIMUM * abs(wanted):
         return line, True
     found = tuple(value / last for value in path)
     best = 0.0
@@ -110,6 +115,7 @@ def make_plan(
     direction: int,
     saved_path: Sequence[int] | None = None,
     reason: str | None = None,
+    target_change: int | None = None,
 ) -> Plan:
     """A plan from the forecast's path; only the months of ``year`` after from_date's month
     are kept."""
@@ -120,7 +126,11 @@ def make_plan(
         if (month := Month.parse(m)).year == year and month > first
     ]
     months = tuple(m for _, m, _ in kept)
-    found, linear = shares([v for _, _, v in kept], direction)
+    found, linear = shares(
+        [v for _, _, v in kept],
+        direction,
+        0 if target_change is None else target_change - start_change_minor,
+    )
     saved = tuple(saved_path[i] for i, _, _ in kept) if saved_path is not None else None
     return Plan(
         goal_id,

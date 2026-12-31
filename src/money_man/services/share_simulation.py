@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 from statistics import correlation, stdev
 
+from ..data.market_prices import PRICE_SERIES
 from ..data.option_prices import SETTING_KEY as OPTIONS_KEY
 from ..data.option_prices import Chain, chains_from_json
 from ..data.repository import Repository
@@ -20,7 +21,6 @@ from ..engine.share_simulation import (
 from .employer_risk import FX_SERIES, UBS_SERIES
 from .investments import EquitySummary
 
-PRICE_SERIES = "UBSG price"  # data/market_prices.RISK_SERIES: the price without dividends
 RATE_KEY = "share_simulation.risk_free"  # the CHF risk-free rate, e.g. "0.005"
 DEFAULT_RATE = 0.005
 WINDOWS = (("5y", "last 5 years", 60), ("10y", "last 10 years", 120), ("all", "whole history", 0))

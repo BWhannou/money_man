@@ -107,7 +107,7 @@ class Projection:
     flows: tuple[Flow, ...]
     daily: tuple[tuple[date, int], ...]  # balance at the end of each day, from the start
     reserve_minor: int
-    card_average_minor: int
+    card_average_minor: int  # a month's card spending in the months to come
     bonus: Bonus | None
     loan: "LoanAccountProjection | None" = None
     ceiling_minor: int = 0
@@ -192,9 +192,11 @@ def project(
     months: int = HORIZON_MONTHS,
     loan: "LoanAccountProjection | None" = None,
     card_one_off: Mapping[Month, int] | None = None,
+    card_ahead: tuple[Month, int] | None = None,
 ) -> Projection:
     """``card_one_off``: the part of the card's spending that is for a project, left out of
-    the average of the months to come."""
+    the average of the months to come. ``card_ahead``: the monthly spending to count on from
+    a month (the year's budget), instead of that average."""
     end = add_months(start, months)
     running = Month.of(today)
     flows: list[Flow] = []
@@ -247,12 +249,13 @@ def project(
         if not keep(day):
             continue
         actual = card_by_month.get(month)
+        usual_month = card_ahead[1] if card_ahead and month >= card_ahead[0] else average
         if month < running and actual is not None:
             amount, estimated = actual, False
         elif month == running:
-            amount, estimated = max(actual or 0, average), (actual or 0) < average
+            amount, estimated = max(actual or 0, usual_month), (actual or 0) < usual_month
         else:
-            amount, estimated = average, True
+            amount, estimated = usual_month, True
         if amount:
             flows.append(Flow(day, f"Card bill ({month})", -amount, "card", estimated))
 
@@ -290,7 +293,7 @@ def project(
         tuple(flows),
         tuple(balances),
         reserve,
-        average,
+        card_ahead[1] if card_ahead else average,
         bonus,
         loan,
         ceiling,

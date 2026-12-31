@@ -1,22 +1,17 @@
 """Goals screen (docs/goals.md): the year's goals against their plan (Year, Quarter, Month
-views), the plan and re-plan, adding, editing and importing goals, and the long-term goals."""
+views), the plan and re-plan, adding, editing and importing goals."""
 
 from datetime import date
 from typing import Any
 
 import flet as ft
 
-from ..engine.forecast import BASELINE
-from ..engine.goal_plan import AHEAD, BEHIND, ON_TRACK, REACHED
+from ..engine.goal_plan import AHEAD, BEHIND, ON_COURSE, ON_TRACK, REACHED, SHORT
 from ..engine.goals import (
     AT_MOST,
-    FLOW_METRICS,
     METRICS,
     MONTHLY_METRICS,
-    NEEDS_ACCOUNT,
-    NEEDS_START,
     RATE_METRICS,
-    YEARLY_ONLY,
     Goal,
 )
 from ..goal_board import (
@@ -29,10 +24,9 @@ from ..goal_board import (
     spending_categories,
 )
 from ..models.money import amount_text
-from ..models.month import month_text
-from ..services.forecast import GoalView
-from .charts import CATEGORICAL, section
-from .forms import parse_amount, parse_date
+from .charts import CATEGORICAL
+from .forms import parse_amount
+from .goal_text import gap_text, three_lines
 from .overview import GRID, TEXT_PRIMARY, TEXT_SECONDARY
 from .overview_model import format_chf
 from .shell import AppContext, dropdown, note, other_action, text_field, title_row
@@ -40,7 +34,11 @@ from .theme import FALL, OK
 
 YEAR_KEY, VIEW_KEY = "goals_year", "goals_view"
 VIEWS = ("Year", "Quarter", "Month")
-LONG_TERM = "long"
+SHARE_OF = {  # the same measure as a share of income
+    "invested": "investment_rate",
+    "saved": "saving_rate",
+    "spending_cap": "spending_rate",
+}
 ALL_SPENDING = "__all__"
 NO_ACCOUNT = "__none__"
 STATUS_LOOK = {  # the label carries the meaning; the colour only repeats it
@@ -48,6 +46,8 @@ STATUS_LOOK = {  # the label carries the meaning; the colour only repeats it
     ON_TRACK: ("On track", OK),
     BEHIND: ("Behind", FALL),
     REACHED: ("Reached", OK),
+    ON_COURSE: ("On course", OK),
+    SHORT: ("Short", FALL),
 }
 
 
@@ -97,10 +97,10 @@ def goals_page(ctx: AppContext) -> list[ft.Control]:
     for line in board.lines:
         controls.append(_goal_row(ctx, board, line, shown))
     controls.append(ft.Divider(color=GRID))
-    controls += _long_term(ctx, board.long_term)
     controls.append(
         note(
-            f"On track: within {board.tolerance:.0%} of the year's target change from the plan. "
+            "Before February, the status compares the forecast with the target; then, what is "
+            f"done with the plan. On track: within {board.tolerance:.0%} of the year's target. "
             "A yearly goal is followed as its change since 1 January (a level, such as net "
             "worth, from the balance sheet on or before 1 January). Balance-sheet goals are "
             "read on the latest balance sheet; investment into an account up to today; "
@@ -228,7 +228,9 @@ def _status_chip(state: str | None, gap: int | None, goal: Goal) -> ft.Control:
         return ft.Text("No plan", size=12, color=TEXT_SECONDARY, width=170)
     label, colour = STATUS_LOOK[state]
     if gap is not None and state in (AHEAD, BEHIND):
-        label += f" {_value(goal, abs(gap))}"
+        label += f" by {gap_text(goal, gap)}"
+    elif gap is not None and state == SHORT:
+        label = f"{'Over' if goal.metric in AT_MOST else 'Short'} by {gap_text(goal, gap)}"
     return ft.Text(label, size=13, weight=ft.FontWeight.W_600, color=colour, width=170)
 
 
@@ -237,35 +239,6 @@ def _bar(line: GoalLine) -> ft.Control:
     if line.target_change:
         share = max(0.0, min(line.actual_change / line.target_change, 1.0))
     return ft.ProgressBar(value=share, width=220, color=CATEGORICAL[0], bgcolor=GRID)
-
-
-def _year_details(line: GoalLine) -> list[str]:
-    goal = line.goal
-    texts: list[str] = []
-    if line.expected_change is not None:
-        texts.append(f"plan {_value(goal, line.shown(line.expected_change))} on {line.as_of}")
-    if line.saved is not None:
-        actual, plan = line.saved
-        other = line.actual_change - actual
-        text = f"saving and investment {format_chf(actual, signed=True)}"
-        if plan is not None:
-            text += f" (plan {format_chf(plan, signed=True)})"
-        text += f" · market and other {format_chf(other, signed=True)}"
-        if plan is not None and line.expected_change is not None:
-            text += f" (plan {format_chf(line.expected_change - plan, signed=True)})"
-        texts.append(text)
-    if line.landing is not None:
-        lo, base, hi = (
-            line.shown(v) for v in (line.landing.low, line.landing.base, line.landing.high)
-        )
-        texts.append(
-            f"landing 31 Dec {_value(goal, base)} (range {_value(goal, lo)} to {_value(goal, hi)})"
-        )
-    if line.needed_this_month is not None:
-        texts.append(f"this month needs {format_chf(line.needed_this_month)}")
-    if line.plan is not None and line.plan.linear and goal.metric != "money_given":
-        texts.append("straight-line plan (the forecast's shape did not lead to the target)")
-    return texts
 
 
 def _monthly_details(line: GoalLine) -> list[str]:
@@ -326,10 +299,11 @@ def _goal_row(ctx: AppContext, board: Board, line: GoalLine, shown: str) -> ft.C
     goal = line.goal
     names = ctx.read(lambda r: {a.id: a.name for a in r.list_accounts()})
     if goal.metric in MONTHLY_METRICS:
-        target = f"each month {'at most' if goal.metric in AT_MOST else 'at least'} " + (
-            _value(goal, goal.target_minor)
+        bound = "at most" if goal.metric in AT_MOST else "at least"
+        target = f"{bound} {_value(goal, goal.target_minor)} " + (
+            "over the year" if goal.metric in RATE_METRICS else "each month"
         )
-        details = _monthly_details(line)
+        details = three_lines(line, board) if shown == "Year" else _monthly_details(line)
         value = _value(goal, line.year_value) if line.year_value is not None else "-"
     else:
         target = f"target {_value(goal, goal.target_minor)}"
@@ -341,7 +315,7 @@ def _goal_row(ctx: AppContext, board: Board, line: GoalLine, shown: str) -> ft.C
         elif shown == "Month":
             details = _month_details(line)
         else:
-            details = _year_details(line)
+            details = three_lines(line, board)
     return ft.Container(
         ft.Row(
             [
@@ -389,70 +363,6 @@ def _goal_row(ctx: AppContext, board: Board, line: GoalLine, shown: str) -> ft.C
     )
 
 
-# --- Long-term goals ----------------------------------------------------------------------------
-
-
-def _when(view: GoalView) -> str:
-    goal = view.status.goal
-    if view.reached_now:
-        return f"Reached on {view.status.as_of}."
-    if not view.target_month:
-        return "No forecast."
-    order = ["Pessimistic", BASELINE, "Optimistic"]
-    text = "Reached in " + "; ".join(
-        f"{name}: {view.target_month.get(name) or 'not within the horizon'}" for name in order
-    )
-    text += "."
-    if goal.deadline is not None:
-        base = view.target_month.get(BASELINE)
-        late = base is None or base > month_text(goal.deadline)
-        text += f" Deadline {goal.deadline}" + (" (missed in the baseline)." if late else ".")
-    return text
-
-
-def _long_term(ctx: AppContext, views: list[GoalView]) -> list[ft.Control]:
-    controls = section(
-        "Long-term goals",
-        "Goals over several years, without a plan: their progress on the latest balance sheet "
-        "and the month each scenario of the Forecast screen reaches them.",
-    )
-    if not views:
-        controls.append(note("None. Add one with no year."))
-    for view in views:
-        goal = view.status.goal
-        controls.append(
-            ft.Row(
-                [
-                    ft.Text(goal.name, size=14, weight=ft.FontWeight.W_600, width=250),
-                    ft.Text(
-                        f"{format_chf(view.status.current_minor)} of "
-                        f"{format_chf(goal.target_minor)}",
-                        size=13,
-                        width=240,
-                    ),
-                    ft.Text(_when(view), size=12, expand=True),
-                    ft.IconButton(
-                        icon=ft.Icons.EDIT_OUTLINED,
-                        tooltip="Edit",
-                        on_click=lambda _, g=goal: goal_dialog(ctx, g),
-                    ),
-                    ft.IconButton(
-                        icon=ft.Icons.DELETE_OUTLINE,
-                        tooltip="Delete",
-                        on_click=lambda _, g=goal: ctx.confirm(
-                            "Delete goal",
-                            f"Delete the goal {g.name}?",
-                            lambda: ctx.change(lambda r: r.delete_goal(g.id), "Deleted."),
-                            "Delete",
-                        ),
-                    ),
-                ],
-                spacing=12,
-            )
-        )
-    return controls
-
-
 # --- Adding, editing, importing -----------------------------------------------------------------
 
 
@@ -460,10 +370,27 @@ def _parse_target(text: str, metric: str) -> int:
     if metric in RATE_METRICS:
         raw = (text or "").replace("%", "").replace(",", ".").strip()
         try:
-            return round(float(raw) * 100)
+            share = float(raw)
         except ValueError:
             raise ValueError(f"{text!r} is not a percentage.") from None
+        if not 0 <= share <= 100:
+            raise ValueError("This measure is a share of income: type a % between 0 and 100.")
+        return round(share * 100)
+    if "%" in (text or ""):
+        share_metric = SHARE_OF.get(metric)
+        raise ValueError(
+            "This measure is in CHF. "
+            + (
+                f"For a %, choose {METRICS[share_metric]!r}."
+                if share_metric
+                else "Type an amount without %."
+            )
+        )
     return parse_amount(text)
+
+
+def _unit(metric: str) -> str:
+    return "%" if metric in RATE_METRICS else "CHF"
 
 
 def _shown_target(minor: int | None, metric: str) -> str:
@@ -484,8 +411,8 @@ def goal_dialog(ctx: AppContext, goal: Goal | None = None) -> None:
     metric = dropdown("Measure", list(METRICS.items()), goal.metric if goal else "net_worth", 320)
     year = dropdown(
         "Year",
-        [(LONG_TERM, "Long-term (no year)"), *years],
-        (str(goal.year) if goal.year else LONG_TERM) if goal else str(default_year),
+        years,
+        str(goal.year or default_year) if goal else str(default_year),
         220,
     )
     account = dropdown(
@@ -502,51 +429,56 @@ def goal_dialog(ctx: AppContext, goal: Goal | None = None) -> None:
     )
     current = goal.metric if goal else "net_worth"
     target = text_field(
-        "Target (CHF; a share: %)",
+        f"Target ({_unit(current)})",
         _shown_target(goal.target_minor, current) if goal else "",
-        width=260,
-    )
-    stretch = text_field(
-        "Stretch target (optional)",
-        _shown_target(goal.stretch_minor, current) if goal else "",
-        width=260,
-    )
-    start = text_field(
-        "Start (long-term increase or growth, YYYY-MM-DD)",
-        goal.period_start.isoformat() if goal and goal.period_start and not goal.year else "",
         width=380,
     )
-    deadline = text_field(
-        "Deadline (long-term, YYYY-MM-DD, optional)",
-        goal.deadline.isoformat() if goal and goal.deadline and not goal.year else "",
+    stretch = text_field(
+        f"Stretch target ({_unit(current)}, optional)",
+        _shown_target(goal.stretch_minor, current) if goal else "",
         width=380,
     )
 
+    def show_unit(_: Any) -> None:
+        unit = _unit(metric.value or "net_worth")
+        target.label = f"Target ({unit})"
+        stretch.label = f"Stretch target ({unit}, optional)"
+        target.error = stretch.error = None
+        ctx.page.update()
+
+    metric.on_select = show_unit
+
+    def read(field: ft.TextField, chosen: str) -> int:
+        """The field's value; a refusal also shows under the field."""
+        field.error = None
+        try:
+            return _parse_target(field.value or "", chosen)
+        except ValueError as error:
+            field.error = str(error)
+            raise
+        finally:
+            ctx.page.update()
+
     def save() -> bool:
         chosen = metric.value or "net_worth"
-        stretch_text = (stretch.value or "").strip()
-        start_text = (start.value or "").strip()
-        deadline_text = (deadline.value or "").strip()
-        picked_year = None if year.value == LONG_TERM else int(year.value or today.year)
+        stretch.error = None
+        picked_year = int(year.value or default_year)
         picked_category = None if category.value == ALL_SPENDING else category.value
-        if chosen in YEARLY_ONLY and picked_year is None:
-            raise ValueError(f"{METRICS[chosen]} is a goal of one year: choose the year.")
         new = Goal(
             goal.id if goal else "",
             name.value or "",
             chosen,
             None if account.value == NO_ACCOUNT else account.value,
-            _parse_target(target.value or "", chosen),
-            _parse_target(stretch_text, chosen) if stretch_text else None,
-            parse_date(start_text) if start_text and picked_year is None else None,
-            parse_date(deadline_text) if deadline_text and picked_year is None else None,
+            read(target, chosen),
+            read(stretch, chosen) if (stretch.value or "").strip() else None,
+            None,  # the store sets 1 January and 31 December
+            None,
             goal.note if goal else None,
             picked_year,
             picked_category,
         )
         shown_before = ctx.state.extra.get(YEAR_KEY)
-        if picked_year is not None:
-            ctx.state.extra[YEAR_KEY] = picked_year  # show the goal's year after saving
+        ctx.state.extra[YEAR_KEY] = picked_year  # show the goal's year after saving
         if ctx.change(lambda r: r.save_goal(new), f"{new.name.strip()} saved.") is None:
             ctx.state.extra[YEAR_KEY] = shown_before
             return False
@@ -562,14 +494,11 @@ def goal_dialog(ctx: AppContext, goal: Goal | None = None) -> None:
             category,
             target,
             stretch,
-            start,
-            deadline,
             note(
-                "A yearly goal runs from 1 January to 31 December and gets a plan. The account is "
-                f"used by: {', '.join(METRICS[m] for m in NEEDS_ACCOUNT)}; the category by the "
-                f"spending cap and money given. {', '.join(METRICS[m] for m in FLOW_METRICS)} add "
-                "up from 1 January. A debt or a spending cap is reached at most at the target. "
-                f"Long-term: {', '.join(METRICS[m] for m in NEEDS_START)} need a start."
+                "A yearly goal runs from 1 January to 31 December and gets a plan. Balance, growth "
+                "and debt goals need an account; a spending cap and money given use the category. "
+                "Investment, saving and money given in CHF add up from 1 January; a % of income is "
+                "judged on the year so far."
             ),
         ],
         save,

@@ -47,8 +47,10 @@ Sport, Honeymoon, pillar 3a...) are entered as fixed costs of type Saving.
 **Card bill.** The card's spending of month M (purchases less refunds, money into the card
 ignored) is debited on the 25th of M + 1.
 - For a month with imported card transactions: the actual amount. If the month is still
-  running, the actual amount so far, or the 3-month average if that is higher.
-- For a future month: the average of the last 3 complete months of card spending.
+  running, the actual amount so far, or the usual month below if that is higher.
+- For a future month: the year's budget of the cards and Revolut, or the real spending when it
+  is above (docs/finance.md, "Spending ahead"); without a budget, the average of the last 3
+  complete months of card spending.
 
 **Bonus.** The bonus month is the month of the last 12 payslips whose net pay is furthest
 above the usual net pay (the median of the 12). Extra = that month's net pay - the median.

@@ -1,6 +1,6 @@
 """The Goals screen's figures (docs/goals.md): each yearly goal's actual change since
 1 January, its plan, where it stands, its landing at year end, the saved/market split and
-the monthly action; and the long-term goals.
+and the monthly action.
 
 Actual values:
 - balance-sheet goals: on the latest balance sheet, from the balance sheet on or before
@@ -19,12 +19,14 @@ from datetime import date
 from .data.errors import RefusedChangeError
 from .data.repository import Repository
 from .engine.cash_flow_statement import PeriodInputs, add, statement
-from .engine.fixed_costs import CATEGORIES, SAVING
+from .engine.fixed_costs import CATEGORIES, SAVING, TAX
 from .engine.forecast import BASELINE, OPTIMISTIC, PESSIMISTIC, ForecastResult, forecast, scenario
 from .engine.goal_plan import (
     BEHIND,
     DEFAULT_TOLERANCE,
+    ON_COURSE,
     REACHED,
+    SHORT,
     Plan,
     make_plan,
     status,
@@ -48,7 +50,8 @@ from .services.cash_flow import (
     saving_accounts,
     vested_shares,
 )
-from .services.forecast import GoalView, forecast_inputs, goal_views
+from .services.forecast import forecast_inputs
+from .services.spending_pace import SpendingPace, spending_pace
 from .ui.overview_model import format_chf
 
 TOLERANCE_KEY = "goals.tolerance"
@@ -86,6 +89,7 @@ class Actuals:
             if t.trade_date.year == year
         ]
         self.fixed_saving = [c for c in repository.fixed_costs() if c.kind == SAVING]
+        self.taxes = [c for c in repository.fixed_costs() if c.kind == TAX]
         slips_of_year = [s for s in repository.payslips() if s.month.year == year]
         self.equity_contributions = [
             (s.pay_date or Month.of(s.month).last_day, s.equity_minor) for s in slips_of_year
@@ -174,10 +178,12 @@ class Actuals:
         return bought + fixed + from_pay
 
     def as_of(self, goal: Goal) -> date:
-        """The day the actual value is read: the latest balance sheet, or today."""
+        """The day the actual value is read: the latest balance sheet, or today; 31 December
+        once the year is over."""
+        day = self.today
         if goal.metric in SNAPSHOT_METRICS and self.latest_day is not None:
-            return self.latest_day
-        return self.today
+            day = self.latest_day
+        return min(day, date(self.year, 12, 31))
 
     # The cash flow statement, month by month.
 
@@ -320,7 +326,17 @@ def make_plans(
             path = _since_year_start(path, year)
         plans.append(
             make_plan(
-                goal.id, year, day, start, start_change, path, _direction(goal), saved, reason
+                goal.id,
+                year,
+                day,
+                start,
+                start_change,
+                path,
+                _direction(goal),
+                saved,
+                reason,
+                goal.target_minor
+                - (actuals.start_value(goal) if goal.metric in LEVEL_METRICS else 0),
             )
         )
     repository.save_goal_plans(plans)
@@ -355,7 +371,7 @@ class GoalLine:
     actual_change: int
     plan: Plan | None
     expected_change: int | None
-    status: str | None  # ahead, on track, behind, reached
+    status: str | None  # ahead, on track, behind, reached; on course, short: from the forecast
     gap: int | None
     landing: Landing | None  # change since 1 January at 31 December
     saved: tuple[int, int | None] | None  # (actual, plan) for net-worth goals
@@ -365,6 +381,10 @@ class GoalLine:
     quarters: tuple[QuarterLine, ...] = ()
     months: tuple[tuple[Month, int | None], ...] = ()  # monthly goals: each month's value
     year_value: int | None = None  # monthly goals: the year so far (rate, or monthly average)
+    started: bool = True  # False: too early to judge, the status comes from the forecast
+    months_left: int = 0  # until 31 December
+    needed: int | None = None  # a month to the end, or the share of the income left (rates)
+    needed_minor: int | None = None  # rates: the same in CHF a month
 
     @property
     def is_level(self) -> bool:
@@ -381,12 +401,12 @@ class Board:
     today: date
     lines: list[GoalLine]
     unplanned: list[Goal]
-    long_term: list[GoalView]
     plan_made_on: date | None
     plan_from: date | None
     replans: int
     reasons: list[str] = field(default_factory=list)
     tolerance: float = DEFAULT_TOLERANCE
+    pace: SpendingPace | None = None  # the spending the forecast counts on
 
 
 def tolerance(repository: Repository) -> float:
@@ -449,6 +469,124 @@ def _quarters(
     return tuple(lines)
 
 
+@dataclass(frozen=True)
+class _Rest:
+    """The months of the year to come, from one forecast."""
+
+    income: int  # after tax
+    role: dict[str, int]  # spending, saving, investment
+
+
+def _rest(actuals: Actuals, result: ForecastResult, months: list[Month]) -> _Rest:
+    income = saving = investment = 0
+    for m in months:
+        # A month between the balance sheet and its payslip is like the first one ahead.
+        i = result.months.index(str(m)) if str(m) in result.months else 0
+        tax = sum(c.amount_minor for c in actuals.taxes if c.due(m))
+        income += result.month_totals(result.months[i]).income - tax
+        saving += result.saving(i, actuals.saving_ids)
+        investment += result.investment(i, actuals.saving_ids)
+    return _Rest(
+        income,
+        {"spending": income - saving - investment, "saving": saving, "investment": investment},
+    )
+
+
+def _monthly_line(
+    goal: Goal, actuals: Actuals, results: list[ForecastResult], band: float
+) -> GoalLine:
+    """A goal judged on the year so far: a share of the income, or a spending a month."""
+    months = actuals.monthly(goal)
+    ahead = [m for m in year_months(actuals.year) if m not in actuals.inputs]
+    rests = [_rest(actuals, r, ahead) for r in results]
+    value = needed = needed_minor = None
+    landings: list[int] = []
+    if goal.metric in RATE_ROLES:
+        role = RATE_ROLES[goal.metric]
+        income = done = 0
+        if actuals.inputs:
+            total = statement(add([actuals.inputs[m] for m in actuals.months]))
+            income = total.after_tax_income_minor
+            done = getattr(total, f"{role}_minor")
+            rate = total.rate(role)
+            value = None if rate is None else round(rate * 10000)
+        for rest in rests:
+            if income + rest.income > 0:
+                landings.append(round((done + rest.role[role]) / (income + rest.income) * 10000))
+        if rests and ahead and rests[1].income > 0:
+            missing = goal.target_minor * (income + rests[1].income) / 10000 - done
+            needed = round(missing / rests[1].income * 10000)
+            needed_minor = round(missing / len(ahead))
+    else:
+        spent = [v for _, v in months if v is not None]
+        if spent:
+            value = round(sum(spent) / len(spent))
+        if ahead:
+            needed = round((goal.target_minor * 12 - sum(spent)) / len(ahead))
+        if goal.category is None:
+            landings = [round((sum(spent) + rest.role["spending"]) / 12) for rest in rests]
+        elif value is not None:  # one category has no forecast: the pace so far
+            landings = [value] * 3
+    state = gap = None
+    if value is not None:
+        state, gap = status(
+            value, goal.target_minor, goal.target_minor, _direction(goal), band if ahead else 0
+        )
+        if not ahead:
+            state = REACHED if goal.reached(value) else BEHIND
+    landing = Landing(*landings) if len(landings) == 3 else None
+    return GoalLine(
+        goal,
+        actuals.as_of(goal),
+        0,
+        goal.target_minor,
+        value or 0,
+        None,
+        None,
+        state,
+        gap,
+        landing,
+        None,
+        None,
+        None,
+        None,
+        months=tuple(months),
+        year_value=value,
+        started=value is not None,
+        months_left=len(ahead),
+        needed=needed,
+        needed_minor=needed_minor,
+    )
+
+
+def _months_left(goal: Goal, actuals: Actuals) -> int:
+    """The months that can still change the goal; the running one counts until it is read."""
+    if goal.metric in SNAPSHOT_METRICS or goal.account_id:
+        day = actuals.as_of(goal)
+        if day.year < actuals.year:
+            return 12
+        if goal.metric in SNAPSHOT_METRICS:
+            return 12 - day.month
+        return 12 - day.month + 1 if actuals.today.year == actuals.year else 0
+    return 12 - len(actuals.months)
+
+
+def _started(goal: Goal, actuals: Actuals) -> bool:
+    """The first month of the year is over, and the goal's figures have reached the year."""
+    if actuals.as_of(goal).year < actuals.year or actuals.today < date(actuals.year, 2, 1):
+        return False
+    return bool(actuals.months) or goal.metric in SNAPSHOT_METRICS or bool(goal.account_id)
+
+
+def _from_forecast(line: GoalLine, band: float) -> GoalLine:
+    """Too early to judge what is done: where the forecast lands says it."""
+    if line.started or line.status == REACHED or line.landing is None:
+        return line
+    gap = (line.landing.base - line.target_change) * _direction(line.goal)
+    state = ON_COURSE if gap >= -abs(line.target_change) * band else SHORT
+    return replace(line, status=state, gap=gap)
+
+
 def goal_board(repository: Repository, year: int, today: date | None = None) -> Board:
     day = today or date.today()
     goals = [g for g in repository.goals() if g.year == year]
@@ -465,37 +603,7 @@ def goal_board(repository: Repository, year: int, today: date | None = None) -> 
     for goal in goals:
         as_of = actuals.as_of(goal)
         if goal.metric in MONTHLY_METRICS:
-            months = actuals.monthly(goal)
-            values = [v for _, v in months if v is not None]
-            year_value = None
-            if goal.metric in RATE_ROLES:
-                total = [actuals.inputs[m] for m in actuals.months]
-                if total:
-                    rate = statement(add(total)).rate(RATE_ROLES[goal.metric])
-                    year_value = None if rate is None else round(rate * 10000)
-            elif values:
-                year_value = round(sum(values) / len(values))
-            ok = year_value is not None and goal.reached(year_value)
-            lines.append(
-                GoalLine(
-                    goal,
-                    as_of,
-                    0,
-                    goal.target_minor,
-                    year_value or 0,
-                    None,
-                    None,
-                    (REACHED if ok else BEHIND) if year_value is not None else None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    months=tuple(months),
-                    year_value=year_value,
-                )
-            )
+            lines.append(_from_forecast(_monthly_line(goal, actuals, results, band), band))
             continue
         start_value = actuals.start_value(goal) if goal.metric in LEVEL_METRICS else 0
         target_change = goal.target_minor - start_value
@@ -532,26 +640,28 @@ def goal_board(repository: Repository, year: int, today: date | None = None) -> 
         if goal.metric in FLOW_METRICS and day.year == year:
             left = 12 - day.month + 1
             needed = max(goal.target_minor - actual, 0) // left
-        lines.append(
-            GoalLine(
-                goal,
-                as_of,
-                start_value,
-                target_change,
-                actual,
-                plan,
-                expected,
-                state,
-                gap,
-                landing,
-                saved,
-                needed,
-                month_expected,
-                month_actual,
-                quarters,
-            )
+        months_left = _months_left(goal, actuals)
+        line = GoalLine(
+            goal,
+            as_of,
+            start_value,
+            target_change,
+            actual,
+            plan,
+            expected,
+            state,
+            gap,
+            landing,
+            saved,
+            needed,
+            month_expected,
+            month_actual,
+            quarters,
+            started=_started(goal, actuals),
+            months_left=months_left,
+            needed=round((target_change - actual) / months_left) if months_left else None,
         )
-    long_term = [v for v in goal_views(repository, results) if v.status.goal.year is None]
+        lines.append(_from_forecast(line, band))
     active = list(plans.values())
     made = min((p.made_on for p in active), default=None)
     reasons = sorted({p.reason for p in active if p.reason})
@@ -560,12 +670,12 @@ def goal_board(repository: Repository, year: int, today: date | None = None) -> 
         day,
         lines,
         unplanned,
-        long_term,
         made,
         min((p.from_date for p in active), default=None),
         max((p.replans for p in active), default=0),
         reasons,
         band,
+        spending_pace(repository, day),
     )
 
 

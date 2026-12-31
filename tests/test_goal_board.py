@@ -136,7 +136,7 @@ def test_goals_screen_makes_the_plan_and_switches_views(app) -> None:  # noqa: F
     press(find(context.body.content, ft.OutlinedButton, "Add goal"))
     find(page.open_alert, ft.TextField, "Name").value = "Grow"
     find(page.open_alert, ft.Dropdown, "Year").value = str(date.today().year)
-    find(page.open_alert, ft.TextField, "Target (CHF; a share: %)").value = "10'000"
+    find(page.open_alert, ft.TextField, "Target (CHF)").value = "10'000"
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert page.last_message == "Grow saved."
 
@@ -156,6 +156,36 @@ def test_goals_screen_makes_the_plan_and_switches_views(app) -> None:  # noqa: F
     find(page.open_alert, ft.TextField, "Why (required)").value = "New job"
     press(find(page.open_alert, ft.FilledButton, "Save"))
     assert page.last_message == "1 goal(s) re-planned."
+
+
+def test_the_goal_form_shows_the_unit_of_the_measure(app) -> None:  # noqa: F811
+    context, page, _ = app
+    context.show(view("Goals"))
+    press(find(context.body.content, ft.OutlinedButton, "Add goal"))
+    form = page.open_alert
+    find(form, ft.TextField, "Name").value = "Invest"
+    find(form, ft.Dropdown, "Year").value = str(date.today().year)
+    assert all((o.key or "").isdigit() for o in find(form, ft.Dropdown, "Year").options)
+    measure = find(form, ft.Dropdown, "Measure")
+    measure.value = "invested"
+    measure.on_select(None)
+    find(form, ft.TextField, "Target (CHF)").value = "40 %"
+    press(find(form, ft.FilledButton, "Save"))
+    assert "choose 'Investment, in % of income'" in page.last_message
+    assert find(form, ft.TextField, "Target (CHF)").error == page.last_message
+
+    measure.value = "investment_rate"
+    measure.on_select(None)
+    target = find(form, ft.TextField, "Target (%)")
+    target.value = "45000"
+    press(find(form, ft.FilledButton, "Save"))
+    assert "between 0 and 100" in page.last_message
+    target.value = "40 %"
+    find(form, ft.TextField, "Stretch target (%, optional)").value = "42"
+    press(find(form, ft.FilledButton, "Save"))
+    assert page.last_message == "Invest saved."
+    goal = next(g for g in context.read(lambda r: r.goals()) if g.name == "Invest")
+    assert (goal.metric, goal.target_minor, goal.stretch_minor) == ("investment_rate", 4000, 4200)
 
 
 def test_spending_cap_on_the_card_total(repo) -> None:
@@ -246,7 +276,9 @@ def test_goals_on_the_shares_of_after_tax_income(repo) -> None:
     # and rent 2'000 (29.9 %); February's bonus month is lower.
     assert lines[invest].months[0] == (Month(2026, 1), 1940)
     assert lines[spend].months[0] == (Month(2026, 1), 2985)
-    assert lines[invest].status == "reached" and lines[spend].status == "reached"
+    # One month is left: ahead, not reached yet.
+    assert lines[invest].status == "ahead" and lines[spend].status == "ahead"
+    assert lines[invest].months_left == 1
     assert lines[spend].goal.reached(2985) and not lines[spend].goal.reached(9500)
 
 
@@ -340,3 +372,67 @@ def test_monthly_goal_details_name_each_month(repo) -> None:
     line = next(x for x in goal_board(repository, 2026, TODAY).lines if x.goal.id == rate)
     shown = _monthly_details(replace(line, months=((Month(2026, 1), None), *line.months[1:])))
     assert shown[0].startswith("01 - · 02 ")
+
+
+def test_a_goal_reads_in_three_lines_before_the_year(repo) -> None:
+    from money_man.ui.goal_text import gap_text, three_lines
+
+    repository, ids = repo
+    save = repository.save_goal
+    rate = save(yearly_goal("", "Rate", "investment_rate", 2027, 9900))
+    house = save(yearly_goal("", "Fund", "invested", 2027, 900000_00, account_id=ids["fund"]))
+    small = save(yearly_goal("", "3a", "invested", 2027, 6000_00, account_id=ids["p3"]))
+    wealth = save(yearly_goal("", "NW", "net_worth_increase", 2027, 40000_00))
+    make_plans(repository, 2027, TODAY)
+    board = goal_board(repository, 2027, TODAY)
+    lines = {x.goal.id: x for x in board.lines}
+    assert "land at about +CHF " in three_lines(lines[wealth], board)[2]  # not a total
+    # Nothing to judge yet: the status is the forecast's, never "On track" on 0 of 0.
+    assert lines[house].status == "short" and lines[small].status == "on course"
+    assert lines[rate].status == "short" and lines[rate].gap is not None
+    assert gap_text(lines[rate].goal, -267) == "2.7 points"
+    shown = three_lines(lines[house], board)
+    assert shown[0] == "1. Now: the year starts on 1 January. Target: CHF 900'000."
+    assert shown[1] == "2. To do: invest CHF 75'000 a month."
+    assert shown[2].startswith("3. Forecast: with your recent spending, you should land at about")
+    assert "invest 99 % of your estimated income, about CHF" in three_lines(lines[rate], board)[1]
+    # The forecast covers little of the target: the plan is a straight line.
+    plan = lines[house].plan
+    assert plan is not None and plan.linear
+    assert plan.expected_month_end(900000_00, Month(2027, 6)) == 450000_00
+
+
+def test_a_goal_reads_in_three_lines_during_the_year(repo) -> None:
+    from money_man.ui.goal_text import three_lines
+
+    repository, _ = repo
+    rate = repository.save_goal(yearly_goal("", "Rate", "investment_rate", 2026, 3000))
+    cap = repository.save_goal(yearly_goal("", "Cap", "spending_cap", 2026, 1900_00))
+    board = goal_board(repository, 2026, TODAY)
+    lines = {x.goal.id: x for x in board.lines}
+    line = lines[rate]
+    assert line.started and line.status == "behind" and line.months_left == 1
+    done = line.actual_change
+    shown = three_lines(line, board)
+    assert shown[0].startswith("1. Now: so far, you invested ") and "(expected: 30 %)" in shown[0]
+    # What is missing falls on the last month: more than the target itself.
+    assert line.needed is not None and line.needed > 3000 > done
+    assert shown[1].startswith("2. To do: ")
+    # 11 months at 2'000 (rent) of 12 x 1'900: 800 left for December.
+    assert lines[cap].needed == 800_00
+    assert three_lines(lines[cap], board)[1] == (
+        "2. To do: until 31 December, spend at most CHF 800 a month."
+    )
+
+
+def test_the_year_over_is_read_on_its_last_day(repo) -> None:
+    from money_man.ui.goal_text import three_lines
+
+    repository, ids = repo
+    nw = repository.save_goal(yearly_goal("", "NW", "net_worth_increase", 2026, 1000_00))
+    before = goal_board(repository, 2026, TODAY).lines[0].actual_change
+    repository.set_balance(date(2027, 1, 31), ids["cash"], 999999_00)  # the next year's money
+    board = goal_board(repository, 2026, date(2027, 2, 5))
+    line = next(x for x in board.lines if x.goal.id == nw)
+    assert line.as_of == date(2026, 12, 31) and line.actual_change == before
+    assert three_lines(line, board)[1] == "2. To do: nothing: the year is over."

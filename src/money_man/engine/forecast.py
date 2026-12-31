@@ -24,8 +24,9 @@ Sequence of one month m (the first is the month after the latest snapshot):
    account to the loan (its balance falls by the schedule's principal);
 4b. one-off planned flows of the cash projection, in their month;
 5. matching shares vesting this month, at today's price grown at the employer-shares rate;
-6. the cash surplus: above ``CEILING_FACTOR`` x one month of outflows, plus the one-off
-   payments of the next 12 months, invested across the allocation weights.
+6. the cash surplus, invested across the allocation weights: what is above
+   ``CEILING_FACTOR`` x one month of outflows, as long as no month-end of the next 12 months
+   then falls below one month of outflows (the Cash projection's rule).
 
 Growth factors step once a year: factor = (1 + growth) ** (whole years since the start).
 """
@@ -195,7 +196,8 @@ class ForecastInputs:
     equity_minor: int = 0  # monthly equity-plan contribution
     equity_account_id: str | None = None
     fixed_costs: Sequence[FixedCost] = ()
-    card_minor: int = 0  # monthly card spending
+    card_minor: int = 0  # monthly spending of the cards and Revolut
+    card_source: str = "the last 3 complete months"  # where it comes from, in words
     loan_account_id: str | None = None
     loan_months: Mapping[str, tuple[int, int, int]] = field(default_factory=dict)
     # YYYY-MM -> (interest and insurance, principal, closing balance), in CHF
@@ -349,6 +351,21 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
             - inputs.scpi_monthly_minor
         )
 
+    def cash_change(m: int) -> int:
+        """What month ``m`` adds to the cash account, without transfers of the surplus."""
+        month = Month.of(inputs.start) + m
+        years = (m - 1) // 12
+        pay = inputs.salary_minor
+        if inputs.bonus and month.number == inputs.bonus[0]:
+            pay += inputs.bonus[1]
+        saving = [c for c in inputs.fixed_costs if c.kind == SAVING]
+        orders = sum(c.amount_minor for c in saving if c.due(month))
+        one_off = sum(amount for flow_month, amount in planned if flow_month == str(month))
+        out = outflow_of(str(month), (1 + a.spending_growth) ** years)
+        return round(pay * (1 + a.salary_growth) ** years) - out - orders + one_off
+
+    cash_ahead = [cash_change(m) for m in range(1, n_months + 13)]  # [0]: the first month
+
     for m in range(1, n_months + 1):
         day = add_months(inputs.start.replace(day=1), m)
         month = month_text(day)
@@ -435,14 +452,14 @@ def forecast(inputs: ForecastInputs, a: Assumptions, name: str = BASELINE) -> Fo
         surplus = 0
         if cash is not None and total_weight:
             ahead = [outflow_of(str(Month.of(day) + k), spend) for k in range(12)]
-            ceiling = round(CEILING_FACTOR * max(sum(ahead) / 12, 0))
-            horizon_end = str(Month.of(day) + 12)
-            kept = -sum(  # one-off payments of the next 12 months stay in cash
-                amount
-                for flow_month, amount in planned
-                if amount < 0 and month < flow_month <= horizon_end
+            reserve = max(sum(ahead) / 12, 0)
+            later = lowest = balance[cash]  # the month-ends to come, before any transfer
+            for net in cash_ahead[m : m + 12]:
+                later += net
+                lowest = min(lowest, later)
+            surplus = max(
+                min(balance[cash] - round(CEILING_FACTOR * reserve), lowest - round(reserve)), 0
             )
-            surplus = max(balance[cash] - ceiling - kept, 0)
             if surplus:
                 _invest(surplus, cash, weights, total_weight, move)
         if cash is not None and balance[cash] < 0:

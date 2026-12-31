@@ -260,6 +260,7 @@ MonthlyRows = list[tuple[str, Decimal]]
 FetchMonthly = Callable[[str, str], MonthlyRows | None]
 
 # series name -> (Yahoo symbol, column): only these symbols are sent.
+PRICE_SERIES = "UBSG price"  # the price without dividends
 RISK_SERIES = {
     "UBSG total return": ("UBSG.SW", "Adj Close"),  # CHF, dividends reinvested
     "UBSG price": ("UBSG.SW", "Close"),  # without the dividends: measures their yield

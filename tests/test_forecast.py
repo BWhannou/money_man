@@ -17,7 +17,7 @@ from money_man.engine.forecast import (
     rate_in_name,
     scenario,
 )
-from money_man.engine.goals import Goal, projected_month, value_of
+from money_man.engine.goals import Goal
 from money_man.models.month import Month
 
 M = Month.parse
@@ -138,19 +138,6 @@ def test_loan_follows_its_schedule_and_vesting_adds_shares() -> None:
     assert result.balances[1]["cash"] == 10000_00 + 200_00 - 99_00 - 801_00
 
 
-def test_goal_projected_month() -> None:
-    fund = one("interest", 10000_00, 0.12, name="fund")
-    result = run([fund], Assumptions(horizon_years=2))
-    goal = Goal("g", "Grow", "account_growth", "fund", 1000_00, period_start=START)
-    month = projected_month(goal, result, baseline=10000_00)
-    assert month == "2027-11"  # 1.12 ** (k / 12) >= 1.10 from k = 10.1: the 11th month
-    nw = Goal("n", "NW", "net_worth_increase", None, 60000_00, 80000_00, START)
-    assert projected_month(nw, result, baseline=10000_00) is None
-    assert value_of(nw, {}, 70000_00, 10000_00) == 60000_00
-    debt = Goal("d", "Debt", "debt_balance", "x", 100_00)
-    assert debt.reached(50_00) and not debt.reached(150_00)
-
-
 def test_employer_pension_contribution_goes_into_pillar_2() -> None:
     pension = one("flat", 0, name="P2")
     a = Assumptions(salary_growth=0.10, spending_growth=0.0, horizon_years=2)
@@ -180,19 +167,28 @@ def _cash_and_fund(**kw):
 
 def test_one_off_payment_is_kept_back_then_paid() -> None:
     plain = _cash_and_fund()
-    # A tax bill of 4'000 in March 2027, and one later in the start month (counted in January).
-    bill = _cash_and_fund(planned=[(date(2027, 3, 31), -4000_00), (date(2026, 12, 20), -500_00)])
-    january, march = 0, 2
-    # Ceiling 1.1 x 2'000 = 2'200; in January the March bill is kept in cash too.
+    # A bill of 10'000 in March 2027, and one later in the start month (counted in January).
+    bill = _cash_and_fund(planned=[(date(2027, 3, 31), -10000_00), (date(2026, 12, 20), -500_00)])
+    january, february, march = 0, 1, 2
+    # Ceiling 1.1 x 2'000 = 2'200. Two months bring 8'000 of the 10'000 by March: 2'000 stay in
+    # January, above the reserve of 2'000 that March must keep.
     assert plain.balances[january]["cash"] == 2200_00
-    assert bill.balances[january]["cash"] == 2200_00 + 4000_00
+    assert bill.balances[january]["cash"] == 2000_00 + 2000_00
     assert bill.monthly_audit[("2027-01", "cash")].spending == 2000_00 + 500_00
-    # After paying it in March, the cash is back at the ceiling.
-    assert bill.balances[march]["cash"] == 2200_00
-    assert bill.monthly_audit[("2027-03", "cash")].spending == 2000_00 + 4000_00
+    assert bill.balances[february]["cash"] == 2000_00 + 6000_00  # nothing is moved
+    assert bill.balances[march]["cash"] == 2000_00
+    assert bill.monthly_audit[("2027-03", "cash")].spending == 2000_00 + 10000_00
     # A payment before the start (already in the balance) is ignored.
     past = _cash_and_fund(planned=[(date(2026, 12, 1), -4000_00)])
     assert past.net_worth == plain.net_worth
+
+
+def test_payments_the_salary_covers_do_not_stop_the_transfers() -> None:
+    # 1'000 a month for a course: the salary leaves 4'000, so 3'000 a month are still free.
+    course = [(date(2027, m, 20), -1000_00) for m in range(1, 13)]
+    found = _cash_and_fund(planned=course)
+    assert found.balances[0]["cash"] == 2200_00
+    assert found.invested[1:] == (3000_00,) * 11
 
 
 def test_monthly_audit_adds_up_and_explains_net_worth() -> None:
@@ -227,3 +223,8 @@ def test_vesting_is_kept_apart_from_the_contributions() -> None:
     assert vested > 1000_00 and sum(result.vesting_income) == vested
     assert result.monthly_audit[("2027-03", "eq")].income == 300_00 + vested
     assert result.monthly_audit[("2027-04", "eq")].income == 300_00
+
+
+def test_a_debt_goal_is_reached_at_most_at_its_target() -> None:
+    debt = Goal("d", "Debt", "debt_balance", "x", 100_00)
+    assert debt.reached(50_00) and not debt.reached(150_00)

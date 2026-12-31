@@ -169,6 +169,21 @@ December 2027, for 2027).
 CHF 300 over its budget to date, or an adjustable category more than 10 % and at least CHF 200
 over (Travel: by its own rule above).
 
+### Spending ahead
+
+The monthly spending of the cards and Revolut that the Forecast, the Cash projection and the
+Goals count on, the same for the three (2026-12-31):
+
+1. the year's budget of the adjustable categories / 12 (from December, the next year's);
+2. from 3 complete months of the year, the real spending a month when it is **above** the
+   budget; below it, the budget stays (the trips may still come). Travel goes by trip: it is
+   above only when what is spent and planned exceeds its year's budget;
+3. after the year, the same amount raised by the inflation. One-off payments are apart.
+
+Without an amount typed for the year, nor card statements covering the 12 months its defaults
+come from, the average of the card's last 3 complete months is used, as before. That average
+left out Revolut and the months with trips. Code: `services/spending_pace.py`.
+
 **Limits:** the app does not see the fixed and one-off payments themselves; it counts them as
 paid when due, so a fixed cost that changes moves the budget with it. A planned payment made
 by card is counted twice (in its category too) unless that transaction is marked as not

@@ -1,8 +1,6 @@
 """The net-worth forecast and its stored runs (docs/forecast.md)."""
 
 import statistics
-from collections.abc import Iterable
-from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
@@ -25,15 +23,15 @@ from ..engine.forecast import (
     scenario,
 )
 from ..engine.forecast_runs import make_run
-from ..engine.goals import NEEDS_START, GoalStatus, projected_month, value_of
 from ..engine.loan import schedule
 from ..models.account import AccountSide
 from ..models.money import round_to_minor
 from ..models.month import Month, month_text
-from .balances import latest_balances, snapshot_values
+from .balances import latest_balances
 from .cash_flow import employer_pension_minor
 from .cash_projection import card_spending_by_month, projection_account
 from .investments import equity_summary
+from .spending_pace import spending_pace
 
 
 def _median(values: list[int]) -> int:
@@ -87,9 +85,13 @@ def forecast_inputs(repository: Repository, today: date | None = None) -> Foreca
     pension_account = next((a.id for a in accounts if a.method == "pension_2"), None)
     equity_account = repository.equity_account_id()
 
-    card = card_spending_by_month(repository)
-    running = Month.of(today or date.today())  # the 3 complete months before it
-    card_minor = card_average(card, running) if card else 0
+    pace = spending_pace(repository, today)
+    if pace is not None:
+        card_minor, card_source = pace.monthly_minor, pace.text
+    else:
+        running = Month.of(today or date.today())  # the 3 complete months before it
+        card_minor = card_average(card_spending_by_month(repository), running)
+        card_source = "the last 3 complete months"
 
     loan_account: str | None = None
     loan_months: dict[str, tuple[int, int, int]] = {}
@@ -132,6 +134,7 @@ def forecast_inputs(repository: Repository, today: date | None = None) -> Foreca
         equity_account_id=equity_account if equity_account in known else None,
         fixed_costs=repository.fixed_costs(),
         card_minor=card_minor,
+        card_source=card_source,
         loan_account_id=loan_account,
         loan_months=loan_months,
         scpi_monthly_minor=round(scpi / 12),
@@ -175,43 +178,3 @@ def record_forecast_run(
     base = scenario(repository.forecast_assumptions(), BASELINE)
     repository.save_forecast_run(make_run(inputs, base, today or date.today()))
     return inputs.start
-
-
-@dataclass(frozen=True)
-class GoalView:
-    status: GoalStatus
-    reached_now: bool
-    target_month: dict[str, str | None]  # scenario name -> first month reached
-    stretch_month: dict[str, str | None]
-
-
-def goal_views(repository: Repository, results: Iterable[ForecastResult]) -> list[GoalView]:
-    snapshots = snapshot_values(repository)
-    if not snapshots:
-        return []
-    results = list(results)
-    latest_day, latest_balances_, latest_nw = snapshots[-1]
-    views: list[GoalView] = []
-    for goal in repository.goals():
-        baseline = 0
-        if goal.metric in NEEDS_START and goal.period_start is not None:
-            before = [s for s in snapshots if s[0] <= goal.period_start] or snapshots[:1]
-            _, balances, nw = before[-1]
-            baseline = (
-                nw
-                if goal.metric == "net_worth_increase"
-                else balances.get(goal.account_id or "", 0)
-            )
-        current = value_of(goal, latest_balances_, latest_nw, baseline)
-        status = GoalStatus(goal, current, baseline, latest_day)
-        views.append(
-            GoalView(
-                status,
-                goal.reached(current),
-                {r.name: projected_month(goal, r, baseline) for r in results},
-                {r.name: projected_month(goal, r, baseline, goal.stretch_minor) for r in results}
-                if goal.stretch_minor is not None
-                else {},
-            )
-        )
-    return views

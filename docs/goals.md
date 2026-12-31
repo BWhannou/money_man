@@ -28,6 +28,9 @@ check: see "Delivery order". Code: `engine/goals.py`,
   500k: of the rise the year asks for, not of 500k).
 - **Spending cap:** on all spending, one category, or the card's total (all its
   categories). A saving-rate target is stored in hundredths of a percent (35 % = 3500).
+- **Amount or share:** investment, saving and spending can each be a goal in CHF or in % of
+  income. The form shows the unit of the measure chosen, and "40 %" typed for a CHF measure is
+  refused with the name of the % one. A share is judged on the year so far.
 - **Investment into one account** (optional): the buys less sales in it, the standing
   orders paid into it, for the employee-equity account the payslip's equity-plan
   contributions and the matching shares vested, and for the pillar 2 account the payslip's
@@ -38,8 +41,15 @@ check: see "Delivery order". Code: `engine/goals.py`,
   the latest balance sheet without a reason, and it does not count as a re-plan. From
   1 January, a change needs "Re-plan" with a reason. A first plan made during the year is
   not a re-plan either.
-- **Long-term goals** are on the Goals screen too, with the month each scenario reaches
-  them; the Forecast screen only links to the Goals screen.
+- **Three lines per goal** (Year view, 2026-12-31): *Now* (done so far, and expected by the
+  plan), *To do* (what is missing / the months left; for a share, the share of the income
+  left), *Forecast* (the landing, with the budget or at the current pace when that is above
+  it). Code: `ui/goal_text.py`.
+- **Before February** (or before the year's first figures) the status comes from the landing:
+  "On course", or "Short by ..." ("Over by ..." for an at-most goal). 0 done against 0 expected
+  is no "On track".
+- **Long-term goals were removed** from the screens (2026-12-31): every goal has a year.
+  Financial Freedom follows the long term (docs/finance.md).
 - **The year's actual values:** balance-sheet goals on the latest balance sheet; investment
   into one account up to today (recorded trades, standing orders on their pay day,
   contributions on the pay day, vesting on its day); the cash flow goals (investment in all
@@ -103,8 +113,7 @@ effort goals that lead to it.
 
 Every goal keeps: name, metric, account or category when the metric needs one, year, target,
 optional stretch, note. `period_start` and `deadline` become 1 January and 31 December of the
-year. A goal over several years (a balance by 2030) stays possible: it is judged on the
-forecast only (no milestones) and shown in its own section, "Long-term goals".
+year. Goals over several years were removed on 2026-12-31.
 
 ## Milestones: the plan of the year
 
@@ -141,8 +150,9 @@ expected(m) = target x F(m) / F(12)
 So a bonus in March, the matching shares vesting on 1 March and the quarterly SCPI
 distributions show up in the months they happen, and the year still adds up to the target.
 If F(12) <= 0 (the forecast does not reach the goal at all) or the shape goes backwards by more
-than 10 % of the target, the spread falls back to linear (`target x m / 12`) and the screen
-says so.
+than 10 % of the target, the spread falls back to linear (`target x m / 12`). So it does when
+F(12) covers less than half of the target: one small transfer in February must not ask for the
+whole target in February.
 
 For a goal on a level (`net_worth`, `account_balance`, `debt_balance`), the same rule applies to
 the change from the 1 January value to the target.
@@ -280,8 +290,6 @@ Saving rate 35 %   Q4 38 % ✓ · Dec - (no payslip yet) · year 36 % ✓
 
 Card ≤ 1.2k / m    Dec 840 ✓ · Q4 avg 1'090 ✓
 
-Long-term goals    House 150k by 2030: baseline 2029-08, pessimistic 2031-02
-
 Forecast check     made 2026-06-30: expected 412k, actual 405k (-1.7 %: saving -0.2 %, market -1.5 %)
 ```
 
@@ -292,8 +300,8 @@ Forecast check     made 2026-06-30: expected 412k, actual 405k (-1.7 %: saving -
 - **Month** view: this month's expected change per goal and what has happened so far; the
   monthly action.
 - Goals are added and edited here (the workbook's `YYYY Objectives` sheets were imported
-  once; the command-line importer remains), and the long-term
-  goals are listed with the month each scenario reaches them; the Forecast screen links here.
+  once; the command-line importer remains); the
+  Forecast screen links here.
 
 ## Schema 019
 
